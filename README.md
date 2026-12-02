@@ -8,7 +8,7 @@
 
 支持有理数、任意精度整数、BigFloat 科学计数法、多项式、根式、三角、微~~积~~分、极限、向量/矩阵/嵌套列表和变量定义。
 
-**欢迎反馈 bug**
+**欢迎反馈 bug。**
 
 ***
 
@@ -251,8 +251,6 @@ approx([sqrt(2),pi])           -> [1.4142135624, 3.1415926536]
 GOBOSCRIPT=/path/to/goboscript ./tests/build.sh
 ```
 
-产物是 `cas.sb3`；仓库另附可运行的 `cas-fixed.sb3`。
-
 **限制**
 
 - `det` 目前支持 1×1 / 2×2 / 3×3
@@ -268,5 +266,3 @@ GOBOSCRIPT=/path/to/goboscript ./tests/build.sh
 **快照**
 
 ![terminal](terminal-preview.png)
-
-预览图的生成方法见 [TERMINAL_PREVIEW.md](TERMINAL_PREVIEW.md)。
