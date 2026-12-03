@@ -4,7 +4,7 @@
   <img alt="logo" src="/assets/logo.svg" />
 </p>
 
-<h3>sym Scratch<h3>
+<h3>sym Scratch</h3>
 
 [Scratch](https://scratch.mit.edu)·[turbowarp](https://turbowarp.org)
 
