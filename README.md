@@ -4,7 +4,7 @@
   <img alt="logo" src="/assets/logo.svg" />
 </p>
 
-sym Scratch
+<h3>sym Scratch<h3>
 
 [Scratch](https://scratch.mit.edu)·[turbowarp](https://turbowarp.org)
 
@@ -197,8 +197,6 @@ prod({2,3,4})
 > 24
 ```
 
-`sum` / `prod` 支持数值区间和容器（包括嵌套列表）；区间上下界必须是整数，暂不支持符号求和。有理数项使用大整数分子/分母累加，并且这些大分数会参与普通加减乘除，不再和普通数值分成两套行为；区间结果也不会触发 double 溢出。
-
 函数参数优先于同名全局变量；重定义同名函数会直接覆盖。
 
 容器：
@@ -239,8 +237,6 @@ approx([sqrt(2),pi])           -> [1.4142135624, 3.1415926536]
 
 `c` 清屏，`h` 显示帮助。终端文本可拖动滚动，最多保留 5000 行。
 
-例如 `help(simplify)` 会分别显示函数签名和说明；`help(function)` 查看单个函数的详细说明，例如 `help(simplify)`、`help(series)`；`help()` 查看总览。
-
 **鲁棒性**
 
 ```text
@@ -266,7 +262,7 @@ GOBOSCRIPT=/path/to/goboscript ./tests/build.sh
 
 - `det` 目前支持 1×1 / 2×2 / 3×3
 - 完整 Gruntz mrv（exp/log 混合极限）尚未实现
-- 容器暂不支持所有多元函数；当前重点是映射、线性代数基础与嵌套列表
+- 容器暂不支持所有多元函数。
 
 **借物表**
 
