@@ -1,7 +1,18 @@
-# **sym Scratch**
+<div align="center">
 
-用 [GoboScript](https://github.com/aspizu/goboscript) 编写的，可编译到原版 Scratch 3.0 的符号计算。
-无**第三方扩展**依赖，可在 Scratch / TurboWarp 中运行。
+<p>
+  <img alt="logo" src="/assets/logo.svg" />
+</p>
+
+sym Scratch
+
+[Scratch](https://scratch.mit.edu)·[turbowarp](https://turbowarp.org)
+
+</div>
+
+
+用 [GoboScript](https://github.com/aspizu/goboscript) 实现的、可编译到原版 Scratch 3.0 的符号计算。
+无**第三方扩展**依赖。
 
 
 以前的版本是 [symSc](https://github.com/SQY419/Beta-Math/tree/main/symSC)，有数学输出。本实现没有数学输出，只有线性输出。旧版本不支持 Vector 等诸多特性。
