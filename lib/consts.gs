@@ -7,7 +7,7 @@ enum T {
 enum K {
     Num, Var, Add, Mul, Pow,
     Sin, Cos, Tan, Exp, Ln, Log, Sqrt, Abs, Asin, Acos, Atan,
-    Pi, E, Float, PowE, UN, Inf, Unknown, Sgn, Big, Vec, List, Approx, BigFloat, Length, UnitV, Transpose, Det, Cmp, Bool, Nil
+    Pi, E, Float, PowE, UN, Inf, Unknown, Sgn, Big, Vec, List, Approx, BigFloat, Length, UnitV, Transpose, Det, Cmp, Bool, Nil, I
 }
 
 var MAX_NODES = 32768;
@@ -15,8 +15,15 @@ var MAX_SAFE = 9007199254740991;
 var MAX_EXP = 64;
 var MAX_TERMS = 128;
 var MAX_SQRT = 1000000;
+var MAX_SURD_POW = 50;
+var MAX_TRIG_MULT = 64;
 var MAX_INPUT = 512;
-var MAX_OUTPUT = 8192;
+var MAX_OUTPUT = 24576;
+var MAX_DIFF_ORDER = 1024;
+var MAX_SERIES_ORDER = 64;
+var MAX_SUM_RANGE = 10000;
+var MAX_VM_STEPS = 100000;
+var unlimited_mode = false;
 
 var err = 0;
 var cas_result = 0;

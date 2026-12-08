@@ -1,0 +1,9 @@
+fn main() {
+    let s = 0;
+    let i = 0;
+    while (i < 20000) {
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}

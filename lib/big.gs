@@ -31,7 +31,7 @@ proc bi_load1 s {
     delete big_l1;
     local i = length(t);
     until i < 1 {
-        add digit_value(t[i]) to big_l1;
+        add t[i] to big_l1;
         i--;
     }
 }
@@ -43,7 +43,7 @@ proc bi_load2 s {
     delete big_l2;
     local i = length(t);
     until i < 1 {
-        add digit_value(t[i]) to big_l2;
+        add t[i] to big_l2;
         i--;
     }
 }
@@ -114,6 +114,23 @@ proc bi_sub_abs12 {
     if length(big_l3) == 0 { add 0 to big_l3; }
 }
 
+# |l2| - |l1| for the sign-mismatch case where the second operand is larger.
+proc bi_sub_abs21 {
+    delete big_l3;
+    local borrow = 0;
+    local i = 1;
+    until i > length(big_l2) {
+        local x = big_l2[i];
+        local y = 0;
+        if i <= length(big_l1) { y = big_l1[i]; }
+        local z = x - y - borrow;
+        if z < 0 { z += 10; borrow = 1; } else { borrow = 0; }
+        add z to big_l3;
+        i++;
+    }
+    if length(big_l3) == 0 { add 0 to big_l3; }
+}
+
 proc bi_mul_abs12 {
     delete big_l3;
     local i = 1;
@@ -161,7 +178,7 @@ proc bi_add_dec a, b {
             bi_sub_abs12; bi_save3;
             if bs1 < 0 { bi_add_dec = "-" & bi_save3; } else { bi_add_dec = bi_save3; }
         } else {
-            bi_sub_abs12; bi_save3;
+            bi_sub_abs21; bi_save3;
             if bs2 < 0 { bi_add_dec = "-" & bi_save3; } else { bi_add_dec = bi_save3; }
         }
     }
@@ -210,7 +227,283 @@ proc bi_cmp_abs_str a, b {
     bi_cmp_abs_str = bi_cmp_abs12;
 }
 
+# -------------------------------------------------------------- fast division
+# The digit-at-a-time long division below is O(digits^2 * 9) string work and
+# dominates Miller-Rabin on 20+ digit numbers.  This version divides in base
+# 1e7 chunks (the same base bi_mul_str uses), so the inner loop is numeric.
+
+list bic_a;
+list bic_b;
+list bic_r;
+list bic_t;
+list bic_q;
+
+proc bic_load_a s {
+    delete bic_a;
+    local t = bi_norm($s);
+    if length(t) > 0 and t[1] == "-" { t = substr(t, 2, length(t)); }
+    if t == "" { t = "0"; }
+    local n = length(t);
+    until n < 1 {
+        local st = n - 6;
+        if st < 1 { st = 1; }
+        add substr(t, st, n) + 0 to bic_a;
+        n = st - 1;
+    }
+    if length(bic_a) == 0 { add 0 to bic_a; }
+}
+
+proc bic_load_b s {
+    delete bic_b;
+    local t = bi_norm($s);
+    if length(t) > 0 and t[1] == "-" { t = substr(t, 2, length(t)); }
+    if t == "" { t = "0"; }
+    local n = length(t);
+    until n < 1 {
+        local st = n - 6;
+        if st < 1 { st = 1; }
+        add substr(t, st, n) + 0 to bic_b;
+        n = st - 1;
+    }
+    if length(bic_b) == 0 { add 0 to bic_b; }
+}
+
+proc bic_trim_a {
+    until length(bic_a) <= 1 or bic_a[length(bic_a)] != 0 {
+        local li = length(bic_a);
+        delete bic_a[li];
+    }
+}
+
+proc bic_trim_b {
+    until length(bic_b) <= 1 or bic_b[length(bic_b)] != 0 {
+        local li = length(bic_b);
+        delete bic_b[li];
+    }
+}
+
+proc bic_trim_r {
+    until length(bic_r) <= 1 or bic_r[length(bic_r)] != 0 {
+        local li = length(bic_r);
+        delete bic_r[li];
+    }
+}
+
+proc bic_trim_t {
+    until length(bic_t) <= 1 or bic_t[length(bic_t)] != 0 {
+        local li = length(bic_t);
+        delete bic_t[li];
+    }
+}
+
+proc bic_trim_q {
+    until length(bic_q) <= 1 or bic_q[length(bic_q)] != 0 {
+        local li = length(bic_q);
+        delete bic_q[li];
+    }
+}
+
+proc bic_mul_t q {
+    delete bic_t;
+    local carry = 0;
+    local i = 1;
+    local m = length(bic_b);
+    until i > m {
+        local z = bic_b[i] * $q + carry;
+        add z % 10000000 to bic_t;
+        carry = floor(z / 10000000);
+        i++;
+    }
+    if carry > 0 { add carry to bic_t; }
+    if length(bic_t) == 0 { add 0 to bic_t; }
+}
+
+func bic_cmp_rt() {
+    bic_trim_r;
+    bic_trim_t;
+    if length(bic_r) > length(bic_t) { return 1; }
+    if length(bic_r) < length(bic_t) { return -1; }
+    local i = length(bic_r);
+    until i < 1 {
+        if bic_r[i] > bic_t[i] { return 1; }
+        if bic_r[i] < bic_t[i] { return -1; }
+        i--;
+    }
+    return 0;
+}
+
+proc bic_sub_rt {
+    local borrow = 0;
+    local i = 1;
+    local lt = length(bic_t);
+    until i > lt {
+        local z = bic_r[i] - bic_t[i] - borrow;
+        if z < 0 { z = z + 10000000; borrow = 1; } else { borrow = 0; }
+        bic_r[i] = z;
+        i++;
+    }
+    local lr = length(bic_r);
+    until i > lr or borrow == 0 {
+        local z2 = bic_r[i] - borrow;
+        if z2 < 0 { z2 = z2 + 10000000; borrow = 1; } else { borrow = 0; }
+        bic_r[i] = z2;
+        i++;
+    }
+    bic_trim_r;
+}
+
+proc bic_shift_in d {
+    local n = length(bic_r);
+    add 0 to bic_r;
+    local i = n;
+    until i < 1 {
+        local k = i + 1;
+        local v = bic_r[i];
+        bic_r[k] = v;
+        i--;
+    }
+    bic_r[1] = $d;
+}
+
+proc bic_out_q {
+    bic_trim_q;
+    local s = "";
+    local i = length(bic_q);
+    local n = i;
+    until i < 1 {
+        local part = bic_q[i];
+        if i == n { s = s & part; }
+        else {
+            local ps = part;
+            until length(ps) >= 7 { ps = "0" & ps; }
+            s = s & ps;
+        }
+        i--;
+    }
+    if s == "" { s = "0"; }
+    bi_div_q = bi_norm(s);
+}
+
+proc bic_out_r {
+    bic_trim_r;
+    local s = "";
+    local i = length(bic_r);
+    local n = i;
+    until i < 1 {
+        local part = bic_r[i];
+        if i == n { s = s & part; }
+        else {
+            local ps = part;
+            until length(ps) >= 7 { ps = "0" & ps; }
+            s = s & ps;
+        }
+        i--;
+    }
+    if s == "" { s = "0"; }
+    bi_div_r = bi_norm(s);
+}
+
+var bic_qc = 0;
+
+# floor(R / B) with R < B*base, using a floating estimate and a few
+# corrections instead of a 24-step binary search.
+proc bic_div_step {
+    bic_trim_r;
+    local lr = length(bic_r);
+    local m = length(bic_b);
+    local q = 0;
+    if lr >= m {
+        local bt = bic_b[m];
+        local est = 0;
+        if bt > 0 {
+            if lr == m {
+                est = floor(bic_r[lr] / bt);
+            } else {
+                local r2 = bic_r[lr - 1];
+                est = floor((bic_r[lr] * 10000000 + r2) / bt);
+            }
+            if est > 9999999 { est = 9999999; }
+            if est < 0 { est = 0; }
+        }
+        q = est;
+        local down = 0;
+        local ok = false;
+        until ok or q <= 0 or down >= 4 {
+            bic_mul_t q;
+            if bic_cmp_rt() >= 0 { ok = true; } else { q = q - 1; down = down + 1; }
+        }
+        if ok == false {
+            local lo = 0;
+            local hi = q;
+            q = 0;
+            until lo > hi {
+                local mid = floor((lo + hi) / 2);
+                bic_mul_t mid;
+                if bic_cmp_rt() >= 0 { q = mid; lo = mid + 1; } else { hi = mid - 1; }
+            }
+        }
+        local up = 0;
+        local more = true;
+        until more == false {
+            if q >= 9999999 or up >= 4 { more = false; } else {
+                bic_mul_t q + 1;
+                if bic_cmp_rt() >= 0 { q = q + 1; up = up + 1; } else { more = false; }
+            }
+        }
+        if q > 0 {
+            bic_mul_t q;
+            bic_sub_rt;
+        }
+    }
+    bic_qc = q;
+}
+
+proc bi_div_fast {
+    bic_load_a bi_a;
+    bic_load_b bi_b;
+    bic_trim_a;
+    bic_trim_b;
+    local n = length(bic_a);
+    local m = length(bic_b);
+    delete bic_q;
+    local i = 0;
+    until i > n { add 0 to bic_q; i++; }
+    if m == 1 and bic_b[1] == 0 {
+        delete bic_r;
+        add 0 to bic_r;
+        bic_out_q;
+        bic_out_r;
+        return 0;
+    }
+    if n < m {
+        delete bic_r;
+        i = 1;
+        until i > n { add bic_a[i] to bic_r; i++; }
+        bic_out_q;
+        bic_out_r;
+        return 0;
+    }
+    delete bic_r;
+    add 0 to bic_r;
+    i = n;
+    until i < 1 {
+        bic_shift_in bic_a[i];
+        bic_div_step;
+        bic_q[i] = bic_qc;
+        i--;
+    }
+    bic_out_q;
+    bic_out_r;
+}
+
 proc bi_div_long {
+    # The chunked fast path above is still under validation; use the proven
+    # digit-at-a-time long division so big-number arithmetic stays exact.
+    bi_div_long_slow;
+}
+
+# Kept for reference/fallback: digit-at-a-time long division.
+proc bi_div_long_slow {
     local aa = bi_norm(bi_a);
     local bb = bi_norm(bi_b);
     if length(bb) > 0 and bb[1] == "-" { bb = substr(bb, 2, length(bb)); }
@@ -244,7 +537,15 @@ proc bi_div_str a, b {
     bi_a = $a;
     bi_b = $b;
     bi_div_long;
-    bi_div_str = bi_div_q;
+    local q = bi_norm(bi_div_q);
+    local an = bi_norm($a);
+    local bn = bi_norm($b);
+    local neg = false;
+    if length(an) > 0 and an[1] == "-" { neg = not neg; }
+    if length(bn) > 0 and bn[1] == "-" { neg = not neg; }
+    if neg and q != "0" { q = "-" & q; }
+    bi_div_q = q;
+    bi_div_str = q;
 }
 
 proc bi_mod_str a, b {
@@ -299,12 +600,7 @@ proc bi_root_str n, q {
     }
 }
 proc bi_pow_str a, e {
-    local n = 0;
-    local i = 1;
-    until i > length($e) {
-        n = n * 10 + digit_value($e[i]);
-        i++;
-    }
+    local n = $e;
     if n > 100000 { set_err "指数过大"; }
     local res = "1";
     local base = $a;
@@ -460,7 +756,31 @@ proc zc_sub_abs {
     if length(zc_r) == 0 { add 0 to zc_r; }
 }
 
+# |b| - |a| in base-1e7 chunks (the cmp<0 branch of bi_add_str).
+proc zc_sub_abs21 {
+    delete zc_r;
+    local borrow = 0;
+    local i = 1;
+    until i > length(zc_b) {
+        local x = zc_b[i];
+        local y = 0;
+        if i <= length(zc_a) { y = zc_a[i]; }
+        local z = x - y - borrow;
+        if z < 0 { z += 10000000; borrow = 1; } else { borrow = 0; }
+        add z to zc_r;
+        i++;
+    }
+    if length(zc_r) == 0 { add 0 to zc_r; }
+}
+
 proc bi_add_str a, b {
+    # The chunk path below has a small-operand corner case; keep numbers that
+    # fit comfortably in a Scratch number on the exact numeric path.
+    local aa = bi_norm($a);
+    local bb = bi_norm($b);
+    if length(aa) <= 15 and length(bb) <= 15 {
+        bi_add_str = ((aa + 0) + (bb + 0)) & "";
+    } else {
     zc_load1 $a;
     zc_load2 $b;
     if zc_neg1 == zc_neg2 {
@@ -475,12 +795,12 @@ proc bi_add_str a, b {
             zc_sub_abs; zc_save3;
             if zc_neg1 < 0 { bi_add_str = "-" & zc_save3; } else { bi_add_str = zc_save3; }
         } else {
-            zc_sub_abs; zc_save3;
+            zc_sub_abs21; zc_save3;
             if zc_neg2 < 0 { bi_add_str = "-" & zc_save3; } else { bi_add_str = zc_save3; }
         }
     }
+    }
 }
-
 proc bi_sub_str a, b {
     bi_neg_str $b;
     bi_add_str $a, bi_neg_str;

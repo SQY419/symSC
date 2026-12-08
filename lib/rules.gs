@@ -6,6 +6,7 @@
 #   4. Ln(Exp(?u)) -> ?u
 #   5. Exp(Ln(?u)) -> ?u
 #   6. Abs(Abs(?u)) -> Abs(?u)
+#   7. Sqrt(polynomial square) -> Abs(square root)
 # Rule 1/2 are applied only for integer n; negative odd n is left alone
 # to avoid a rewrite loop on 1/sqrt(u).
 
@@ -114,6 +115,169 @@ proc rule_sqrt_product_square node {
     }
 }
 
+proc rule_sqrt_square_poly node {
+    rule_sqrt_square_poly = 0;
+    if $node != 0 and nd_kind[$node] == K.Sqrt and nd_kind[nd_a[$node]] == K.Add {
+        local root = sqt_sqrt_poly(nd_a[$node]);
+        if root != 0 {
+            mk_func K.Abs, root;
+            rule_sqrt_square_poly = mk_func;
+        }
+    }
+}
+
+var rd_b = 0;
+var rd_d = 0;
+
+func rule_surd_term(t) {
+    rd_b = 0;
+    rd_d = 0;
+    if nd_kind[$t] == K.Sqrt and nd_kind[nd_a[$t]] == K.Num and nd_den[nd_a[$t]] == 1 {
+        rd_b = 1;
+        rd_d = nd_num[nd_a[$t]];
+        return true;
+    }
+    if nd_kind[$t] == K.Mul {
+        local a = nd_a[$t];
+        local b = nd_b[$t];
+        if nd_kind[a] == K.Num and nd_den[a] == 1 and nd_kind[b] == K.Sqrt and nd_kind[nd_a[b]] == K.Num and nd_den[nd_a[b]] == 1 {
+            rd_b = nd_num[a];
+            rd_d = nd_num[nd_a[b]];
+            return true;
+        }
+        if nd_kind[b] == K.Num and nd_den[b] == 1 and nd_kind[a] == K.Sqrt and nd_kind[nd_a[a]] == K.Num and nd_den[nd_a[a]] == 1 {
+            rd_b = nd_num[b];
+            rd_d = nd_num[nd_a[a]];
+            return true;
+        }
+    }
+    return false;
+}
+
+proc rule_sqrt_denest node {
+    rule_sqrt_denest = 0;
+    if $node == 0 or nd_kind[$node] != K.Sqrt {
+        rule_sqrt_denest = 0;
+    } else {
+        local ch = nd_a[$node];
+        if nd_kind[ch] != K.Add {
+            rule_sqrt_denest = 0;
+        } else {
+            local t1 = nd_a[ch];
+            local t2 = nd_b[ch];
+            local av = 0;
+            local bv = 0;
+            local dv = 0;
+            local ok = false;
+            if nd_kind[t1] == K.Num and nd_den[t1] == 1 and rule_surd_term(t2) {
+                av = nd_num[t1];
+                bv = rd_b;
+                dv = rd_d;
+                ok = true;
+            } elif nd_kind[t2] == K.Num and nd_den[t2] == 1 and rule_surd_term(t1) {
+                av = nd_num[t2];
+                bv = rd_b;
+                dv = rd_d;
+                ok = true;
+            }
+            if ok == false or dv <= 1 {
+                rule_sqrt_denest = 0;
+            } else {
+                local delta = av * av - bv * bv * dv;
+                if delta < 0 {
+                    rule_sqrt_denest = 0;
+                } else {
+                    local r = sqrt(delta);
+                    if round(r) != r {
+                        rule_sqrt_denest = 0;
+                    } else {
+                        local un = av + r;
+                        local vn = av - r;
+                        local ud = 2;
+                        local vd = 2;
+                        if un < 0 or vn < 0 {
+                            rule_sqrt_denest = 0;
+                        } else {
+                            if bv < 0 and un < vn {
+                                local tt = un;
+                                un = vn;
+                                vn = tt;
+                            }
+                            mk_num un, ud;
+                            local unode = mk_num;
+                            mk_func K.Sqrt, unode;
+                            local su = mk_func;
+                            mk_num vn, vd;
+                            local vnode = mk_num;
+                            mk_func K.Sqrt, vnode;
+                            local sv = mk_func;
+                            if bv < 0 {
+                                mk_neg sv;
+                                local ns = mk_neg;
+                                mk_add su, ns;
+                                rule_sqrt_denest = mk_add;
+                            } else {
+                                mk_add su, sv;
+                                rule_sqrt_denest = mk_add;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+proc rule_log_rewrite node {
+    rule_log_rewrite = 0;
+    if $node == 0 {
+        rule_log_rewrite = 0;
+    } else {
+        local k = nd_kind[$node];
+        if k != K.Ln and k != K.Log {
+            rule_log_rewrite = 0;
+        } else {
+            local ch = nd_a[$node];
+            local ck = nd_kind[ch];
+            if ck == K.Num and nd_num[ch] == 1 and nd_den[ch] == 1 {
+                mk_num 0, 1;
+                rule_log_rewrite = mk_num;
+            } elif k == K.Ln and ck == K.E {
+                mk_num 1, 1;
+                rule_log_rewrite = mk_num;
+            } elif k == K.Log and ck == K.Num and nd_num[ch] == 10 and nd_den[ch] == 1 {
+                mk_num 1, 1;
+                rule_log_rewrite = mk_num;
+            } elif ck == K.Mul {
+                mk_func k, nd_a[ch];
+                local la = mk_func;
+                mk_func k, nd_b[ch];
+                local lb = mk_func;
+                mk_add la, lb;
+                rule_log_rewrite = mk_add;
+            } elif ck == K.Pow {
+                local e = nd_num[ch];
+                if nd_den[ch] == 1 and e != 0 {
+                    mk_func k, nd_a[ch];
+                    local lg = mk_func;
+                    mk_num e, 1;
+                    local en = mk_num;
+                    mk_mul en, lg;
+                    rule_log_rewrite = mk_mul;
+                } else {
+                    rule_log_rewrite = 0;
+                }
+            } elif ck == K.PowE and k == K.Ln and nd_kind[nd_a[ch]] == K.E {
+                rule_log_rewrite = nd_b[ch];
+            } elif ck == K.PowE and k == K.Log and nd_kind[nd_a[ch]] == K.Num and nd_num[nd_a[ch]] == 10 and nd_den[nd_a[ch]] == 1 {
+                rule_log_rewrite = nd_b[ch];
+            } else {
+                rule_log_rewrite = 0;
+            }
+        }
+    }
+}
+
 proc rule_ln_exp node {
     if $node != 0 and nd_kind[$node] == K.Ln and nd_kind[nd_a[$node]] == K.Exp {
         rule_ln_exp = nd_a[nd_a[$node]];
@@ -122,12 +286,105 @@ proc rule_ln_exp node {
     }
 }
 
-proc rule_exp_ln node {
-    if $node != 0 and nd_kind[$node] == K.Exp and nd_kind[nd_a[$node]] == K.Ln {
-        rule_exp_ln = nd_a[nd_a[$node]];
-    } else {
-        rule_exp_ln = 0;
+# e^(sum of log terms) -> product of powers.  This is the inverse of
+# pow2exp and keeps the default display in power form:
+#   e^(1/3*(ln(a)+ln(b)+ln(c))) -> a^(1/3)*b^(1/3)*c^(1/3)
+list rx_terms;
+list rx_stk;
+var rx_core = 0;
+var rx_has_log = false;
+
+func rx_log_term(t) {
+    rx_core = 0;
+    if nd_kind[$t] == K.Ln {
+        rx_core = $t;
+        return true;
     }
+    if nd_kind[$t] == K.Num {
+        return true;
+    }
+    if nd_kind[$t] == K.Mul {
+        local a = nd_a[$t];
+        local b = nd_b[$t];
+        if nd_kind[a] == K.Num and nd_kind[b] == K.Ln {
+            rx_core = b;
+            return true;
+        }
+        if nd_kind[b] == K.Num and nd_kind[a] == K.Ln {
+            rx_core = a;
+            return true;
+        }
+    }
+    return false;
+}
+
+proc rule_exp_ln node {
+    rule_exp_ln = 0;
+    if $node == 0 { return 0; }
+    local k = nd_kind[$node];
+    local ebase = 0;
+    local ex = 0;
+    if k == K.Exp {
+        local ch = nd_a[$node];
+        if nd_kind[ch] == K.Ln {
+            rule_exp_ln = nd_a[ch];
+            return 0;
+        }
+        mk_var "e";
+        ebase = mk_var;
+        ex = ch;
+    } elif k == K.PowE and nd_kind[nd_a[$node]] == K.E {
+        ebase = nd_a[$node];
+        ex = nd_b[$node];
+    } else {
+        return 0;
+    }
+    expand_expr ex;
+    if err != "" { err = ""; return 0; }
+    if expand_expr != 0 { ex = expand_expr; }
+    if ex == 0 or nd_kind[ex] != K.Add { return 0; }
+    delete rx_terms;
+    delete rx_stk;
+    local sp = 1;
+    add ex to rx_stk;
+    until sp == 0 {
+        local n = rx_stk[sp];
+        sp--;
+        if nd_kind[n] == K.Add {
+            sp++;
+            if sp > length(rx_stk) { add nd_b[n] to rx_stk; } else { rx_stk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(rx_stk) { add nd_a[n] to rx_stk; } else { rx_stk[sp] = nd_a[n]; }
+        } else {
+            add n to rx_terms;
+        }
+    }
+    rx_has_log = false;
+    local i = 1;
+    until i > length(rx_terms) {
+        if rx_log_term(rx_terms[i]) == false {
+            return 0;
+        }
+        if rx_core != 0 { rx_has_log = true; }
+        i++;
+    }
+    if rx_has_log == false { return 0; }
+    local acc = 0;
+    i = 1;
+    until i > length(rx_terms) {
+        mk_pow_expr ebase, rx_terms[i];
+        local f = mk_pow_expr;
+        if err != "" { err = ""; return 0; }
+        if f == 0 { return 0; }
+        if acc == 0 {
+            acc = f;
+        } else {
+            mk_mul acc, f;
+            acc = mk_mul;
+        }
+        i++;
+    }
+    rule_exp_ln = acc;
 }
 
 proc rule_abs_abs node {
@@ -161,6 +418,15 @@ proc rules_try rid, node {
     } elif $rid == 7 {
         rule_sqrt_product_square $node;
         r = rule_sqrt_product_square;
+    } elif $rid == 8 {
+        rule_sqrt_denest $node;
+        r = rule_sqrt_denest;
+    } elif $rid == 9 {
+        rule_log_rewrite $node;
+        r = rule_log_rewrite;
+    } elif $rid == 10 {
+        rule_sqrt_square_poly $node;
+        r = rule_sqrt_square_poly;
     }
     rules_try = r;
 }
@@ -168,7 +434,7 @@ proc rules_try rid, node {
 proc rules_apply node {
     local r = 0;
     local rid = 1;
-    until rid > 7 or r != 0 or err != "" {
+    until rid > 10 or r != 0 or err != "" {
         rules_try rid, $node;
         r = rules_try;
         rid++;
@@ -230,7 +496,7 @@ proc rules_pass root {
                     r = mk_cmp;
                 } elif k == K.Bool {
                     r = n;
-                } elif k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.Vec or k == K.List or k == K.BigFloat {
+                } elif k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.Vec or k == K.List or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
                     r = n;
                 } elif k == K.Unknown {
                     mk_genfunc nd_txt[n], rs_val[nd_a[n]];

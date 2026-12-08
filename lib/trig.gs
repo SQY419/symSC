@@ -297,15 +297,20 @@ proc tg_special kind, arg {
                     sign = -1;
                     nn = 2 * d - n;
                 }
-                local idx = tg_idx(nn, d);
-                if idx < 0 {
-                    tg_special = 0;
+                if nn == d {
+                    tg_num 0, 1;
+                    tg_special = tg_num;
                 } else {
-                    tg_tan_idx idx;
-                    local v = tg_tan_idx;
-                    if v == 0 { tg_special = 0; } elif sign < 0 {
-                        mk_num -1, 1; mk_mul mk_num, v; tg_special = mk_mul;
-                    } else { tg_special = v; }
+                    local idx = tg_idx(nn, d);
+                    if idx < 0 {
+                        tg_special = 0;
+                    } else {
+                        tg_tan_idx idx;
+                        local v = tg_tan_idx;
+                        if v == 0 { tg_num 0, 1; tg_special = tg_num; } elif sign < 0 {
+                            mk_num -1, 1; mk_mul mk_num, v; tg_special = mk_mul;
+                        } else { tg_special = v; }
+                    }
                 }
             }
         } else {
@@ -329,14 +334,42 @@ proc tg_special kind, arg {
                 if $kind == K.Sin { tg_sin_idx idx2; } else { tg_cos_idx idx2; }
                 local vv = tg_sin_idx;
                 if $kind == K.Cos { vv = tg_cos_idx; }
-                if idx2 == 0 and $kind == K.Sin { tg_special = 0; }
-                elif vv == 0 { tg_special = 0; }
+                if idx2 == 0 and $kind == K.Sin { tg_num 0, 1; tg_special = tg_num; }
+                elif vv == 0 { tg_num 0, 1; tg_special = tg_num; }
                 elif sign < 0 {
                     mk_num -1, 1; mk_mul mk_num, vv; tg_special = mk_mul;
                 } else { tg_special = vv; }
             }
         }
     }
+}
+
+list tna_stk;
+list tna_terms;
+
+# Negate one additive term; 0 when the term has no explicit negative factor.
+func tg_neg_term(t) {
+    if nd_kind[$t] == K.Num and nd_num[$t] < 0 {
+        mk_num -nd_num[$t], nd_den[$t];
+        return mk_num;
+    }
+    if nd_kind[$t] == K.Mul {
+        local a = nd_a[$t];
+        local b = nd_b[$t];
+        if nd_kind[a] == K.Num and nd_num[a] < 0 {
+            mk_num -nd_num[a], nd_den[a];
+            local cn = mk_num;
+            mk_mul cn, b;
+            return mk_mul;
+        }
+        if nd_kind[b] == K.Num and nd_num[b] < 0 {
+            mk_num -nd_num[b], nd_den[b];
+            local cn2 = mk_num;
+            mk_mul cn2, a;
+            return mk_mul;
+        }
+    }
+    return 0;
 }
 
 proc tg_neg_arg arg {
@@ -356,6 +389,33 @@ proc tg_neg_arg arg {
             mk_mul mk_num, a;
             tg_neg_arg = mk_mul;
         }
+    } elif nd_kind[$arg] == K.Add {
+        # -x-1 -> x+1: only when every additive term has a negative factor.
+        delete tna_stk;
+        delete tna_terms;
+        local sp = 1;
+        add $arg to tna_stk;
+        until sp == 0 {
+            local n = tna_stk[sp];
+            sp--;
+            if nd_kind[n] == K.Add {
+                sp++;
+                if sp > length(tna_stk) { add nd_b[n] to tna_stk; } else { tna_stk[sp] = nd_b[n]; }
+                sp++;
+                if sp > length(tna_stk) { add nd_a[n] to tna_stk; } else { tna_stk[sp] = nd_a[n]; }
+            } else {
+                add n to tna_terms;
+            }
+        }
+        local acc = 0;
+        local i = 1;
+        until i > length(tna_terms) {
+            local nv = tg_neg_term(tna_terms[i]);
+            if nv == 0 { return 0; }
+            if acc == 0 { acc = nv; } else { mk_add acc, nv; acc = mk_add; }
+            i++;
+        }
+        if acc != 0 { tg_neg_arg = acc; }
     }
 }
 
@@ -539,6 +599,349 @@ proc tg_inverse kind, arg {
             elif n == -d { mk_var "pi"; mk_num -1, 4; mk_mul mk_var, mk_num; tg_inverse = mk_mul; }
         }
     }
+    if tg_inverse == 0 {
+        tg_inv_exact $kind, $arg;
+        if tg_inv_exact != 0 { tg_inverse = tg_inv_exact; }
+    }
+}
+
+# ---- inverse trig: special values and odd/even symmetry -------------------
+# Numeric arguments such as sqrt(3)/3 or sqrt(2)/2 are matched against the
+# standard values of asin/acos/atan; exact AST forms are not required.
+proc tg_pi_frac n, d {
+    if $n == 0 {
+        tg_num 0, 1;
+        tg_pi_frac = tg_num;
+    } else {
+        mk_var "pi";
+        local p = mk_var;
+        mk_num $n, $d;
+        mk_mul p, mk_num;
+        tg_pi_frac = mk_mul;
+    }
+}
+
+# Exact recognition of the standard inverse-trig arguments.  The value is
+# extracted as (n/d)*sqrt(r); this covers 1/2, sqrt(2)/2, sqrt(3)/2,
+# sqrt(3)/3 (=1/sqrt(3)) and their negatives without any floating comparison.
+var tg_ex_n = 0;
+var tg_ex_d = 1;
+var tg_ex_r = 1;
+var tg_ex_ok = false;
+
+func tg_exact_parts(arg) {
+    tg_ex_ok = false;
+    tg_ex_n = 0;
+    tg_ex_d = 1;
+    tg_ex_r = 1;
+    local k = nd_kind[$arg];
+    if k == K.Num {
+        tg_ex_n = nd_num[$arg];
+        tg_ex_d = nd_den[$arg];
+        tg_ex_ok = true;
+        return true;
+    }
+    if k == K.Sqrt {
+        local sq = nd_a[$arg];
+        if nd_kind[sq] == K.Num and nd_den[sq] == 1 {
+            tg_ex_n = 1;
+            tg_ex_d = 1;
+            tg_ex_r = nd_num[sq];
+            tg_ex_ok = true;
+            return true;
+        }
+        return false;
+    }
+    if k == K.Pow {
+        local pb = nd_a[$arg];
+        if nd_kind[pb] == K.Sqrt and nd_num[$arg] == -1 and nd_den[$arg] == 1 {
+            local r1 = nd_a[pb];
+            if nd_kind[r1] == K.Num and nd_den[r1] == 1 {
+                tg_ex_n = 1;
+                tg_ex_d = nd_num[r1];
+                tg_ex_r = nd_num[r1];
+                tg_ex_ok = true;
+                return true;
+            }
+        }
+        if nd_kind[pb] == K.Num and nd_num[$arg] == -1 and nd_den[$arg] == 2 and nd_den[pb] == 1 {
+            local r2 = nd_num[pb];
+            tg_ex_n = 1;
+            tg_ex_d = r2;
+            tg_ex_r = r2;
+            tg_ex_ok = true;
+            return true;
+        }
+        return false;
+    }
+    if k == K.PowE {
+        local eb = nd_a[$arg];
+        local ee = nd_b[$arg];
+        if nd_kind[eb] == K.Num and nd_den[eb] == 1 and nd_kind[ee] == K.Num and nd_num[ee] == -1 and nd_den[ee] == 2 {
+            local r6 = nd_num[eb];
+            tg_ex_n = 1;
+            tg_ex_d = r6;
+            tg_ex_r = r6;
+            tg_ex_ok = true;
+            return true;
+        }
+        return false;
+    }
+    if k == K.Mul {
+        local a = nd_a[$arg];
+        local b = nd_b[$arg];
+        local cn = 1;
+        local cd = 1;
+        local core = 0;
+        if nd_kind[a] == K.Num {
+            cn = nd_num[a];
+            cd = nd_den[a];
+            core = b;
+        } elif nd_kind[b] == K.Num {
+            cn = nd_num[b];
+            cd = nd_den[b];
+            core = a;
+        } else {
+            return false;
+        }
+        local ck = nd_kind[core];
+        if ck == K.Sqrt {
+            local r3 = nd_a[core];
+            if nd_kind[r3] == K.Num and nd_den[r3] == 1 {
+                tg_ex_n = cn;
+                tg_ex_d = cd;
+                tg_ex_r = nd_num[r3];
+                tg_ex_ok = true;
+                return true;
+            }
+        } elif ck == K.PowE {
+            local qb2 = nd_a[core];
+            local qe2 = nd_b[core];
+            if nd_kind[qb2] == K.Num and nd_den[qb2] == 1 and nd_kind[qe2] == K.Num and nd_num[qe2] == -1 and nd_den[qe2] == 2 {
+                local r7 = nd_num[qb2];
+                tg_ex_n = cn;
+                tg_ex_d = cd * r7;
+                tg_ex_r = r7;
+                tg_ex_ok = true;
+                return true;
+            }
+        } elif ck == K.Pow {
+            local qb = nd_a[core];
+            if nd_kind[qb] == K.Sqrt and nd_num[core] == -1 and nd_den[core] == 1 {
+                local r4 = nd_a[qb];
+                if nd_kind[r4] == K.Num and nd_den[r4] == 1 {
+                    tg_ex_n = cn;
+                    tg_ex_d = cd * nd_num[r4];
+                    tg_ex_r = nd_num[r4];
+                    tg_ex_ok = true;
+                    return true;
+                }
+            } elif nd_kind[qb] == K.Num and nd_num[core] == -1 and nd_den[core] == 2 and nd_den[qb] == 1 {
+                local r5 = nd_num[qb];
+                tg_ex_n = cn;
+                tg_ex_d = cd * r5;
+                tg_ex_r = r5;
+                tg_ex_ok = true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+# Compare an argument with the exact form sqrt(r) + c.
+func tg_ex_sqrt_add(arg, r, c) {
+    mk_num $r, 1;
+    mk_func K.Sqrt, mk_num;
+    local sr = mk_func;
+    mk_num $c, 1;
+    local cn = mk_num;
+    mk_add sr, cn;
+    local t = mk_add;
+    return nd_sig[$arg] == nd_sig[t];
+}
+
+func tg_ex_sqrt_sub(arg, r, c) {
+    mk_num $r, 1;
+    mk_func K.Sqrt, mk_num;
+    local sr = mk_func;
+    mk_num $c, 1;
+    local cn = mk_num;
+    mk_neg cn;
+    local nn = mk_neg;
+    mk_add sr, nn;
+    local t = mk_add;
+    return nd_sig[$arg] == nd_sig[t];
+}
+
+# Compare an argument with the exact form c - sqrt(r).
+func tg_ex_c_sub_sqrt(arg, r, c) {
+    mk_num $r, 1;
+    mk_func K.Sqrt, mk_num;
+    local sr = mk_func;
+    mk_num $c, 1;
+    local cn = mk_num;
+    mk_neg sr;
+    local nn = mk_neg;
+    mk_add cn, nn;
+    local t = mk_add;
+    return nd_sig[$arg] == nd_sig[t];
+}
+
+func tg_ex_is(n, d, r) {
+    if tg_ex_ok == false { return false; }
+    if tg_ex_r != $r { return false; }
+    return tg_ex_n * $d == $n * tg_ex_d;
+}
+
+proc tg_inv_exact kind, arg {
+    tg_inv_exact = 0;
+    local has = tg_exact_parts($arg);
+    if has and tg_ex_n == 0 {
+        if $kind == K.Acos {
+            tg_pi_frac 1, 2;
+            tg_inv_exact = tg_pi_frac;
+        } else {
+            tg_num 0, 1;
+            tg_inv_exact = tg_num;
+        }
+        return 0;
+    }
+    local n = 0;
+    local d = 1;
+    local hit = false;
+    if $kind == K.Atan {
+        if has {
+            if tg_ex_is(1, 3, 3) { hit = true; n = 1; d = 6; }
+            elif tg_ex_is(1, 1, 1) { hit = true; n = 1; d = 4; }
+            elif tg_ex_is(1, 1, 3) { hit = true; n = 1; d = 3; }
+            elif tg_ex_is(-1, 3, 3) { hit = true; n = -1; d = 6; }
+            elif tg_ex_is(-1, 1, 1) { hit = true; n = -1; d = 4; }
+            elif tg_ex_is(-1, 1, 3) { hit = true; n = -1; d = 3; }
+        }
+        if hit == false and tg_ex_sqrt_sub($arg, 2, 1) { hit = true; n = 1; d = 8; }
+        if hit == false and tg_ex_sqrt_add($arg, 2, 1) { hit = true; n = 3; d = 8; }
+        if hit == false and tg_ex_c_sub_sqrt($arg, 3, 2) { hit = true; n = 1; d = 12; }
+        if hit == false and tg_ex_sqrt_add($arg, 3, 2) { hit = true; n = 5; d = 12; }
+    } elif $kind == K.Asin {
+        if tg_ex_is(1, 2, 1) { hit = true; n = 1; d = 6; }
+        elif tg_ex_is(1, 2, 2) { hit = true; n = 1; d = 4; }
+        elif tg_ex_is(1, 2, 3) { hit = true; n = 1; d = 3; }
+        elif tg_ex_is(1, 1, 1) { hit = true; n = 1; d = 2; }
+        elif tg_ex_is(-1, 2, 1) { hit = true; n = -1; d = 6; }
+        elif tg_ex_is(-1, 2, 2) { hit = true; n = -1; d = 4; }
+        elif tg_ex_is(-1, 2, 3) { hit = true; n = -1; d = 3; }
+        elif tg_ex_is(-1, 1, 1) { hit = true; n = -1; d = 2; }
+    } elif $kind == K.Acos {
+        if tg_ex_is(1, 1, 1) { hit = true; n = 0; d = 1; }
+        elif tg_ex_is(1, 2, 3) { hit = true; n = 1; d = 6; }
+        elif tg_ex_is(1, 2, 2) { hit = true; n = 1; d = 4; }
+        elif tg_ex_is(1, 2, 1) { hit = true; n = 1; d = 3; }
+        elif tg_ex_is(-1, 2, 1) { hit = true; n = 2; d = 3; }
+        elif tg_ex_is(-1, 2, 2) { hit = true; n = 3; d = 4; }
+        elif tg_ex_is(-1, 2, 3) { hit = true; n = 5; d = 6; }
+        elif tg_ex_is(-1, 1, 1) { hit = true; n = 1; d = 1; }
+    }
+    if hit == false { return 0; }
+    tg_pi_frac n, d;
+    tg_inv_exact = tg_pi_frac;
+}
+
+# Reduce an exact rational multiple of pi to the principal range of the
+# inverse function and return the corresponding angle.
+# Reduce an exact rational multiple of pi to the principal range of an
+# inverse function.  The result is stored as tg_rn/tg_rd (units of pi).
+var tg_rn = 0;
+var tg_rd = 1;
+
+proc tg_comp_frac kind, p, q {
+    local rn = 0;
+    local rd = $q;
+    local r = 0;
+    if $kind == K.Atan {
+        r = $p % $q;
+        if r < 0 { r += $q; }
+        if 2 * r <= $q { rn = r; } else { rn = r - $q; }
+    } elif $kind == K.Acos {
+        r = $p % (2 * $q);
+        if r < 0 { r += 2 * $q; }
+        if r <= $q { rn = r; } else { rn = 2 * $q - r; }
+    } else {
+        r = $p % (2 * $q);
+        if r < 0 { r += 2 * $q; }
+        if 2 * r <= $q { rn = r; }
+        elif 2 * r <= 3 * $q { rn = $q - r; }
+        else { rn = r - 2 * $q; }
+    }
+    tg_rn = rn;
+    tg_rd = rd;
+}
+
+# Inverse trig of a trig function whose argument is an exact multiple of pi.
+# Besides f(g(u)) with f and g matching, the complementary pairs are reduced
+# through sin(pi/2 - u) / cos(pi/2 - u):
+#   asin(cos(u)) = asin(sin(pi/2 - u))
+#   acos(sin(u)) = pi/2 - asin(sin(u))
+func tg_inv_compose(kind, child, child_val) {
+    local ch = $child;
+    local neg = false;
+    if nd_kind[ch] == K.Mul {
+        local ma = nd_a[ch];
+        local mb = nd_b[ch];
+        if nd_kind[ma] == K.Num and nd_num[ma] == -1 and nd_den[ma] == 1 {
+            ch = mb;
+            neg = true;
+        } elif nd_kind[mb] == K.Num and nd_num[mb] == -1 and nd_den[mb] == 1 {
+            ch = ma;
+            neg = true;
+        }
+    }
+    local ck = nd_kind[ch];
+    local okpair = false;
+    if $kind == K.Asin and (ck == K.Sin or ck == K.Cos) {
+        okpair = true;
+    } elif $kind == K.Acos and (ck == K.Cos or ck == K.Sin) {
+        okpair = true;
+    } elif $kind == K.Atan and ck == K.Tan {
+        okpair = true;
+    }
+    if okpair == false { return 0; }
+    if $child_val == 0 or nd_kind[$child_val] == K.UN {
+        return 0;
+    }
+    tg_pi_coeff nd_a[ch];
+    if tg_ok == false { return 0; }
+    local p = tg_n;
+    local q = tg_d;
+    if $kind == K.Asin {
+        if ck == K.Sin {
+            tg_comp_frac K.Asin, p, q;
+        } else {
+            tg_comp_frac K.Asin, q - 2 * p, 2 * q;
+        }
+    } elif $kind == K.Acos {
+        if ck == K.Cos {
+            tg_comp_frac K.Acos, p, q;
+        } else {
+            tg_comp_frac K.Asin, p, q;
+            local r1 = tg_rn;
+            local d1 = tg_rd;
+            tg_rn = d1 - 2 * r1;
+            tg_rd = 2 * d1;
+        }
+    } else {
+        tg_comp_frac K.Atan, p, q;
+    }
+    if neg {
+        if $kind == K.Acos {
+            tg_pi_frac tg_rd - tg_rn, tg_rd;
+        } else {
+            tg_pi_frac 0 - tg_rn, tg_rd;
+        }
+        return tg_pi_frac;
+    }
+    tg_pi_frac tg_rn, tg_rd;
+    return tg_pi_frac;
 }
 
 proc tg_rebuild n {
@@ -559,9 +962,39 @@ proc tg_rebuild n {
         tg_func k, tg_val[nd_a[$n]];
         tg_rebuild = tg_func;
     } elif k == K.Asin or k == K.Acos or k == K.Atan {
-        tg_inverse k, tg_val[nd_a[$n]];
-        if tg_inverse != 0 { tg_rebuild = tg_inverse; }
-        else { new_func_raw k, tg_val[nd_a[$n]]; tg_rebuild = new_func_raw; }
+        local a = tg_val[nd_a[$n]];
+        local comp = tg_inv_compose(k, nd_a[$n], a);
+        if comp != 0 {
+            tg_rebuild = comp;
+        } else {
+        tg_inverse k, a;
+        if tg_inverse != 0 {
+            tg_rebuild = tg_inverse;
+        } else {
+            tg_neg_arg a;
+            if tg_neg_arg != 0 {
+                local pos = tg_neg_arg;
+                tg_inverse k, pos;
+                local inner = 0;
+                if tg_inverse != 0 { inner = tg_inverse; }
+                else { new_func_raw k, pos; inner = new_func_raw; }
+                if k == K.Acos {
+                    mk_var "pi";
+                    local pv = mk_var;
+                    mk_neg inner;
+                    local ni = mk_neg;
+                    mk_add pv, ni;
+                    tg_rebuild = mk_add;
+                } else {
+                    mk_neg inner;
+                    tg_rebuild = mk_neg;
+                }
+            } else {
+                new_func_raw k, a;
+                tg_rebuild = new_func_raw;
+            }
+        }
+        }
     } elif k >= K.Sin and k <= K.Atan {
         new_func_raw k, tg_val[nd_a[$n]];
         tg_rebuild = new_func_raw;

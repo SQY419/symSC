@@ -197,7 +197,7 @@ proc eval_expr root {
                     } elif nd_kind[n] == K.PowE {
                         ev_push nd_b[n], 0;
                         ev_push nd_a[n], 0;
-                    } elif nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan {
+                    } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn {
                         ev_push nd_a[n], 0;
                     }
                 }
@@ -214,12 +214,22 @@ proc eval_expr root {
                     } elif k == K.BigFloat {
                         v = nd_num[n] * antiln(nd_den[n] * ln(10));
                     } elif k == K.Inf {
-                        v = nd_num[n] * 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;
+                        v = nd_num[n] * 1000000000000000000;
                     } elif k == K.Var {
-                        env_lookup nd_txt[n];
-                        if env_ok {
-                            v = env_v;
+                        if is_big(n) {
+                            v = nd_txt[n] + 0;
+                        } else {
+                            env_lookup nd_txt[n];
+                            if env_ok {
+                                v = env_v;
+                            }
                         }
+                    } elif k == K.Bool {
+                        v = nd_num[n];
+                    } elif k == K.Nil {
+                        v = 0;
+                    } elif k == K.I {
+                        set_err "无法对复数直接求值";
                     } elif k == K.Pi {
                         v = 3.141592653589793;
                     } elif k == K.E {
@@ -234,6 +244,11 @@ proc eval_expr root {
                     } elif k == K.PowE {
                         pow_real_value ev_val[nd_a[n]], ev_val[nd_b[n]];
                         v = pow_real_value;
+                    } elif k == K.Sgn {
+                        local xv = ev_val[nd_a[n]];
+                        if xv > 0 { v = 1; } elif xv < 0 { v = -1; } else { v = 0; }
+                    } elif k == K.Unknown {
+                        set_err "未知函数 " & nd_txt[n];
                     } else {
                         eval_func k, ev_val[nd_a[n]];
                         v = eval_func;

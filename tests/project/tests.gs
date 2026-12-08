@@ -7,11 +7,13 @@ list finished;
 %include lib/util
 %include lib/num
 %include lib/big
+%include lib/number
 %include lib/arena
 %include lib/algebra
 %include lib/combine
 %include lib/trig
 %include lib/trigtrans
+%include lib/pow2exp
 %include lib/collect
 %include lib/polycheck
 %include lib/rationalize
@@ -19,6 +21,7 @@ list finished;
 %include lib/exact
 %include lib/sum
 %include lib/bigfrac
+%include lib/sqrtpoly
 %include lib/rules
 %include lib/poly
 %include lib/bipoly
@@ -34,8 +37,21 @@ list finished;
 %include lib/fracadd
 %include lib/eval
 %include lib/approx
+%include lib/complex
 %include lib/series
 %include lib/limitinf
+%include lib/vmids
+%include lib/vmprog
+%include lib/vm
+%include lib/solve
+%include lib/csolve
+%include lib/solvex
+%include lib/symsum
+%include lib/integrate
+%include lib/apart
+%include lib/lsolve
+%include lib/mfactor
+%include lib/factor
 %include lib/api
 
 proc run_cases {

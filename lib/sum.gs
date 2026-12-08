@@ -2,7 +2,10 @@
 
 var br_n = "0";
 var br_d = "1";
-var sum_numeric = true;
+var br_sn = 0;
+var br_sd = 1;
+var br_safe = true;
+var br_ops = 0;
 var sum_seen_num = false;
 
 proc br_reduce n, d {
@@ -27,21 +30,48 @@ proc br_reduce n, d {
     }
 }
 
-proc br_add_str an, ad, bn, bd {
-    bi_mul_str $an, $bd; local x = bi_mul_str;
-    bi_mul_str $bn, $ad; local y = bi_mul_str;
-    bi_add_str x, y; local n = bi_add_str;
-    bi_mul_str $ad, $bd; local d = bi_mul_str;
-    br_reduce n, d;
+# Raw big-rational operations.  Reducing after every term is very expensive
+# in Scratch, so we only reduce every 16 operations and once at the end.
+proc br_add_lcm an, ad, bn, bd {
+    bi_gcd_str $ad, $bd;
+    local g = bi_gcd_str;
+    bi_div_str $ad, g;
+    local da = bi_div_str;
+    bi_div_str $bd, g;
+    local db = bi_div_str;
+    bi_mul_str $an, db;
+    local x = bi_mul_str;
+    bi_mul_str $bn, da;
+    local y = bi_mul_str;
+    bi_add_str x, y;
+    br_n = bi_add_str;
+    bi_mul_str $ad, db;
+    br_d = bi_mul_str;
+    br_ops = 1;
 }
 
-proc br_mul_str an, ad, bn, bd {
-    bi_mul_str $an, $bn; local n = bi_mul_str;
-    bi_mul_str $ad, $bd; local d = bi_mul_str;
-    br_reduce n, d;
+proc br_mul_raw an, ad, bn, bd {
+    bi_mul_str $an, $bn;
+    local n = bi_mul_str;
+    bi_mul_str $ad, $bd;
+    br_n = n;
+    br_d = bi_mul_str;
+    br_ops++;
+    if br_ops >= 64 {
+        br_reduce br_n, br_d;
+        br_ops = 0;
+    }
+}
+
+proc br_finalize {
+    if br_ops > 0 {
+        br_reduce br_n, br_d;
+        br_ops = 0;
+    }
 }
 
 proc br_node {
+    br_finalize;
     if br_d == "1" {
         mk_big br_n;
         br_node = mk_big;
@@ -87,14 +117,19 @@ proc sum_flatten c {
 }
 
 proc cont_sum c {
-    sum_acc = 0;
-    sum_flatten $c;
-    if sum_acc == 0 {
+    if nd_kind[$c] == K.Nil {
         mk_num 0, 1;
         cont_sum = mk_num;
     } else {
-        rules_simplify sum_acc;
-        if err == "" { cont_sum = rules_simplify; } else { cont_sum = 0; }
+        sum_acc = 0;
+        sum_flatten $c;
+        if sum_acc == 0 {
+            mk_num 0, 1;
+            cont_sum = mk_num;
+        } else {
+            rules_simplify sum_acc;
+            if err == "" { cont_sum = rules_simplify; } else { cont_sum = 0; }
+        }
     }
 }
 
@@ -125,14 +160,189 @@ proc prod_flatten c {
 
 proc cont_prod c {
     mk_num 1, 1;
-    sum_acc = mk_num;
-    prod_flatten $c;
-    rules_simplify sum_acc;
-    if err == "" { cont_prod = rules_simplify; } else { cont_prod = 0; }
+    cont_prod = mk_num;
+    if nd_kind[$c] == K.Nil {
+        cont_prod = mk_num;
+    } else {
+        sum_acc = mk_num;
+        prod_flatten $c;
+        rules_simplify sum_acc;
+        if err == "" { cont_prod = rules_simplify; } else { cont_prod = 0; }
+    }
 }
 
-proc sum_range expr, vnode, bnode, enode, is_prod {
-    sum_range = 0;
+# Fast exact rational evaluation of a term that is a rational function of the
+# summation variable (Num/Var/Add/Mul/Pow with integer exponents).  This avoids
+# rebuilding and re-simplifying the AST for every k.
+list sf_node;
+list sf_state;
+list sf_vn;
+list sf_vd;
+var sf_sp = 0;
+var sf_vp = 0;
+var sf_ok = false;
+var sf_out_n = 0;
+var sf_out_d = 1;
+
+proc sf_push node, state {
+    sf_sp++;
+    if sf_sp > length(sf_node) {
+        add $node to sf_node;
+        add $state to sf_state;
+    } else {
+        sf_node[sf_sp] = $node;
+        sf_state[sf_sp] = $state;
+    }
+}
+
+proc sf_push_val n, d {
+    sf_vp++;
+    if sf_vp > length(sf_vn) {
+        add $n to sf_vn;
+        add $d to sf_vd;
+    } else {
+        sf_vn[sf_vp] = $n;
+        sf_vd[sf_vp] = $d;
+    }
+}
+
+func sum_fast_eval(expr, vname, k) {
+    sf_ok = true;
+    sf_sp = 0;
+    sf_vp = 0;
+    delete sf_node;
+    delete sf_state;
+    delete sf_vn;
+    delete sf_vd;
+    sf_push $expr, 0;
+    until sf_sp == 0 or sf_ok == false {
+        local node = sf_node[sf_sp];
+        local st = sf_state[sf_sp];
+        sf_sp--;
+        if st == 0 {
+            local kd = nd_kind[node];
+            if kd == K.Num {
+                sf_push_val nd_num[node], nd_den[node];
+            } elif kd == K.Var {
+                if nd_txt[node] == $vname {
+                    sf_push_val $k, 1;
+                } else {
+                    sf_ok = false;
+                }
+            } elif kd == K.Add or kd == K.Mul {
+                sf_push node, 1;
+                sf_push nd_b[node], 0;
+                sf_push nd_a[node], 0;
+            } elif kd == K.Pow {
+                if nd_den[node] != 1 {
+                    sf_ok = false;
+                } else {
+                    sf_push node, 1;
+                    sf_push nd_a[node], 0;
+                }
+            } else {
+                sf_ok = false;
+            }
+        } else {
+            local kd = nd_kind[node];
+            if kd == K.Add or kd == K.Mul {
+                if sf_vp < 2 {
+                    sf_ok = false;
+                } else {
+                    local bn = sf_vn[sf_vp];
+                    local bd = sf_vd[sf_vp];
+                    sf_vp--;
+                    local an = sf_vn[sf_vp];
+                    local ad = sf_vd[sf_vp];
+                    sf_vp--;
+                    if kd == K.Add {
+                        rat_add an, ad, bn, bd;
+                    } else {
+                        rat_mul an, ad, bn, bd;
+                    }
+                    if rok == false {
+                        sf_ok = false;
+                    } else {
+                        sf_push_val rn, rd;
+                    }
+                }
+            } elif kd == K.Pow {
+                if sf_vp < 1 {
+                    sf_ok = false;
+                } else {
+                    local bn = sf_vn[sf_vp];
+                    local bd = sf_vd[sf_vp];
+                    sf_vp--;
+                    rat_pow bn, bd, nd_num[node];
+                    if rok == false {
+                        sf_ok = false;
+                    } else {
+                        sf_push_val rn, rd;
+                    }
+                }
+            } else {
+                sf_ok = false;
+            }
+        }
+    }
+    if sf_ok == false or sf_vp != 1 {
+        sf_ok = false;
+        err = "";
+        return 0;
+    }
+    sf_out_n = sf_vn[1];
+    sf_out_d = sf_vd[1];
+    err = "";
+    return 1;
+}
+
+proc sum_acc_int n, d, is_prod {
+    if br_safe {
+        if $is_prod == 1 {
+            rat_mul br_sn, br_sd, $n, $d;
+        } else {
+            rat_add br_sn, br_sd, $n, $d;
+        }
+        if rok {
+            br_sn = rn;
+            br_sd = rd;
+        } else {
+            err = "";
+            br_safe = false;
+            br_n = "" & br_sn;
+            br_d = "" & br_sd;
+            br_ops = 0;
+            if $is_prod == 1 {
+                br_mul_raw br_n, br_d, "" & $n, "" & $d;
+            } else {
+                br_add_lcm br_n, br_d, "" & $n, "" & $d;
+            }
+        }
+    } else {
+        if $is_prod == 1 {
+            br_mul_raw br_n, br_d, "" & $n, "" & $d;
+        } else {
+            br_add_lcm br_n, br_d, "" & $n, "" & $d;
+        }
+    }
+}
+
+proc sum_acc_str n, d, is_prod {
+    if br_safe {
+        br_safe = false;
+        br_n = "" & br_sn;
+        br_d = "" & br_sd;
+        br_ops = 0;
+    }
+    if $is_prod == 1 {
+        br_mul_raw br_n, br_d, $n, $d;
+    } else {
+        br_add_lcm br_n, br_d, $n, $d;
+    }
+}
+
+proc sum_numeric_range expr, vnode, bnode, enode, is_prod {
+    sum_numeric_range = 0;
     if nd_kind[$vnode] != K.Var or nd_kind[$bnode] != K.Num or nd_kind[$enode] != K.Num or nd_den[$bnode] != 1 or nd_den[$enode] != 1 {
         set_err "sum 范围必须是整数";
     } else {
@@ -141,9 +351,30 @@ proc sum_range expr, vnode, bnode, enode, is_prod {
         local e = nd_num[$enode];
         local step = 1;
         if b > e { step = -1; }
-        if abs(e - b) > 10000 {
+        if abs(e - b) > MAX_SUM_RANGE {
             set_err "sum 范围过大";
         } else {
+            # sum(x, x, b, e) is an arithmetic series; avoid the per-term
+            # AST work entirely.
+            local shortcut = false;
+            if $is_prod == 0 and nd_kind[$expr] == K.Var and nd_txt[$expr] == vn {
+                local cnt = abs(e - b) + 1;
+                local total = b + e;
+                rat_mul total, 1, cnt, 2;
+                if rok {
+                    mk_num rn, rd;
+                    sum_numeric_range = mk_num;
+                } else {
+                    err = "";
+                    bi_mul_str ("" & total), ("" & cnt);
+                    local prod = bi_mul_str;
+                    bi_div_str prod, "2";
+                    mk_big bi_div_str;
+                    sum_numeric_range = mk_big;
+                }
+                shortcut = true;
+            }
+            if shortcut == false {
             mk_num 0, 1;
             local acc = mk_num;
             if $is_prod == 1 {
@@ -154,10 +385,34 @@ proc sum_range expr, vnode, bnode, enode, is_prod {
             local guard = 0;
             br_n = "0";
             br_d = "1";
-            if $is_prod == 1 { br_n = "1"; }
+            br_sn = 0;
+            br_sd = 1;
+            br_safe = true;
+            br_ops = 0;
+            if $is_prod == 1 {
+                br_n = "1";
+                br_sn = 1;
+            }
             sum_seen_num = false;
             local mixed = false;
             until (step > 0 and k > e) or (step < 0 and k < e) or err != "" or guard > 10001 {
+                local fast = sum_fast_eval($expr, vn, k);
+                if fast == 1 {
+                    if mixed == false {
+                        sum_acc_int sf_out_n, sf_out_d, $is_prod;
+                        sum_seen_num = true;
+                    } else {
+                        mk_num sf_out_n, sf_out_d;
+                        local fv = mk_num;
+                        if $is_prod == 1 {
+                            mk_mul acc, fv;
+                            acc = mk_mul;
+                        } else {
+                            mk_add acc, fv;
+                            acc = mk_add;
+                        }
+                    }
+                } else {
                 subst_clear;
                 mk_num k, 1;
                 subst_add vn, mk_num;
@@ -173,25 +428,23 @@ proc sum_range expr, vnode, bnode, enode, is_prod {
                 }
                 if err == "" {
                     if (nd_kind[val] == K.Num or is_big(val)) and mixed == false {
-                        local vnstr = "";
-                        local vdstr = "1";
                         if nd_kind[val] == K.Num {
-                            vnstr = "" & nd_num[val];
-                            vdstr = "" & nd_den[val];
+                            sum_acc_int nd_num[val], nd_den[val], $is_prod;
                         } else {
-                            vnstr = nd_txt[val];
-                        }
-                        if $is_prod == 1 {
-                            br_mul_str br_n, br_d, vnstr, vdstr;
-                        } else {
-                            br_add_str br_n, br_d, vnstr, vdstr;
+                            sum_acc_str nd_txt[val], "1", $is_prod;
                         }
                         sum_seen_num = true;
                     } else {
                         if mixed == false {
                             if sum_seen_num == true {
-                                br_node;
-                                acc = br_node;
+                                if br_safe {
+                                    mk_num br_sn, br_sd;
+                                    acc = mk_num;
+                                } else {
+                                    br_finalize;
+                                    br_node;
+                                    acc = br_node;
+                                }
                             }
                             mixed = true;
                         }
@@ -204,18 +457,41 @@ proc sum_range expr, vnode, bnode, enode, is_prod {
                         }
                     }
                 }
+                }
                 k += step;
                 guard++;
             }
             if err == "" {
                 if mixed == false and sum_seen_num == true {
-                    br_node;
-                    sum_range = br_node;
+                    if br_safe {
+                        mk_num br_sn, br_sd;
+                        sum_numeric_range = mk_num;
+                    } else {
+                        br_finalize;
+                        br_node;
+                        sum_numeric_range = br_node;
+                    }
                 } else {
                     rules_simplify acc;
-                    if err == "" { sum_range = rules_simplify; }
+                    if err == "" { sum_numeric_range = rules_simplify; }
                 }
             }
         }
+    }    }
+    }
+
+
+proc sum_range expr, vnode, bnode, enode, is_prod {
+    local sym = 0;
+    if $is_prod == 0 and nd_kind[$vnode] == K.Var {
+        sym = symsum_try($expr, $bnode, $enode, nd_txt[$vnode]);
+    }
+    if sym != 0 {
+        sum_range = sym;
+    } elif err != "" {
+        sum_range = 0;
+    } else {
+        sum_numeric_range $expr, $vnode, $bnode, $enode, $is_prod;
+        sum_range = sum_numeric_range;
     }
 }

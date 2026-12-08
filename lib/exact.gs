@@ -1,8 +1,5 @@
 # Exact constant folding for limits and series.
 
-list ex_val;
-list ex_stk_node;
-list ex_stk_state;
 
 proc ex_rebuild n {
     local k = nd_kind[$n];

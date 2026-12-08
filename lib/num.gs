@@ -182,19 +182,126 @@ func big_exp_str(n) {
     return digits;
 }
 
+func fmt_zeros(n) {
+    local s = "";
+    local i = 1;
+    until i > $n {
+        s &= "0";
+        i++;
+    }
+    return s;
+}
+
+# Fixed 13 decimal places, built by string surgery so it works for values
+# whose scaled integer would overflow Scratch's safe range.
+func fmt_fixed(x) {
+    local s = abs($x) & "";
+    local mant = s;
+    local ex = 0;
+    local ep = 0;
+    local i = 1;
+    until i > length(s) {
+        local c = s[i];
+        if c == "e" or c == "E" {
+            ep = i;
+            i = length(s) + 1;
+        } else {
+            i++;
+        }
+    }
+    if ep > 0 {
+        mant = substr(s, 1, ep - 1);
+        ex = (substr(s, ep + 1, length(s))) + 0;
+    }
+    local dot = 0;
+    i = 1;
+    until i > length(mant) {
+        if mant[i] == "." {
+            dot = i;
+            i = length(mant) + 1;
+        } else {
+            i++;
+        }
+    }
+    local digits = "";
+    local decpos = 0;
+    if dot > 0 {
+        digits = substr(mant, 1, dot - 1) & substr(mant, dot + 1, length(mant));
+        decpos = dot - 1 + ex;
+    } else {
+        digits = mant;
+        decpos = length(mant) + ex;
+    }
+    local st = 1;
+    until st >= length(digits) or digits[st] != "0" {
+        st++;
+    }
+    if st > 1 {
+        digits = substr(digits, st, length(digits));
+        decpos = decpos - (st - 1);
+    }
+    if digits == "" { digits = "0"; }
+    local intp = "0";
+    local frac = "";
+    if decpos <= 0 {
+        frac = fmt_zeros(0 - decpos) & digits;
+    } elif decpos >= length(digits) {
+        intp = digits & fmt_zeros(decpos - length(digits));
+    } else {
+        intp = substr(digits, 1, decpos);
+        frac = substr(digits, decpos + 1, length(digits));
+    }
+    if intp == "" { intp = "0"; }
+    # More than 13 decimals: round at the 13th place, then drop trailing
+    # zeros.  Shorter values are left exactly as Scratch printed them.
+    if length(frac) > 13 {
+        local keep = substr(frac, 1, 13);
+        if frac[14] >= "5" {
+            local out = "";
+            local carry = 1;
+            local j = length(keep);
+            until j < 1 {
+                local c = keep[j];
+                if carry == 0 {
+                    out = c & out;
+                } else {
+                    local dv = digit_value(c);
+                    if dv == 9 {
+                        out = "0" & out;
+                    } else {
+                        out = ((dv + 1) & "") & out;
+                        carry = 0;
+                    }
+                }
+                j--;
+            }
+            if carry == 1 {
+                intp = int_str((intp + 0) + 1);
+            }
+            keep = out;
+        }
+        frac = keep;
+    }
+    until length(frac) == 0 or frac[length(frac)] != "0" {
+        frac = substr(frac, 1, length(frac) - 1);
+    }
+    if length(frac) == 0 { return intp; }
+    return intp & "." & frac;
+}
+
 func fmt_dec(x) {
     if $x != $x {
         return "NaN";
-    }
-    if abs($x) < 0.000000000001 {
-        return "0";
     }
     if $x != 0 and abs($x) / 10 == abs($x) {
         if $x < 0 { return "-Infinity"; }
         return "Infinity";
     }
-    if abs($x) >= 1000000000000000 {
-        local ax = abs($x);
+    if $x == 0 {
+        return "0";
+    }
+    local ax = abs($x);
+    if ax >= 1000000000000000 {
         local ex = floor(log(ax));
         local m = ax / pow10_dec(ex);
         if m >= 10 {
@@ -204,14 +311,13 @@ func fmt_dec(x) {
             m = m * 10;
             ex--;
         }
-        local ms = (round(m * 10000000000) / 10000000000) & "";
+        local ms = fmt_fixed(m);
         if $x < 0 { return "-" & ms & "e" & int_str(ex); }
         return ms & "e" & int_str(ex);
     }
-    if abs($x) < 1000000000000000 and abs($x - round($x)) < 0.000000001 {
-        return int_str(round($x));
-    }
-    return (round($x * 10000000000) / 10000000000) & "";
+    local out = fmt_fixed($x);
+    if $x < 0 { return "-" & out; }
+    return out;
 }
 
 proc rat_div an, ad, bn, bd {

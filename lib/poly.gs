@@ -772,14 +772,26 @@ proc upoly_gcd a, b {
     upoly_copy $b;
     local y = upoly_copy;
     local steps = 0;
-    until upoly_is_zero(y) or steps > 200 or poly_ok == false {
-        upoly_div_rem x, y;
-        x = y;
-        y = upoly_div_rem;
-        steps++;
+    local done = false;
+    until done {
+        if upoly_is_zero(y) {
+            done = true;
+        } elif steps > 200 or poly_ok == false {
+            done = true;
+        } else {
+            upoly_div_rem x, y;
+            x = y;
+            y = upoly_div_rem;
+            steps++;
+        }
     }
-    upoly_monic x;
-    upoly_gcd = upoly_monic;
+    if upoly_is_zero(x) {
+        upoly_new 1;
+        upoly_gcd = upoly_new;
+    } else {
+        upoly_monic x;
+        upoly_gcd = upoly_monic;
+    }
 }
 
 proc upoly_from_poly p, base {

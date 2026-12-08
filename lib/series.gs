@@ -8,14 +8,14 @@ func series_find_eq(s) {
     return i;
 }
 
-proc series_eval_node expr, vname, point {
-    subst_clear;
-    subst_add $vname, $point;
-    subst_expr $expr;
-    if err != "" { series_eval_node = 0; } else {
-        rules_simplify subst_expr;
-        if err != "" { series_eval_node = 0; } else { series_eval_node = rules_simplify; }
-    }
+
+# A substitution can leave an undefined value behind (0/0 at a removable
+# singularity folds to undef).  Treat that like an evaluation failure so the
+# caller falls back to the quotient-series path instead of expanding undef.
+func ser_invalid(r) {
+    if $r == 0 { return true; }
+    local k = nd_kind[$r];
+    return k == K.UN or k == K.Unknown or k == K.Inf;
 }
 
 proc series_eval_value expr, vname, point {
@@ -28,73 +28,16 @@ proc series_eval_value expr, vname, point {
         rules_simplify subst_expr;
         if err != "" { series_eval_value = 0; } else {
             exact_fold rules_simplify;
-            if err != "" { series_eval_value = 0; } else { series_eval_value = exact_fold; }
-        }
-    }
-}
-
-
-proc series_build expr, vname, point, order {
-    local f = $expr;
-    mk_var $vname;
-    local tv = mk_var;
-    mk_num -1, 1;
-    mk_mul mk_num, $point;
-    mk_add tv, mk_mul;
-    local t = mk_add;
-    # Keep a real Num 0 node as the zero term.  Using the null handle 0 here
-    # made a zero Taylor series indistinguishable from a failed construction.
-    mk_num 0, 1;
-    local sum = mk_num;
-    local fact = 1;
-    local k = 0;
-    until k > $order or err != "" {
-        if k > 0 {
-            diff_expr f, $vname;
-            if err != "" { k = $order + 1; } else {
-                rules_simplify diff_expr;
-                f = rules_simplify;
+            if err != "" { series_eval_value = 0; } else {
+                local r = exact_fold;
+                if ser_invalid(r) { series_eval_value = 0; } else { series_eval_value = r; }
             }
         }
-        if err == "" {
-            series_eval_value f, $vname, $point;
-            local c = series_eval_value;
-            if err == "" and c != 0 {
-                local cf = c;
-                if nd_kind[c] == K.Num and nd_num[c] == 0 { cf = 0; }
-                if cf != 0 and fact != 1 {
-                    mk_num fact, 1;
-                    mk_pow mk_num, -1;
-                    mk_mul c, mk_pow;
-                    cf = mk_mul;
-                }
-                if cf != 0 {
-                    local term = cf;
-                    if k > 0 {
-                        mk_pow t, k;
-                        mk_mul cf, mk_pow;
-                        term = mk_mul;
-                    }
-                    if sum == 0 { sum = term; } else { mk_add sum, term; sum = mk_add; }
-                }
-            }
-
-        }
-        if k < $order { fact *= (k + 1); }
-        k++;
-    }
-    if err == "" { rules_simplify sum; series_build = rules_simplify; } else { series_build = 0; }
-}
-
-proc series_dispatch expr, vname, point, order {
-    if nd_kind[$point] == K.Inf {
-        series_inf $expr, $vname, $order;
-        series_dispatch = series_inf;
-    } else {
-        series_build $expr, $vname, $point, $order;
-        series_dispatch = series_build;
     }
 }
+
+
+
 
 proc series_split_quotient root {
     delete lim_num_facs;
@@ -124,21 +67,6 @@ list lim_num_facs;
 list lim_den_facs;
 list lim_stk;
 
-proc series_build_product faclist, fallback {
-    if length($faclist) == 0 {
-        mk_num 1, 1;
-        series_build_product = mk_num;
-    } else {
-        local out = $faclist[1];
-        local i = 2;
-        until i > length($faclist) {
-            mk_mul out, $faclist[i];
-            out = mk_mul;
-            i++;
-        }
-        series_build_product = out;
-    }
-}
 
 func series_has_exp(root) {
     delete ser_scan;
@@ -273,62 +201,116 @@ proc series_exp_rewrite root, tv, vname {
     }
 }
 
-proc series_inf expr, vname, order {
-    series_inf = 0;
-    local use_exp = series_has_exp($expr);
-    mk_var "__tser";
-    local tv = mk_var;
-    mk_num 0, 1;
-    local z = mk_num;
-    if use_exp {
-        series_exp_rewrite $expr, tv, $vname;
-        if err != "" or series_exp_rewrite == 0 { series_inf = 0; } else {
-            rules_simplify series_exp_rewrite;
-            if err != "" { series_inf = 0; } else {
-                series_build rules_simplify, "__tser", z, $order;
-                if err != "" or series_build == 0 { series_inf = 0; } else {
-                    mk_var $vname;
-                    local xv = mk_var;
-                    mk_neg xv;
-                    local nx = mk_neg;
-                    mk_var "e";
-                    local ev = mk_var;
-                    mk_pow_expr ev, nx;
-                    local tb = mk_pow_expr;
-                    subst_clear;
-                    subst_add "__tser", tb;
-                    subst_expr series_build;
-                    if err == "" {
-                        rules_simplify subst_expr;
-                        if err == "" { series_inf = rules_simplify; }
-                    }
-                }
-            }
-        }
+
+func series_coeff(c, fact) {
+    if nd_kind[$c] != K.Num or nd_den[$c] != 1 {
+        return 0;
+    }
+    local cn = nd_num[$c] & "";
+    local fn = bi_norm($fact);
+    local neg = false;
+    if length(cn) > 0 and cn[1] == "-" {
+        neg = true;
+        cn = substr(cn, 2, length(cn));
+    }
+    bi_gcd_str cn, fn;
+    local g = bi_gcd_str;
+    if g == "0" { return 0; }
+    bi_div_str cn, g;
+    local num = bi_div_str;
+    bi_div_str fn, g;
+    local den = bi_div_str;
+    local out = 0;
+    if den == "1" {
+        if neg { num = "-" & num; }
+        mk_num num + 0, 1;
+        out = mk_num;
     } else {
-        mk_pow tv, -1;
-        subst_clear;
-        subst_add $vname, mk_pow;
-        subst_expr $expr;
-        if err != "" { series_inf = 0; } else {
-            rules_simplify subst_expr;
-            if err != "" { series_inf = 0; } else {
-                series_build rules_simplify, "__tser", z, $order;
-                if err != "" or series_build == 0 { series_inf = 0; } else {
-                    mk_var $vname;
-                    mk_pow mk_var, -1;
-                    local tb = mk_pow;
-                    subst_clear;
-                    subst_add "__tser", tb;
-                    subst_expr series_build;
-                    if err == "" {
-                        rules_simplify subst_expr;
-                        if err == "" { series_inf = rules_simplify; }
-                    }
-                }
+        if length(den) <= 15 {
+            mk_num den + 0, 1;
+        } else {
+            mk_big den;
+        }
+        local dn = mk_num;
+        if length(den) > 15 { dn = mk_big; }
+        mk_pow dn, -1;
+        local inv = mk_pow;
+        if num == "1" {
+            if neg {
+                mk_num -1, 1;
+                local minus = mk_num;
+                mk_mul minus, inv;
+                out = mk_mul;
+            } else {
+                out = inv;
             }
+        } else {
+            if neg { num = "-" & num; }
+            if length(num) <= 15 {
+                mk_num num + 0, 1;
+            } else {
+                mk_big num;
+            }
+            local nn = mk_num;
+            if length(num) > 15 { nn = mk_big; }
+            mk_mul nn, inv;
+            out = mk_mul;
         }
     }
+    return out;
+}
+
+func series_exp_rewrite_val(e, tv, v) {
+    series_exp_rewrite $e, $tv, $v;
+    return series_exp_rewrite;
+}
+
+func series_diff(e, v) {
+    diff_expr $e, $v;
+    if err != "" { return 0; }
+    rules_simplify diff_expr;
+    if err != "" { return 0; }
+    local d = rules_simplify;
+    if ser_invalid(d) { return 0; }
+    return d;
+}
+
+func series_at(e, v, point) {
+    series_eval_value $e, $v, $point;
+    return series_eval_value;
+}
+
+func series_simp_full(e) {
+    rules_simplify $e;
+    if err != "" { return 0; }
+    local r = rules_simplify;
+    frac_tidy r;
+    if frac_tidy != 0 {
+        r = frac_tidy;
+        rules_simplify r;
+        if err == "" { r = rules_simplify; }
+    }
+    if err != "" { return 0; }
+    if ser_invalid(r) { return 0; }
+    return r;
+}
+
+func series_simp(e) {
+    rules_simplify $e;
+    if err != "" { return 0; }
+    local r = rules_simplify;
+    if ser_invalid(r) { return 0; }
+    return r;
+}
+
+func series_subst(e, v, value) {
+    subst_clear;
+    subst_add $v, $value;
+    subst_expr $e;
+    if err != "" { return 0; }
+    rules_simplify subst_expr;
+    if err != "" { return 0; }
+    return rules_simplify;
 }
 
 proc limit_eval expr, vname, point {
@@ -383,6 +365,23 @@ proc series_build_lim_den {
     }
 }
 
+func limit_norm(e) {
+    local cur = $e;
+    expand_expr cur;
+    if err == "" and expand_expr != 0 { cur = expand_expr; }
+    combine_fractions cur;
+    if err == "" and combine_fractions != 0 { cur = combine_fractions; }
+    normalize_big_fraction cur;
+    if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
+    rules_simplify cur;
+    if err == "" and rules_simplify != 0 { cur = rules_simplify; }
+    if err != "" {
+        err = "";
+        return $e;
+    }
+    return cur;
+}
+
 proc limit_series_ratio num, den, vname, point {
     local f = $num;
     local g = $den;
@@ -422,24 +421,71 @@ proc limit_series_ratio num, den, vname, point {
     }
 }
 
-proc limit_expr expr, vname, point {
+var lim_zo = 0;
+var lim_zc = 0;
+
+proc limit_zero_info g, vname, point {
+    local cur = $g;
+    lim_zo = 0;
+    lim_zc = 0;
+    local found = false;
+    until lim_zo > 8 or found or err != "" {
+        limit_eval cur, $vname, $point;
+        local val = limit_eval;
+        if err != "" {
+            found = true;
+        } elif lim_zero(val) == false {
+            lim_zc = val;
+            found = true;
+        } else {
+            diff_expr cur, $vname;
+            rules_simplify diff_expr;
+            cur = rules_simplify;
+            lim_zo++;
+        }
+    }
+    if err != "" or found == false {
+        err = "";
+        lim_zo = 0;
+    }
+}
+
+proc limit_expr_raw expr, vname, point {
     limit_ok = false;
     series_split_quotient $expr;
     if length(lim_den_facs) == 0 {
         limit_eval $expr, $vname, $point;
-        if err != "" { set_err "极限无法直接求值"; limit_expr = 0; } else { limit_expr = limit_eval; limit_ok = true; }
+        if err != "" { set_err "极限无法直接求值"; limit_expr_raw = 0; } else { limit_expr_raw = limit_eval; limit_ok = true; }
     } else {
         series_build_lim_num;
         local num = series_build_lim_num;
         series_build_lim_den;
         local den = series_build_lim_den;
+        # The denominator may itself be a sum of fractions
+        # (1/sin(x) - 1/x).  Combine it, then move its own denominator into
+        # the numerator so the ratio is a quotient of two functions analytic
+        # at the limit point.  This makes l'Hopital/Taylor apply to limits such
+        # as x/(1/sin(x)-1/x) -> 6.
+        combine_fractions den;
+        if err == "" and combine_fractions != 0 { den = combine_fractions; }
+        if err != "" { err = ""; }
+        series_split_quotient den;
+        if length(lim_den_facs) > 0 {
+            series_build_lim_num;
+            local den_num = series_build_lim_num;
+            series_build_lim_den;
+            local den_den = series_build_lim_den;
+            mk_mul num, den_den;
+            if err == "" { num = mk_mul; }
+            den = den_num;
+        }
         local onum = num;
         local oden = den;
         limit_series_ratio onum, oden, $vname, $point;
         local k = 0;
         local done = false;
         if lim_ok {
-            limit_expr = limit_series_ratio;
+            limit_expr_raw = limit_series_ratio;
             limit_ok = true;
             done = true;
         } else {
@@ -461,12 +507,29 @@ proc limit_expr expr, vname, point {
                     diff_expr den, $vname; rules_simplify diff_expr; den = rules_simplify;
                     k++;
                 } else {
-                    set_err "极限不存在（趋于无穷）";
-                    k = 7;
+                    limit_zero_info den, $vname, $point;
+                    if lim_zo > 0 {
+                        if lim_zo % 2 == 1 {
+                            set_err "极限不存在（两侧不同）";
+                            k = 7;
+                        } else {
+                            sign_of lim_zc;
+                            local sg = sign_of;
+                            sign_of nv;
+                            local sn = sign_of;
+                            mk_inf sg * sn;
+                            limit_expr_raw = mk_inf;
+                            limit_ok = true;
+                            done = true;
+                        }
+                    } else {
+                        set_err "极限不存在（趋于无穷）";
+                        k = 7;
+                    }
                 }
             } elif lim_zero(nv) {
                 mk_num 0, 1;
-                limit_expr = mk_num;
+                limit_expr_raw = mk_num;
                 limit_ok = true;
                 done = true;
             } else {
@@ -474,7 +537,7 @@ proc limit_expr expr, vname, point {
                 mk_mul nv, mk_pow;
                 rules_simplify mk_mul;
                 if err == "" {
-                    limit_expr = rules_simplify;
+                    limit_expr_raw = rules_simplify;
                     limit_ok = true;
                     done = true;
                 }
@@ -484,26 +547,360 @@ proc limit_expr expr, vname, point {
             err = "";
             limit_series_ratio onum, oden, $vname, $point;
             if lim_ok {
-                limit_expr = limit_series_ratio;
+                limit_expr_raw = limit_series_ratio;
                 limit_ok = true;
             } else {
                 set_err "极限无法确定";
-                limit_expr = 0;
+                limit_expr_raw = 0;
             }
         }
     }
 }
 
+# Rewrite atan at +infinity into its leading asymptotic form:
+#   atan(x)   ~ pi/2 - 1/x
+#   atan(c/x) ~ c/x
+# This is enough to expose the leading term to limit_inf_lead.
+func inf_atan_inv(e, v) {
+    if nd_kind[$e] == K.Pow and nd_kind[nd_a[$e]] == K.Var and nd_txt[nd_a[$e]] == $v and nd_num[$e] == -1 {
+        mk_num 1, 1;
+        return mk_num;
+    }
+    if nd_kind[$e] == K.Mul {
+        local a = nd_a[$e];
+        local b = nd_b[$e];
+        if nd_kind[b] == K.Pow and nd_kind[nd_a[b]] == K.Var and nd_txt[nd_a[b]] == $v and nd_num[b] == -1 {
+            return a;
+        }
+        if nd_kind[a] == K.Pow and nd_kind[nd_a[a]] == K.Var and nd_txt[nd_a[a]] == $v and nd_num[a] == -1 {
+            return b;
+        }
+    }
+    return 0;
+}
+
+func inf_atan_scale(e, v) {
+    if nd_kind[$e] == K.Var and nd_txt[$e] == $v {
+        mk_num 1, 1;
+        return mk_num;
+    }
+    if nd_kind[$e] == K.Mul {
+        local a = nd_a[$e];
+        local b = nd_b[$e];
+        if nd_kind[b] == K.Var and nd_txt[b] == $v { return a; }
+        if nd_kind[a] == K.Var and nd_txt[a] == $v { return b; }
+    }
+    return 0;
+}
+
+list la_val;
+list la_node;
+list la_state;
+list lt_val;
+list lt_node;
+list lt_state;
+
+# Iterative post-order rewrite of atan at +infinity.  Scratch/GoboScript
+# custom-block locals are not re-entrant, so recursive tree walks that pass a
+# local into another recursive call can clobber the kind/child being built.
+func limit_inf_atan_rewrite(e, v) {
+    delete la_val;
+    delete la_node;
+    delete la_state;
+    local i = 1;
+    until i > node_count { add 0 to la_val; i++; }
+    local sp = 1;
+    add $e to la_node;
+    add 0 to la_state;
+    until sp == 0 {
+        local n = la_node[sp];
+        local st = la_state[sp];
+        sp--;
+        if st == 0 {
+            sp++;
+            if sp > length(la_node) { add n to la_node; add 1 to la_state; }
+            else { la_node[sp] = n; la_state[sp] = 1; }
+            local k0 = nd_kind[n];
+            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE {
+                sp++;
+                if sp > length(la_node) { add nd_b[n] to la_node; add 0 to la_state; }
+                else { la_node[sp] = nd_b[n]; la_state[sp] = 0; }
+                sp++;
+                if sp > length(la_node) { add nd_a[n] to la_node; add 0 to la_state; }
+                else { la_node[sp] = nd_a[n]; la_state[sp] = 0; }
+            } elif k0 == K.Pow or k0 == K.Exp or k0 == K.Ln or k0 == K.Sqrt or k0 == K.Abs or (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Unknown {
+                sp++;
+                if sp > length(la_node) { add nd_a[n] to la_node; add 0 to la_state; }
+                else { la_node[sp] = nd_a[n]; la_state[sp] = 0; }
+            }
+        } else {
+            local k = nd_kind[n];
+            if k == K.Atan {
+                local arg = nd_a[n];
+                local cinv = inf_atan_inv(arg, $v);
+                if cinv != 0 {
+                    mk_var $v;
+                    local xv = mk_var;
+                    mk_pow xv, -1;
+                    local inv = mk_pow;
+                    mk_mul cinv, inv;
+                    la_val[n] = mk_mul;
+                } else {
+                    local cl = inf_atan_scale(arg, $v);
+                    if cl != 0 {
+                        sign_of cl;
+                        local sc = sign_of;
+                        mk_var "pi";
+                        local pv = mk_var;
+                        mk_num 1, 2;
+                        local half = mk_num;
+                        mk_mul pv, half;
+                        local pi2 = mk_mul;
+                        if sc < 0 { mk_neg pi2; pi2 = mk_neg; }
+                        mk_var $v;
+                        local xv2 = mk_var;
+                        mk_mul cl, xv2;
+                        local cx = mk_mul;
+                        mk_pow cx, -1;
+                        local invcx = mk_pow;
+                        mk_neg invcx;
+                        local tail = mk_neg;
+                        mk_add pi2, tail;
+                        la_val[n] = mk_add;
+                    } else {
+                        mk_func K.Atan, la_val[arg];
+                        la_val[n] = mk_func;
+                    }
+                }
+            } elif k == K.Add {
+                mk_add la_val[nd_a[n]], la_val[nd_b[n]];
+                la_val[n] = mk_add;
+            } elif k == K.Mul {
+                mk_mul la_val[nd_a[n]], la_val[nd_b[n]];
+                la_val[n] = mk_mul;
+            } elif k == K.Pow {
+                mk_pow la_val[nd_a[n]], nd_num[n];
+                la_val[n] = mk_pow;
+            } elif k == K.PowE {
+                mk_pow_expr la_val[nd_a[n]], la_val[nd_b[n]];
+                la_val[n] = mk_pow_expr;
+            } elif k == K.Exp or k == K.Ln or k == K.Sqrt or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
+                mk_func k, la_val[nd_a[n]];
+                la_val[n] = mk_func;
+            } elif k == K.Unknown {
+                mk_genfunc nd_txt[n], la_val[nd_a[n]];
+                la_val[n] = mk_genfunc;
+            } else {
+                la_val[n] = n;
+            }
+        }
+    }
+    return la_val[$e];
+}
+
+# Replace tan(u) by sin(u)/cos(u).  This turns a 0*infinity product at a
+# finite point into a quotient that limit_expr_raw can handle by l'Hopital.
+func limit_split_tan(e) {
+    delete lt_val;
+    delete lt_node;
+    delete lt_state;
+    local i = 1;
+    until i > node_count { add 0 to lt_val; i++; }
+    local sp = 1;
+    add $e to lt_node;
+    add 0 to lt_state;
+    until sp == 0 {
+        local n = lt_node[sp];
+        local st = lt_state[sp];
+        sp--;
+        if st == 0 {
+            sp++;
+            if sp > length(lt_node) { add n to lt_node; add 1 to lt_state; }
+            else { lt_node[sp] = n; lt_state[sp] = 1; }
+            local k0 = nd_kind[n];
+            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE {
+                sp++;
+                if sp > length(lt_node) { add nd_b[n] to lt_node; add 0 to lt_state; }
+                else { lt_node[sp] = nd_b[n]; lt_state[sp] = 0; }
+                sp++;
+                if sp > length(lt_node) { add nd_a[n] to lt_node; add 0 to lt_state; }
+                else { lt_node[sp] = nd_a[n]; lt_state[sp] = 0; }
+            } elif k0 == K.Pow or k0 == K.Exp or k0 == K.Ln or k0 == K.Sqrt or k0 == K.Abs or (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Unknown {
+                sp++;
+                if sp > length(lt_node) { add nd_a[n] to lt_node; add 0 to lt_state; }
+                else { lt_node[sp] = nd_a[n]; lt_state[sp] = 0; }
+            }
+        } else {
+            local k = nd_kind[n];
+            if k == K.Tan {
+                local u = lt_val[nd_a[n]];
+                mk_func K.Sin, u;
+                local sn = mk_func;
+                mk_func K.Cos, u;
+                local cs = mk_func;
+                mk_pow cs, -1;
+                local inv = mk_pow;
+                mk_mul sn, inv;
+                lt_val[n] = mk_mul;
+            } elif k == K.Add {
+                mk_add lt_val[nd_a[n]], lt_val[nd_b[n]];
+                lt_val[n] = mk_add;
+            } elif k == K.Mul {
+                mk_mul lt_val[nd_a[n]], lt_val[nd_b[n]];
+                lt_val[n] = mk_mul;
+            } elif k == K.Pow {
+                mk_pow lt_val[nd_a[n]], nd_num[n];
+                lt_val[n] = mk_pow;
+            } elif k == K.PowE {
+                mk_pow_expr lt_val[nd_a[n]], lt_val[nd_b[n]];
+                lt_val[n] = mk_pow_expr;
+            } elif k == K.Exp or k == K.Ln or k == K.Sqrt or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
+                mk_func k, lt_val[nd_a[n]];
+                lt_val[n] = mk_func;
+            } elif k == K.Unknown {
+                mk_genfunc nd_txt[n], lt_val[nd_a[n]];
+                lt_val[n] = mk_genfunc;
+            } else {
+                lt_val[n] = n;
+            }
+        }
+    }
+    return lt_val[$e];
+}
+
+func limit_pow_indet(expr, vname, point, at_inf) {
+    if nd_kind[$expr] != K.PowE {
+        return 0;
+    }
+    local base = nd_a[$expr];
+    local ex = nd_b[$expr];
+    if $at_inf == 1 {
+        limit_inf_expr_raw base, $vname;
+    } else {
+        limit_expr_raw base, $vname, $point;
+    }
+    local lb = 0;
+    if $at_inf == 1 { lb = limit_inf_expr_raw; } else { lb = limit_expr_raw; }
+    if err != "" or lb == 0 or nd_kind[lb] != K.Num or nd_num[lb] != 1 or nd_den[lb] != 1 {
+        err = "";
+        return 0;
+    }
+    mk_num -1, 1;
+    local minus = mk_num;
+    mk_add base, minus;
+    local u = mk_add;
+    mk_mul u, ex;
+    local prod0 = limit_split_tan(mk_mul);
+    local prod = limit_norm(prod0);
+    if $at_inf == 1 {
+        limit_inf_expr_raw prod, $vname;
+    } else {
+        limit_expr_raw prod, $vname, $point;
+    }
+    local lv = 0;
+    if $at_inf == 1 { lv = limit_inf_expr_raw; } else { lv = limit_expr_raw; }
+    if err != "" or lv == 0 {
+        err = "";
+        return 0;
+    }
+    if nd_kind[lv] == K.Inf {
+        if nd_num[lv] > 0 {
+            mk_inf 1;
+            limit_ok = true;
+            return mk_inf;
+        }
+        mk_num 0, 1;
+        limit_ok = true;
+        return mk_num;
+    }
+    mk_var "e";
+    local eb = mk_var;
+    mk_pow_expr eb, lv;
+    local r = mk_pow_expr;
+    local sr = solve_simp(r);
+    if err == "" and sr != 0 { r = sr; }
+    err = "";
+    limit_ok = true;
+    return r;
+}
+
+proc limit_expr_old expr, vname, point {
+    limit_ok = false;
+    local ne = limit_norm($expr);
+    local pr = limit_pow_indet(ne, $vname, $point, 0);
+    if pr != 0 {
+        limit_expr_old = pr;
+    } else {
+        err = "";
+        limit_expr_raw ne, $vname, $point;
+        limit_expr_old = limit_expr_raw;
+    }
+}
+
+# Composed expressions (sin(tan x), x^x, e^(x^2), ...) are hopeless for
+# l'Hopital: their derivatives explode.  For those the Laurent expansion of
+# the structural engine is used instead.
+proc limit_expr expr, vname, point {
+    limit_ok = false;
+    if series_composed($expr, $vname) == 1 {
+        local pv = ps_limit($expr, $vname, $point);
+        if ps_lim_ok {
+            err = "";
+            limit_ok = true;
+            limit_expr = pv;
+        } elif err != "" {
+            limit_expr = 0;
+        } else {
+            limit_expr_old $expr, $vname, $point;
+            limit_expr = limit_expr_old;
+        }
+    } else {
+        limit_expr_old $expr, $vname, $point;
+        limit_expr = limit_expr_old;
+    }
+}
+
+
+
 proc limit_inf_expr expr, vname {
-    limit_inf_expr = 0;
+    limit_ok = false;
+    local ne = limit_norm($expr);
+    local pr = limit_pow_indet(ne, $vname, 0, 1);
+    if pr != 0 {
+        limit_inf_expr = pr;
+    } else {
+        err = "";
+        limit_inf_expr_raw ne, $vname;
+        limit_inf_expr = limit_inf_expr_raw;
+    }
+}
+
+proc limit_inf_expr_raw expr, vname {
+    local re = limit_inf_atan_rewrite($expr, $vname);
+    if re != 0 {
+        expand_expr re;
+        if err == "" and expand_expr != 0 { re = expand_expr; } else { err = ""; }
+        rules_simplify re;
+        if err == "" and rules_simplify != 0 { re = rules_simplify; } else { err = ""; }
+    }
+    if nd_sig[re] != nd_sig[$expr] and re != 0 {
+        limit_inf_expr_raw re, $vname;
+    } else {
+        limit_inf_expr_raw_body $expr, $vname;
+        limit_inf_expr_raw = limit_inf_expr_raw_body;
+    }
+}
+
+proc limit_inf_expr_raw_body expr, vname {
+    limit_inf_expr_raw_body = 0;
     limit_inf_lead $expr, $vname;
     if li_ok {
-        limit_inf_expr = li_result;
+        limit_inf_expr_raw_body = li_result;
         li_ok = false;
     }
-    if limit_inf_expr == 0 and nd_kind[$expr] == K.PowE {
-        local base = nd_b[$expr];
-        local ex = nd_a[$expr];
+    if limit_inf_expr_raw_body == 0 and nd_kind[$expr] == K.PowE {
+        local base = nd_a[$expr];
+        local ex = nd_b[$expr];
         local ok = false;
         if nd_kind[ex] == K.Var and nd_txt[ex] == $vname {
             local one = 0;
@@ -533,11 +930,949 @@ proc limit_inf_expr expr, vname {
                 }
                 if c != 0 {
                     mk_var "e";
-                    mk_pow mk_var, c;
-                    rules_simplify mk_pow;
-                    limit_inf_expr = rules_simplify;
+                    mk_pow_expr mk_var, c;
+                    rules_simplify mk_pow_expr;
+                    limit_inf_expr_raw_body = rules_simplify;
                 }
             }
         }
     }
+}
+
+# ------------------------------------------------------- quotient (Laurent) series
+#
+# taylor() evaluates every derivative at the expansion point, so it cannot
+# handle a removable singularity (sin x / x, 1/sin(x)^2 - 1/x^2) or a pole
+# (1/x): both make some derivative value fail.  Normalize the expression into
+# a single fraction p/q, expand p and q at the point (both are analytic
+# there) and divide the two power series.  Negative powers are kept, so a
+# pole produces a Laurent expansion instead of an error.
+
+list sq_pc;
+list sq_qc;
+list sq_cc;
+var sq_ok = false;
+
+func sq_p(i) {
+    local idx = $i + 1;
+    if $i < 0 or idx > length(sq_pc) {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    return sq_pc[idx];
+}
+
+func sq_q(i) {
+    local idx = $i + 1;
+    if $i < 0 or idx > length(sq_qc) {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    return sq_qc[idx];
+}
+
+# Taylor coefficients of an analytic expression, stored in sq_pc (slot 1) or
+# sq_qc (slot 2).  The factorial is built up as an exact integer node and the
+# existing series_coeff() does the big-integer reduction.
+proc sq_coefs f, v, point, ord, slot {
+    if $slot == 1 { delete sq_pc; } else { delete sq_qc; }
+    sq_ok = true;
+    local cur = $f;
+    local fact = 0;
+    mk_num 1, 1;
+    fact = mk_num;
+    local k = 0;
+    until k > $ord or sq_ok == false {
+        err = "";
+        if k > 0 {
+            mk_num k, 1;
+            mk_mul fact, mk_num;
+            fact = mk_mul;
+        }
+        local raw = series_at(cur, $v, $point);
+        if err != "" or raw == 0 {
+            sq_ok = false;
+            err = "";
+        } else {
+            local c = raw;
+            if k > 0 {
+                local cc = series_coeff(raw, int_text(fact));
+                if cc != 0 { c = cc; } else {
+                    mk_pow fact, -1;
+                    mk_mul raw, mk_pow;
+                    c = mk_mul;
+                }
+            }
+            if $slot == 1 { add c to sq_pc; } else { add c to sq_qc; }
+            k++;
+            if k <= $ord {
+                local d = series_diff(cur, $v);
+                if d == 0 { sq_ok = false; err = ""; } else { cur = d; }
+            }
+        }
+    }
+}
+
+func series_quot(e, v, point, ord) {
+    err = "";
+    local norm = $e;
+    combine_fractions $e;
+    if err == "" and combine_fractions != 0 { norm = combine_fractions; } else { err = ""; }
+    series_split_quotient norm;
+    if length(lim_den_facs) == 0 { return 0; }
+    series_build_lim_num;
+    local num = series_build_lim_num;
+    series_build_lim_den;
+    local den = series_build_lim_den;
+    local qmax = $ord + 8;
+    sq_coefs den, $v, $point, qmax, 2;
+    if sq_ok == false or length(sq_qc) == 0 { err = ""; return 0; }
+    local m = 0;
+    local mi = 1;
+    local scan = false;
+    until scan {
+        if mi > length(sq_qc) { scan = true; } else {
+            if is_zero(sq_qc[mi]) == false { scan = true; } else { m++; mi++; }
+        }
+    }
+    if mi > length(sq_qc) or m > 8 { err = ""; return 0; }
+    sq_coefs num, $v, $point, $ord + m, 1;
+    if sq_ok == false or length(sq_pc) == 0 { err = ""; return 0; }
+    local n = 0;
+    local ni = 1;
+    scan = false;
+    until scan {
+        if ni > length(sq_pc) { scan = true; } else {
+            if is_zero(sq_pc[ni]) == false { scan = true; } else { n++; ni++; }
+        }
+    }
+    if ni > length(sq_pc) {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    mk_var $v;
+    local xv = mk_var;
+    mk_neg $point;
+    local np = mk_neg;
+    mk_add xv, np;
+    local t = mk_add;
+    # c_i = (p_{n+i} - sum_{j=1..i} q_{m+j} c_{i-j}) / q_m
+    delete sq_cc;
+    local D = $ord - n + m;
+    local i = 0;
+    until i > D {
+        local acc = sq_p(n + i);
+        local j = 1;
+        until j > i {
+            local qj = sq_q(m + j);
+            local cidx = i - j + 1;
+            local cj = sq_cc[cidx];
+            mk_mul qj, cj;
+            mk_neg mk_mul;
+            mk_add acc, mk_neg;
+            acc = mk_add;
+            j++;
+        }
+        local q0 = sq_q(m);
+        mk_pow q0, -1;
+        mk_mul acc, mk_pow;
+        local c = mk_mul;
+        rules_simplify c;
+        if err == "" and rules_simplify != 0 { c = rules_simplify; } else { err = ""; }
+        add c to sq_cc;
+        i++;
+    }
+    local out = 0;
+    i = 0;
+    until i > D {
+        local ci = i + 1;
+        local c2 = sq_cc[ci];
+        if is_zero(c2) == false {
+            local ex = n - m + i;
+            local term = c2;
+            if ex != 0 {
+                mk_pow t, ex;
+                mk_mul term, mk_pow;
+                term = mk_mul;
+            }
+            if out == 0 { out = term; } else { mk_add out, term; out = mk_add; }
+        }
+        i++;
+    }
+    if out == 0 {
+        mk_num 0, 1;
+        out = mk_num;
+    }
+    if err != "" { err = ""; return 0; }
+    rules_simplify out;
+    if err == "" and rules_simplify != 0 { out = rules_simplify; } else { err = ""; }
+    return out;
+}
+
+# ---------------------------------------------- limits at +infinity via t = 1/x
+#
+# The leading-term walk cannot see a cancellation between two terms that both
+# diverge, so it reports oo for x*(x*(e^(1/x)-1)-1) even though the difference
+# is bounded.  When the expression is analytic in t = 1/x at 0 (polynomials,
+# rational functions, sqrt, exp/sin/cos of 1/x, ...) its limit at +infinity is
+# read straight off the Laurent expansion in t: with p = t^n*P and
+# q = t^m*Q (P(0), Q(0) != 0) and p/q the normalized expression,
+#   n > m  -> 0,      n < m -> sign(P(0)/Q(0)) * oo,      n = m -> P(0)/Q(0).
+# Anything non-analytic (e^x, ln(x), x^x, ...) fails here and the caller keeps
+# the Gruntz result.
+
+var sinf_ok = false;
+
+func series_inf_limit(e, v) {
+    sinf_ok = false;
+    err = "";
+    mk_var "__tinf";
+    local tv = mk_var;
+    mk_pow tv, -1;
+    local inv = mk_pow;
+    local e2 = series_subst($e, $v, inv);
+    if e2 == 0 { err = ""; return 0; }
+    e2 = series_simp(e2);
+    if e2 == 0 { err = ""; return 0; }
+    # Expand and combine so the substituted expression is a single fraction
+    # p/q with p and q analytic at t = 0: ((e^t-1)/t - 1)/t becomes
+    # (e^t-1-t)/t^2.
+    local ne = limit_norm(e2);
+    if ne == 0 { err = ""; return 0; }
+    series_split_quotient ne;
+    series_build_lim_num;
+    local num = series_build_lim_num;
+    series_build_lim_den;
+    local den = series_build_lim_den;
+    mk_num 0, 1;
+    local z = mk_num;
+    sq_coefs den, "__tinf", z, 8, 2;
+    if sq_ok == false or length(sq_qc) == 0 { err = ""; return 0; }
+    local m = 0;
+    local mi = 1;
+    local scan = false;
+    until scan {
+        if mi > length(sq_qc) { scan = true; } else {
+            if is_zero(sq_qc[mi]) == false { scan = true; } else { m++; mi++; }
+        }
+    }
+    if mi > length(sq_qc) { err = ""; return 0; }
+    sq_coefs num, "__tinf", z, m, 1;
+    if sq_ok == false or length(sq_pc) == 0 { err = ""; return 0; }
+    local n = 0;
+    local ni = 1;
+    scan = false;
+    until scan {
+        if ni > length(sq_pc) { scan = true; } else {
+            if is_zero(sq_pc[ni]) == false { scan = true; } else { n++; ni++; }
+        }
+    }
+    if ni > length(sq_pc) or n > m {
+        mk_num 0, 1;
+        sinf_ok = true;
+        return mk_num;
+    }
+    local pn = sq_pc[ni];
+    local qm = sq_qc[mi];
+    mk_pow qm, -1;
+    mk_mul pn, mk_pow;
+    local r = mk_mul;
+    rules_simplify r;
+    if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
+    if r == 0 or nd_kind[r] == K.UN { err = ""; return 0; }
+    if n < m {
+        sign_of r;
+        local sg = sign_of;
+        if sg == 0 { err = ""; return 0; }
+        mk_inf sg;
+        sinf_ok = true;
+        return mk_inf;
+    }
+    sinf_ok = true;
+    return r;
+}
+
+# ------------------------------------------- structural power-series engine
+#
+# taylor() differentiates symbolically.  For a composed expression such as
+# sin(tan(x)) the k-th derivative grows explosively: by order 7 the arena
+# overflows ("表达式过大") or the limit needs unlimit() and minutes.
+#
+# This engine builds truncated Laurent series structurally instead.  Every
+# node maps to a coefficient vector in u = x - point (u^off, u^(off+1), ...)
+# and a composed function f(g(x)) is obtained from f's Taylor coefficients at
+# g(0) by Horner composition, so no high-order derivatives are ever formed.
+#
+# Coefficients live in the pool ps_co; ps_sb/ps_sl/ps_so describe each node's
+# slice (start, length, lowest exponent).  A live slice never starts with a
+# zero coefficient (ps_norm shifts it away); "past the window" means the
+# series is zero up to the requested order.
+
+list ps_co;
+list ps_sb;
+list ps_sl;
+list ps_so;
+list ps_sg;
+list ps_b;
+list ps_hv;
+list ps_lin;
+list ps_cmp;
+list ps_stk_n;
+list ps_stk_s;
+list ps_kstk;
+var ps_cap = 8;
+var ps_z = 0;
+var ps_one = 0;
+var ps_point = 0;
+var ps_vname = "";
+var ps_lim_ok = false;
+var ps_why = "";
+var ps_lim_val = 0;
+
+func ps_val(n, i) {
+    local k = ps_sb[$n] + $i;
+    return ps_co[k];
+}
+
+proc ps_put n, i, v {
+    local k = ps_sb[$n] + $i;
+    ps_co[k] = $v;
+}
+
+proc ps_new n, off, len {
+    ps_sb[$n] = length(ps_co) + 1;
+    ps_sl[$n] = $len;
+    ps_so[$n] = $off;
+    ps_sg[$n] = 1;
+    local i = 0;
+    until i >= $len {
+        add ps_z to ps_co;
+        i++;
+    }
+}
+
+proc ps_norm n {
+    local b = ps_sb[$n];
+    local l = ps_sl[$n];
+    local o = ps_so[$n];
+    until l <= 1 or is_zero(ps_co[b]) == false {
+        b++;
+        l--;
+        o++;
+    }
+    ps_sb[$n] = b;
+    ps_sl[$n] = l;
+    if is_zero(ps_co[b]) {
+        ps_so[$n] = ps_cap + 1;
+    } else {
+        ps_so[$n] = o;
+    }
+}
+
+func ps_tmp() {
+    add 0 to ps_sb;
+    add 0 to ps_sl;
+    add 0 to ps_so;
+    add 0 to ps_sg;
+    return length(ps_sb);
+}
+
+proc ps_copy src, dst {
+    ps_sb[$dst] = ps_sb[$src];
+    ps_sl[$dst] = ps_sl[$src];
+    ps_so[$dst] = ps_so[$src];
+    ps_sg[$dst] = ps_sg[$src];
+}
+
+proc ps_const c, dst {
+    ps_new $dst, 0, 1;
+    ps_put $dst, 0, $c;
+    ps_norm $dst;
+}
+
+
+func ps_add2(a, b, dst) {
+    local oa = ps_so[$a];
+    local la = ps_sl[$a];
+    local ob = ps_so[$b];
+    local lb = ps_sl[$b];
+    local lo = oa;
+    if ob < lo { lo = ob; }
+    local ea = oa + la;
+    local eb = ob + lb;
+    local hi = ea;
+    if eb > hi { hi = eb; }
+    local top = ps_cap + 1;
+    if lo >= top {
+        ps_new $dst, top, 1;
+        ps_norm $dst;
+        return 1;
+    }
+    if hi > top { hi = top; }
+    local len = hi - lo;
+    if len < 1 { len = 1; }
+    ps_new $dst, lo, len;
+    local i = 0;
+    until i >= len {
+        local e = lo + i;
+        local sum = ps_z;
+        if e >= oa {
+            local ia = e - oa;
+            if ia < la {
+                local va = ps_val($a, ia);
+                if is_zero(va) == false { sum = va; }
+            }
+        }
+        if e >= ob {
+            local ib = e - ob;
+            if ib < lb {
+                local vb = ps_val($b, ib);
+                if is_zero(vb) == false {
+                    sum = ps_cadd(sum, vb);
+                }
+            }
+        }
+        ps_put $dst, i, sum;
+        i++;
+    }
+    ps_norm $dst;
+    return 1;
+}
+
+func ps_mul2(a, b, dst) {
+    local oa = ps_so[$a];
+    local la = ps_sl[$a];
+    local ob = ps_so[$b];
+    local lb = ps_sl[$b];
+    local off = oa + ob;
+    local top = ps_cap + 1;
+    if off >= top {
+        ps_new $dst, top, 1;
+        ps_norm $dst;
+        return 1;
+    }
+    local len = la + lb - 1;
+    if off + len > top { len = top - off; }
+    ps_new $dst, off, len;
+    local k = 0;
+    until k >= len {
+        local sum = ps_z;
+        local i = 0;
+        until i >= la {
+            local j = k - i;
+            if j >= 0 and j < lb {
+                local va = ps_val($a, i);
+                if is_zero(va) == false {
+                    local vb = ps_val($b, j);
+                    if is_zero(vb) == false {
+                        local pr = ps_cmul(va, vb);
+                        sum = ps_cadd(sum, pr);
+                    }
+                }
+            }
+            i++;
+        }
+        ps_put $dst, k, sum;
+        k++;
+    }
+    ps_norm $dst;
+    return 1;
+}
+
+# 1/s for a Laurent series s with s[0] != 0.
+func ps_inv(s, dst) {
+    local o = ps_so[$s];
+    local l = ps_sl[$s];
+    local c0 = ps_val($s, 0);
+    if is_zero(c0) { return 0; }
+    local top = ps_cap + 1;
+    local off = 0 - o;
+    if off >= top {
+        ps_new $dst, top, 1;
+        ps_norm $dst;
+        return 1;
+    }
+    local len = top - off;
+    ps_new $dst, off, len;
+    mk_pow c0, -1;
+    local inv0 = mk_pow;
+    ps_put $dst, 0, inv0;
+    local k = 1;
+    until k >= len {
+        local acc = ps_z;
+        local j = 1;
+        until j > k {
+            local cj = ps_z;
+            if j < l { cj = ps_val($s, j); }
+            local dj = ps_val($dst, k - j);
+            if is_zero(cj) == false and is_zero(dj) == false {
+                local pr = ps_cmul(cj, dj);
+                acc = ps_cadd(acc, pr);
+            }
+            j++;
+        }
+        local t = ps_cmul(acc, inv0);
+        mk_neg t;
+        ps_put $dst, k, mk_neg;
+        k++;
+    }
+    ps_norm $dst;
+    return 1;
+}
+
+func ps_pow(s, e, dst) {
+    if $e == 0 {
+        ps_const ps_one, $dst;
+        return 1;
+    }
+    if $e < 0 {
+        local t = ps_tmp();
+        if ps_inv($s, t) == 0 { return 0; }
+        return ps_pow(t, 0 - $e, $dst);
+    }
+    local base = ps_tmp();
+    ps_copy $s, base;
+    local acc = ps_tmp();
+    ps_const ps_one, acc;
+    local ex = $e;
+    until ex <= 0 {
+        if ex % 2 == 1 {
+            local t2 = ps_tmp();
+            local rr = ps_mul2(acc, base, t2);
+            ps_copy t2, acc;
+        }
+        ex = floor(ex / 2);
+        if ex > 0 {
+            local t3 = ps_tmp();
+            local rr2 = ps_mul2(base, base, t3);
+            ps_copy t3, base;
+        }
+    }
+    ps_copy acc, $dst;
+    return 1;
+}
+
+# Taylor coefficients of the plain function `kind` around a0, up to n.
+# Only simple one-variable functions are differentiated here, so the
+# expressions stay tiny.
+func ps_outer(kind, a0, n) {
+    delete ps_b;
+    mk_var "__psz";
+    local z = mk_var;
+    mk_func $kind, z;
+    local f = mk_func;
+    local fact = 0;
+    mk_num 1, 1;
+    fact = mk_num;
+    local j = 0;
+    until j > $n {
+        if j > 0 {
+            mk_num j, 1;
+            mk_mul fact, mk_num;
+            fact = mk_mul;
+        }
+        err = "";
+        local raw = series_at(f, "__psz", $a0);
+        if raw == 0 { return 0; }
+        local c = raw;
+        if j > 0 {
+            local cc = series_coeff(raw, int_text(fact));
+            if cc != 0 { c = cc; } else {
+                mk_pow fact, -1;
+                mk_mul raw, mk_pow;
+                c = mk_mul;
+            }
+        }
+        add c to ps_b;
+        if j < $n {
+            local d = series_diff(f, "__psz");
+            if d == 0 { return 0; }
+            f = d;
+        }
+        j++;
+    }
+    return 1;
+}
+
+# f(g(x)) from f's coefficients at g(0) and Horner in h = g - g(0).
+func ps_compose(kind, g, dst) {
+    local og = ps_so[$g];
+    if og < 0 { return 0; }
+    local a0 = ps_z;
+    if og == 0 { a0 = ps_val($g, 0); }
+    local h = ps_tmp();
+    ps_copy $g, h;
+    if og == 0 {
+        ps_put h, 0, ps_z;
+        ps_norm h;
+    }
+    if ps_so[h] == 0 { return 0; }
+    if ps_outer($kind, a0, ps_cap) == 0 { return 0; }
+    local bn = ps_cap + 1;
+    local acc = ps_tmp();
+    ps_const ps_b[bn], acc;
+    local j = ps_cap - 1;
+    until j < 0 {
+        local t = ps_tmp();
+        local rm = ps_mul2(acc, h, t);
+        local jj = j + 1;
+        local c = ps_b[jj];
+        if is_zero(c) == false {
+            local tc = ps_tmp();
+            ps_const c, tc;
+            local t2 = ps_tmp();
+            local ra = ps_add2(t, tc, t2);
+            ps_copy t2, t;
+        }
+        ps_copy t, acc;
+        j--;
+    }
+    ps_copy acc, $dst;
+    return 1;
+}
+
+func ps_node(n) {
+    local k = nd_kind[$n];
+    if k == K.Num or k == K.Big or k == K.Float or k == K.Pi or k == K.E or k == K.BigFloat {
+        ps_new $n, 0, 1;
+        ps_put $n, 0, $n;
+        return 1;
+    }
+    if k == K.Var {
+        if nd_txt[$n] == ps_vname {
+            ps_new $n, 0, 2;
+            ps_put $n, 0, ps_point;
+            ps_put $n, 1, ps_one;
+            ps_norm $n;
+            return 1;
+        }
+        ps_new $n, 0, 1;
+        ps_put $n, 0, $n;
+        return 1;
+    }
+    if k == K.Add {
+        local a = nd_a[$n];
+        local b = nd_b[$n];
+        if ps_sg[a] == 0 or ps_sg[b] == 0 { return 0; }
+        return ps_add2(a, b, $n);
+    }
+    if k == K.Mul {
+        local a2 = nd_a[$n];
+        local b2 = nd_b[$n];
+        if ps_sg[a2] == 0 or ps_sg[b2] == 0 { return 0; }
+        return ps_mul2(a2, b2, $n);
+    }
+    if k == K.Pow {
+        local a3 = nd_a[$n];
+        if ps_sg[a3] == 0 { return 0; }
+        if nd_den[$n] != 1 { return 0; }
+        return ps_pow(a3, nd_num[$n], $n);
+    }
+    if k == K.PowE {
+        local a4 = nd_a[$n];
+        local e4 = nd_b[$n];
+        if ps_sg[a4] == 0 { return 0; }
+        lim_vname = ps_vname;
+        vm_hasx e4;
+        if vm_hasx == 0 {
+            if nd_kind[e4] == K.Num and nd_den[e4] == 1 {
+                return ps_pow(a4, nd_num[e4], $n);
+            }
+            return 0;
+        }
+        if ps_sg[e4] == 0 { return 0; }
+        local l4 = ps_tmp();
+        if ps_compose(K.Ln, a4, l4) == 0 { return 0; }
+        local m4 = ps_tmp();
+        if ps_mul2(e4, l4, m4) == 0 { return 0; }
+        return ps_compose(K.Exp, m4, $n);
+    }
+    if k == K.Sqrt {
+        local a5 = nd_a[$n];
+        if ps_sg[a5] == 0 { return 0; }
+        local og = ps_so[a5];
+        if og % 2 != 0 { return 0; }
+        local sh = floor(og / 2);
+        local t = ps_tmp();
+        ps_copy a5, t;
+        ps_so[t] = 0;
+        local r = ps_tmp();
+        if ps_compose(K.Sqrt, t, r) == 0 { return 0; }
+        ps_copy r, $n;
+        ps_so[$n] = ps_so[r] + sh;
+        return 1;
+    }
+    if k == K.Exp or k == K.Ln or (k >= K.Sin and k <= K.Atan) {
+        local a6 = nd_a[$n];
+        if ps_sg[a6] == 0 { return 0; }
+        lim_vname = ps_vname;
+        vm_hasx a6;
+        if vm_hasx == 0 {
+            ps_new $n, 0, 1;
+            ps_put $n, 0, $n;
+            return 1;
+        }
+        return ps_compose(k, a6, $n);
+    }
+    return 0;
+}
+
+func ps_solve(e, v, point, order) {
+    ps_cap = $order;
+    ps_vname = $v;
+    ps_point = $point;
+    ps_why = "";
+    mk_num 0, 1;
+    ps_z = mk_num;
+    mk_num 1, 1;
+    ps_one = mk_num;
+    delete ps_co;
+    delete ps_sb;
+    delete ps_sl;
+    delete ps_so;
+    delete ps_sg;
+    delete ps_stk_n;
+    delete ps_stk_s;
+    local i = 1;
+    until i > node_count {
+        add 0 to ps_sb;
+        add 0 to ps_sl;
+        add 0 to ps_so;
+        add 0 to ps_sg;
+        i++;
+    }
+    local sp = 1;
+    add $e to ps_stk_n;
+    add 0 to ps_stk_s;
+    until sp == 0 {
+        local n = ps_stk_n[sp];
+        local st = ps_stk_s[sp];
+        sp--;
+        if st == 0 {
+            sp++;
+            if sp > length(ps_stk_n) { add n to ps_stk_n; add 1 to ps_stk_s; }
+            else { ps_stk_n[sp] = n; ps_stk_s[sp] = 1; }
+            local k = nd_kind[n];
+            if k == K.Add or k == K.Mul or k == K.PowE {
+                sp++;
+                if sp > length(ps_stk_n) { add nd_b[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_b[n]; ps_stk_s[sp] = 0; }
+                sp++;
+                if sp > length(ps_stk_n) { add nd_a[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_a[n]; ps_stk_s[sp] = 0; }
+            } elif k == K.Pow or k == K.Sqrt or k == K.Exp or k == K.Ln or (k >= K.Sin and k <= K.Atan) {
+                sp++;
+                if sp > length(ps_stk_n) { add nd_a[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_a[n]; ps_stk_s[sp] = 0; }
+            }
+        } else {
+            ps_sg[n] = ps_node(n);
+            if ps_sg[n] == 0 { ps_why = ps_why & nd_kind[n] & ","; }
+        }
+    }
+    return ps_sg[$e];
+}
+
+# Assemble sum c_i u^(off+i), u = x - point.
+func ps_build(n, v, point, out_cap) {
+    local o = ps_so[$n];
+    local l = ps_sl[$n];
+    mk_var $v;
+    local xv = mk_var;
+    mk_neg $point;
+    local np = mk_neg;
+    mk_add xv, np;
+    local u = mk_add;
+    local acc = 0;
+    local i = 0;
+    until i >= l {
+        local c = ps_val($n, i);
+        local e = o + i;
+        if is_zero(c) == false and e <= $out_cap {
+            local term = c;
+            if e != 0 {
+                mk_pow u, e;
+                mk_mul c, mk_pow;
+                term = mk_mul;
+            }
+            if acc == 0 { acc = term; } else { mk_add acc, term; acc = mk_add; }
+        }
+        i++;
+    }
+    if acc == 0 { mk_num 0, 1; acc = mk_num; }
+    return acc;
+}
+
+# Does any function in the tree take a non-linear argument?  Such
+# expressions are what the derivative-based taylor() cannot handle.
+func series_composed(e, v) {
+    ps_vname = $v;
+    delete ps_cmp;
+    delete ps_hv;
+    delete ps_lin;
+    delete ps_stk_n;
+    delete ps_stk_s;
+    local i = 1;
+    until i > node_count {
+        add 0 to ps_cmp;
+        add 0 to ps_hv;
+        add 0 to ps_lin;
+        i++;
+    }
+    local sp = 1;
+    add $e to ps_stk_n;
+    add 0 to ps_stk_s;
+    until sp == 0 {
+        local n = ps_stk_n[sp];
+        local st = ps_stk_s[sp];
+        sp--;
+        if st == 0 {
+            sp++;
+            if sp > length(ps_stk_n) { add n to ps_stk_n; add 1 to ps_stk_s; }
+            else { ps_stk_n[sp] = n; ps_stk_s[sp] = 1; }
+            local k0 = nd_kind[n];
+            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE {
+                sp++;
+                if sp > length(ps_stk_n) { add nd_b[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_b[n]; ps_stk_s[sp] = 0; }
+                sp++;
+                if sp > length(ps_stk_n) { add nd_a[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_a[n]; ps_stk_s[sp] = 0; }
+            } elif k0 == K.Pow or k0 == K.Sqrt or k0 == K.Exp or k0 == K.Ln or (k0 >= K.Sin and k0 <= K.Atan) {
+                sp++;
+                if sp > length(ps_stk_n) { add nd_a[n] to ps_stk_n; add 0 to ps_stk_s; }
+                else { ps_stk_n[sp] = nd_a[n]; ps_stk_s[sp] = 0; }
+            }
+        } else {
+            local k = nd_kind[n];
+            local h = 0;
+            local li = 0;
+            local cp = 0;
+            if k == K.Var {
+                if nd_txt[n] == ps_vname {
+                    h = 1;
+                    li = 1;
+                }
+            } elif k == K.Add {
+                local a = nd_a[n];
+                local b = nd_b[n];
+                if ps_hv[a] == 1 or ps_hv[b] == 1 { h = 1; }
+                if ps_lin[a] == 1 and ps_lin[b] == 1 { li = 1; }
+                if ps_cmp[a] == 1 or ps_cmp[b] == 1 { cp = 1; }
+            } elif k == K.Mul {
+                local a2 = nd_a[n];
+                local b2 = nd_b[n];
+                if ps_hv[a2] == 1 or ps_hv[b2] == 1 { h = 1; }
+                if (ps_lin[a2] == 1 and ps_hv[b2] == 0) or (ps_hv[a2] == 0 and ps_lin[b2] == 1) { li = 1; }
+                if ps_cmp[a2] == 1 or ps_cmp[b2] == 1 { cp = 1; }
+            } elif k == K.Pow {
+                local a3 = nd_a[n];
+                if ps_hv[a3] == 1 { h = 1; }
+                if ps_hv[a3] == 0 { li = 1; }
+                elif nd_num[n] == 1 and nd_den[n] == 1 and ps_lin[a3] == 1 { li = 1; }
+                if ps_cmp[a3] == 1 { cp = 1; }
+            } elif k == K.PowE {
+                local a4 = nd_a[n];
+                local b4 = nd_b[n];
+                if ps_hv[a4] == 1 or ps_hv[b4] == 1 { h = 1; }
+                if ps_hv[a4] == 0 and ps_hv[b4] == 0 { li = 1; }
+                if ps_cmp[a4] == 1 or ps_cmp[b4] == 1 { cp = 1; }
+                if ps_hv[a4] == 1 or (ps_hv[b4] == 1 and ps_lin[b4] == 0) { cp = 1; }
+            } elif k == K.Sqrt or k == K.Exp or k == K.Ln or (k >= K.Sin and k <= K.Atan) {
+                local a5 = nd_a[n];
+                if ps_hv[a5] == 1 { h = 1; }
+                if ps_hv[a5] == 0 { li = 1; }
+                if ps_cmp[a5] == 1 { cp = 1; }
+                if ps_hv[a5] == 1 and ps_lin[a5] == 0 { cp = 1; }
+            }
+            ps_hv[n] = h;
+            ps_lin[n] = li;
+            ps_cmp[n] = cp;
+        }
+    }
+    return ps_cmp[$e];
+}
+
+# Total of the negative exponents in the tree: a term divided by u^k needs k
+# more coefficients than the requested order.
+func ps_shift(e) {
+    delete ps_kstk;
+    local k = 0;
+    local sp = 1;
+    add $e to ps_kstk;
+    until sp == 0 {
+        local n = ps_kstk[sp];
+        sp--;
+        local kk = nd_kind[n];
+        if kk == K.Pow and nd_num[n] < 0 and nd_den[n] == 1 {
+            k = k - nd_num[n];
+        } elif kk == K.Add or kk == K.Mul or kk == K.PowE {
+            sp++;
+            if sp > length(ps_kstk) { add nd_b[n] to ps_kstk; } else { ps_kstk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[n] to ps_kstk; } else { ps_kstk[sp] = nd_a[n]; }
+        } elif kk == K.Pow or kk == K.Sqrt or kk == K.Exp or kk == K.Ln or (kk >= K.Sin and kk <= K.Atan) {
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[n] to ps_kstk; } else { ps_kstk[sp] = nd_a[n]; }
+        }
+    }
+    return k;
+}
+
+func series_ps(e, v, point, order) {
+    err = "";
+    local lim = MAX_NODES * 3 / 4;
+    if $order > 12 or $order < 0 or node_count > lim { return 0; }
+    local cap = $order + ps_shift($e);
+    if cap > 18 { cap = 18; }
+    if ps_solve($e, $v, $point, cap) == 0 { err = ""; return 0; }
+    local r = ps_build($e, $v, $point, $order);
+    if r == 0 { err = ""; return 0; }
+    if r == 0 { err = ""; return 0; }
+    rules_simplify r;
+    if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
+    return r;
+}
+
+# Limit at a finite point from the Laurent expansion.  ps_lim_ok tells the
+# caller whether the answer is available.
+func ps_limit(e, v, point) {
+    ps_lim_ok = false;
+    ps_lim_val = 0;
+    if $e == 0 { return 0; }
+    # Order 8 covers the usual 0/0 and pole limits; only when the expansion
+    # is still all-zero in that window is a longer one needed.
+    if ps_solve($e, $v, $point, 8) == 0 { err = ""; return 0; }
+    local o = ps_so[$e];
+    if o > ps_cap {
+        if ps_solve($e, $v, $point, 12) == 0 { err = ""; return 0; }
+        o = ps_so[$e];
+    }
+    if o > ps_cap { err = ""; return 0; }
+    if o > 0 {
+        mk_num 0, 1;
+        ps_lim_val = mk_num;
+        ps_lim_ok = true;
+        return ps_lim_val;
+    }
+    local c = ps_val($e, 0);
+    if o < 0 {
+        local k = 0 - o;
+        if k % 2 == 1 {
+            set_err "极限不存在（两侧不同）";
+            return 0;
+        }
+        sign_of c;
+        local sg = sign_of;
+        if sg == 0 { err = ""; return 0; }
+        mk_inf sg;
+        ps_lim_val = mk_inf;
+        ps_lim_ok = true;
+        return ps_lim_val;
+    }
+    rules_simplify c;
+    if err == "" and rules_simplify != 0 { c = rules_simplify; } else { err = ""; }
+    ps_lim_val = c;
+    ps_lim_ok = true;
+    return c;
 }

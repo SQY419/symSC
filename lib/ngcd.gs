@@ -687,3 +687,137 @@ proc ng_monomial_lcm p, q {
         ng_monomial_lcm = ng_term_ast;
     }
 }
+
+# Exact fallback for the n-ary case.  The modular/interpolation path is fast
+# but loses factors that live purely in the extra variables (z+1) and can
+# distort rational coefficients sampled on a grid.  Dense Kronecker GCD is
+# slower but exact, so try it first for small n-ary inputs and keep the
+# modular path as a fallback when Kronecker exceeds its limits.
+list ngf_tmp;
+list ngf_a;
+list ngf_b;
+list ngf_used;
+
+proc ngf_collect_a root {
+    delete ngf_a;
+    delete ngf_tmp;
+    local sp = 1;
+    add $root to ngf_tmp;
+    until sp == 0 {
+        local fx = ngf_tmp[sp];
+        sp--;
+        if nd_kind[fx] == K.Mul {
+            sp++;
+            if sp > length(ngf_tmp) { add nd_b[fx] to ngf_tmp; } else { ngf_tmp[sp] = nd_b[fx]; }
+            sp++;
+            if sp > length(ngf_tmp) { add nd_a[fx] to ngf_tmp; } else { ngf_tmp[sp] = nd_a[fx]; }
+        } elif nd_kind[fx] != K.Num {
+            add fx to ngf_a;
+        }
+    }
+}
+
+proc ngf_collect_b root {
+    delete ngf_b;
+    delete ngf_tmp;
+    local sp = 1;
+    add $root to ngf_tmp;
+    until sp == 0 {
+        local fy = ngf_tmp[sp];
+        sp--;
+        if nd_kind[fy] == K.Mul {
+            sp++;
+            if sp > length(ngf_tmp) { add nd_b[fy] to ngf_tmp; } else { ngf_tmp[sp] = nd_b[fy]; }
+            sp++;
+            if sp > length(ngf_tmp) { add nd_a[fy] to ngf_tmp; } else { ngf_tmp[sp] = nd_a[fy]; }
+        } elif nd_kind[fy] != K.Num {
+            add fy to ngf_b;
+        }
+    }
+}
+
+func ng_factor_gcd(p, q) {
+    poly_reset;
+    local fp = factor_run($p, "x", 0);
+    if err != "" { err = ""; return 0; }
+    ngf_collect_a fp;
+    poly_reset;
+    local fq = factor_run($q, "x", 0);
+    if err != "" { err = ""; return 0; }
+    ngf_collect_b fq;
+    delete ngf_used;
+    local result = 0;
+    local i = 1;
+    until i > length(ngf_a) {
+        local fa = ngf_a[i];
+        local j = 1;
+        local found = 0;
+        until j > length(ngf_b) or found > 0 {
+            local used = false;
+            local u = 1;
+            until u > length(ngf_used) or used {
+                if ngf_used[u] == j { used = true; }
+                else { u++; }
+            }
+            if used == false and nd_sig[ngf_b[j]] == nd_sig[fa] { found = j; }
+            else { j++; }
+        }
+        if found > 0 {
+            add found to ngf_used;
+            if result == 0 { result = fa; }
+            else { mk_mul result, fa; result = mk_mul; }
+        }
+        i++;
+    }
+    if result == 0 { mk_num 1, 1; result = mk_num; }
+    rules_simplify result;
+    if err == "" and rules_simplify != 0 { return rules_simplify; }
+    return result;
+}
+
+func ng_gcd_exact_ast(p, q) {
+    poly_reset;
+    collect_vars_ast $p;
+    collect_vars_ast $q;
+    poly_from_ast $p;
+    local pp = poly_from_ast;
+    if pp != 0 {
+        poly_from_ast $q;
+        local qq = poly_from_ast;
+        if qq != 0 {
+            poly_gcd pp, qq;
+            local g = poly_gcd;
+            if err == "" and g != 0 {
+                poly_to_ast g;
+                local r = poly_to_ast;
+                if r != 0 {
+                    rules_simplify r;
+                    if err == "" and rules_simplify != 0 and is_one(rules_simplify) == false {
+                        return rules_simplify;
+                    }
+                }
+            }
+        }
+    }
+    err = "";
+    ng_setup $p, $q;
+    local ngcand = 0;
+    if ng_ok and ng_nv > 2 {
+        ng_run 1;
+        if ng_ok {
+            ng_build_ast;
+            if ng_build_ast != 0 {
+                rules_simplify ng_build_ast;
+                if err == "" and rules_simplify != 0 {
+                    ngcand = rules_simplify;
+                    if is_one(ngcand) == false { return ngcand; }
+                }
+            }
+        }
+    }
+    err = "";
+    local fg = ng_factor_gcd($p, $q);
+    if fg != 0 { return fg; }
+    if ngcand != 0 { return ngcand; }
+    return 0;
+}

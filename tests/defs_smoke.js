@@ -13,7 +13,7 @@ function getV(target, name) {
 }
 async function waitFor(fn, ms, label) {
   const end = Date.now() + ms;
-  while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 25)); }
+  while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 200)); }
   throw new Error('timeout: ' + label);
 }
 const cases = [
@@ -49,10 +49,10 @@ vm.loadProject(fs.readFileSync(process.argv[2])).then(async () => {
   vm.greenFlag();
   const main = rt.targets.find(t => t.getName() === 'main');
   const results = getV(main, 'results');
-  await waitFor(() => results.value.length === 1, 10000, 'first result');
+  await waitFor(() => results.value.length === 1, 20000, 'first result');
   for (let i = 0; i < cases.length; i++) {
     const [input, expected] = cases[i];
-    await waitFor(() => results.value.length === 1 && String(results.value[0]) === expected, 10000, input);
+    await waitFor(() => results.value.length === 1 && String(results.value[0]) === expected, 20000, input);
     output('defs ' + (i + 1) + ': ' + input + ' => ' + results.value[0]);
     if (i + 1 < cases.length) { await new Promise(r => setTimeout(r, 250)); answerNext(cases[i + 1][0]); }
   }

@@ -31,6 +31,29 @@ proc tt_double x {
     tt_double = mk_mul;
 }
 
+proc tt_multi_angle kind, arg, m {
+    tt_sin $arg; local su = tt_sin;
+    tt_cos $arg; local cu = tt_cos;
+    local sk = su;
+    local ck = cu;
+    local j = 2;
+    until j > $m {
+        mk_mul sk, cu; local t1 = mk_mul;
+        mk_mul ck, su; local t2 = mk_mul;
+        mk_add t1, t2;
+        local ns = mk_add;
+        mk_mul ck, cu; local t3 = mk_mul;
+        mk_mul sk, su; local t4 = mk_mul;
+        tt_neg t4; local nt4 = tt_neg;
+        mk_add t3, nt4;
+        local nc = mk_add;
+        sk = ns;
+        ck = nc;
+        j++;
+    }
+    if $kind == K.Sin { tt_multi_angle = sk; } else { tt_multi_angle = ck; }
+}
+
 proc tt_texpand_trig kind, arg {
     tt_texpand_trig = 0;
     if nd_kind[$arg] == K.Add {
@@ -68,27 +91,45 @@ proc tt_texpand_trig kind, arg {
         local b = nd_b[$arg];
         local n = 0;
         local u = 0;
-        if nd_kind[a] == K.Num and nd_den[a] == 1 and (nd_num[a] == 2 or nd_num[a] == -2) {
+        if nd_kind[a] == K.Num and nd_den[a] == 1 and abs(nd_num[a]) >= 2 {
             n = nd_num[a]; u = b;
-        } elif nd_kind[b] == K.Num and nd_den[b] == 1 and (nd_num[b] == 2 or nd_num[b] == -2) {
+        } elif nd_kind[b] == K.Num and nd_den[b] == 1 and abs(nd_num[b]) >= 2 {
             n = nd_num[b]; u = a;
         }
-        if u != 0 {
-            tt_sin u; local su = tt_sin;
-            tt_cos u; local cu = tt_cos;
-            if $kind == K.Sin {
-                mk_mul su, cu; local p = mk_mul;
-                if n < 0 { tt_neg p; tt_texpand_trig = tt_neg; }
-                else { tt_double p; tt_texpand_trig = tt_double; }
-            } elif $kind == K.Cos {
-                mk_mul cu, cu; local c2 = mk_mul;
-                mk_mul su, su; local s2 = mk_mul;
-                tt_neg s2; local ns2 = tt_neg;
-                mk_add c2, ns2; tt_texpand_trig = mk_add;
+        local m = abs(n);
+        if u != 0 and m <= MAX_TRIG_MULT {
+            if $kind == K.Sin or $kind == K.Cos {
+                tt_multi_angle $kind, u, m;
+                local r = tt_multi_angle;
+                if n < 0 and $kind == K.Sin { tt_neg r; r = tt_neg; }
+                tt_texpand_trig = r;
             } elif $kind == K.Tan {
-                mk_mul su, cu; local p = mk_mul;
-                if n < 0 { tt_neg p; tt_texpand_trig = tt_neg; }
-                else { tt_double p; tt_texpand_trig = tt_double; }
+                # Keep tan(nx) as P(t)/Q(t) with t = tan(x); the recurrence
+                # P' = P + t*Q, Q' = Q - t*P avoids nested fractions.
+                tt_tan u; local t1 = tt_tan;
+                mk_num 0, 1;
+                local pn = mk_num;
+                mk_num 1, 1;
+                local qn = mk_num;
+                local j = 1;
+                until j > m {
+                    mk_mul t1, qn; local tq = mk_mul;
+                    mk_add pn, tq; local np = mk_add;
+                    mk_mul t1, pn; local tp = mk_mul;
+                    tt_neg tp; local ntp = tt_neg;
+                    mk_add qn, ntp; local nq = mk_add;
+                    pn = np;
+                    qn = nq;
+                    j++;
+                }
+                expand_expr pn;
+                if err == "" and expand_expr != 0 { pn = expand_expr; }
+                expand_expr qn;
+                if err == "" and expand_expr != 0 { qn = expand_expr; }
+                tt_div pn, qn;
+                local tk = tt_div;
+                if n < 0 { tt_neg tk; tk = tt_neg; }
+                tt_texpand_trig = tk;
             }
         }
     }
@@ -135,14 +176,16 @@ proc tt_linear_mul n {
             add x to tt_facs;
         }
     }
-    local coeff = 1;
+    local cn = 1;
+    local cd = 1;
     local t1 = 0;
     local t2 = 0;
     local i = 1;
     until i > length(tt_facs) {
         local f = tt_facs[i];
         if nd_kind[f] == K.Num {
-            coeff *= nd_num[f] / nd_den[f];
+            rat_mul cn, cd, nd_num[f], nd_den[f];
+            if rok { cn = rn; cd = rd; }
         } elif nd_kind[f] == K.Sin or nd_kind[f] == K.Cos {
             if t1 == 0 { t1 = f; } elif t2 == 0 { t2 = f; }
             else { t2 = -1; }
@@ -191,8 +234,8 @@ proc tt_linear_mul n {
             mk_mul mk_num, mk_add;
             res = mk_mul;
         }
-        if coeff != 1 {
-            mk_num coeff, 1;
+        if cn != cd {
+            mk_num cn, cd;
             mk_mul mk_num, res;
             res = mk_mul;
         }
@@ -208,6 +251,55 @@ proc tt_one_minus_sq f {
     mk_num 1, 1;
     mk_add mk_num, nsq;
     tt_one_minus_sq = mk_add;
+}
+
+func tt_binom(n, k) {
+    local c = 1;
+    local i = 1;
+    until i > $k {
+        c = c * ($n - $k + i) / i;
+        i++;
+    }
+    return c;
+}
+
+proc tt_even_pow kind, arg, n {
+    tt_even_pow = 0;
+    local m = $n / 2;
+    local den = 1;
+    local i = 1;
+    until i > $n {
+        den = den * 2;
+        i++;
+    }
+    local sum = 0;
+    local mid = tt_binom($n, m);
+    mk_num mid, den;
+    sum = mk_num;
+    local k = 0;
+    until k >= m {
+        local coeff = 2 * tt_binom($n, k);
+        local mult = $n - 2 * k;
+        mk_num mult, 1;
+        mk_mul mk_num, $arg;
+        local ang2 = mk_mul;
+        tt_cos ang2;
+        local ct = tt_cos;
+        local sign = 1;
+        if $kind == K.Sin {
+            local pp = m - k;
+            if pp % 2 == 1 { sign = -1; }
+        }
+        if sign < 0 { tt_neg ct; ct = tt_neg; }
+        mk_num coeff, den;
+        local co = mk_num;
+        mk_mul co, ct;
+        local term = mk_mul;
+        mk_add sum, term;
+        sum = mk_add;
+        k++;
+    }
+    tt_even_pow = sum;
 }
 
 proc tt_rewrite_pow kind, arg, mode {
@@ -344,7 +436,8 @@ proc tt_collect_add n {
                     mk_pow A, -1; local ainv = mk_pow;
                     mk_mul B, ainv; local quot = mk_mul;
                     mk_func K.Atan, quot; local ph = mk_func;
-                    if nd_kind[A] == K.Num and nd_num[A] < 0 {
+                    sign_of A;
+                    if sign_of == -1 or sign_of == 3 {
                         mk_var "pi"; mk_add ph, mk_var; ph = mk_add;
                     }
                     trig_simplify ph;
@@ -363,8 +456,6 @@ list tt_astk;
 list ttc_facs;
 list ttc_stk;
 
-list tt_aterms;
-list tt_astk;
 
 proc tt_rebuild n {
     local k = nd_kind[$n];
@@ -384,6 +475,10 @@ proc tt_rebuild n {
         if tt_mode == 2 and nd_num[$n] == 2 and (nd_kind[base] == K.Sin or nd_kind[base] == K.Cos) {
             tt_linear_pow nd_kind[base], nd_a[base];
             tt_rebuild = tt_linear_pow;
+        } elif tt_mode == 7 and nd_num[$n] >= 4 and nd_num[$n] % 2 == 0 and (nd_kind[base] == K.Sin or nd_kind[base] == K.Cos) and nd_num[$n] <= MAX_TRIG_MULT {
+            tt_even_pow nd_kind[base], nd_a[base], nd_num[$n];
+            if tt_even_pow != 0 { tt_rebuild = tt_even_pow; }
+            else { mk_pow tt_val[base], nd_num[$n]; tt_rebuild = mk_pow; }
         } elif tt_mode >= 7 and tt_mode <= 9 and nd_num[$n] == 2 and nd_kind[base] >= K.Sin and nd_kind[base] <= K.Tan {
             tt_rewrite_pow nd_kind[base], nd_a[base], tt_mode;
             if tt_rewrite_pow != 0 { tt_rebuild = tt_rewrite_pow; }
@@ -510,14 +605,16 @@ proc tt_collect_mul n {
             if st > length(tt_cstk) { add nd_a[x] to tt_cstk; } else { tt_cstk[st] = nd_a[x]; }
         } else { add x to tt_cfacs; }
     }
-    local c = 1;
+    local cn = 1;
+    local cd = 1;
     local a = 0;
     local b = 0;
     local i = 1;
     until i > length(tt_cfacs) {
         local f = tt_cfacs[i];
         if nd_kind[f] == K.Num {
-            c *= nd_num[f] / nd_den[f];
+            rat_mul cn, cd, nd_num[f], nd_den[f];
+            if rok { cn = rn; cd = rd; }
         } elif nd_kind[f] == K.Sin or nd_kind[f] == K.Cos {
             if a == 0 { a = f; } elif b == 0 { b = f; } else { b = -1; }
         } else { b = -1; }
@@ -532,14 +629,14 @@ proc tt_collect_mul n {
     } else {
         tt_double nd_a[a]; local d2 = tt_double;
         tt_sin d2; local s2 = tt_sin;
-        if c == 2 {
+        if cn == 2 * cd {
             tt_collect_mul = s2;
-        } elif c == 1 {
+        } elif cn == cd {
             mk_num 1, 2;
             mk_mul mk_num, s2;
             tt_collect_mul = mk_mul;
         } else {
-            mk_num c, 2;
+            mk_num cn, 2 * cd;
             mk_mul mk_num, s2;
             tt_collect_mul = mk_mul;
         }

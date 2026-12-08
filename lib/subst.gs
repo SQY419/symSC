@@ -90,6 +90,8 @@ proc subst_expr root {
                         sb_push nd_a[n], 0;
                     } elif nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan {
                         sb_push nd_a[n], 0;
+                    } elif nd_kind[n] == K.Unknown or nd_kind[n] == K.Approx or nd_kind[n] == K.Sgn {
+                        sb_push nd_a[n], 0;
                     }
                 }
             } else {
@@ -116,6 +118,28 @@ proc subst_expr root {
                     } elif k >= K.Sin and k <= K.Atan {
                         mk_func k, sb_val[nd_a[n]];
                         d = mk_func;
+                    } elif k == K.Unknown {
+                        if nd_txt[n] == "sgn" {
+                            mk_func K.Sgn, sb_val[nd_a[n]];
+                            d = mk_func;
+                        } else {
+                            mk_genfunc nd_txt[n], sb_val[nd_a[n]];
+                            d = mk_genfunc;
+                        }
+                    } elif k == K.Approx {
+                        mk_func K.Approx, sb_val[nd_a[n]];
+                        d = mk_func;
+                    } elif k == K.Sgn {
+                        local cv = sb_val[nd_a[n]];
+                        if nd_kind[cv] == K.Num {
+                            if nd_num[cv] > 0 { mk_num 1, 1; }
+                            elif nd_num[cv] < 0 { mk_num -1, 1; }
+                            else { mk_num 0, 1; }
+                            d = mk_num;
+                        } else {
+                            mk_func K.Sgn, cv;
+                            d = mk_func;
+                        }
                     }
                     if d != 0 {
                         sb_val[n] = d;
@@ -131,3 +155,132 @@ proc subst_expr root {
         }
     }
 }
+
+# ---------------------------------------------------------- domain checking
+# A substitution of numbers must respect the domain of the expression *as
+# written*.  The parser cancels x/x to 1 before subst ever sees it, so the
+# division has to be recovered from the source text: every "/" is followed by
+# its denominator term, which is evaluated at the substituted values.
+
+# Extract one denominator term starting at position i of s; returns "" when
+# the text ends.  Sets sdt_next to the position after the term.
+var sdt_next = 0;
+
+func subst_den_term(s, i) {
+    local n = length($s);
+    local p = $i;
+    until p > n or $s[p] != " " {
+        p++;
+    }
+    subst_den_term = "";
+    sdt_next = p;
+    if p > n { return ""; }
+    local c = $s[p];
+    local st = p;
+    local en = p;
+    if c == "(" or c == "[" or c == "{" {
+        en = find_close($s, p);
+        if en == 0 { return ""; }
+    } else {
+        until en > n or (is_ident_char($s[en]) == false and $s[en] != ".") {
+            en++;
+        }
+        en--;
+        if en < st { return ""; }
+    }
+    local t = substr($s, st, en);
+    # include a ^exponent
+    local q = en + 1;
+    until q > n or $s[q] != " " {
+        q++;
+    }
+    if q <= n and $s[q] == "^" {
+        local e = q + 1;
+        until e > n or $s[e] != " " {
+            e++;
+        }
+        if e <= n and ($s[e] == "(" or $s[e] == "[" or $s[e] == "{") {
+            local ce = find_close($s, e);
+            if ce != 0 { t = t & substr($s, q, ce); en = ce; }
+        } else {
+            local ee = e;
+            until ee > n or (is_ident_char($s[ee]) == false and $s[ee] != ".") {
+                ee++;
+            }
+            ee--;
+            if ee >= e { t = t & substr($s, q, ee); en = ee; }
+        }
+    }
+    sdt_next = en + 1;
+    return t;
+}
+
+# 1 when some "/" denominator of the text is zero at the substituted values.
+func subst_den_zero(text) {
+    local t = $text;
+    local n = length(t);
+    local i = 1;
+    local bad = 0;
+    until i > n {
+        local c = t[i];
+        if c == "/" {
+            local term = subst_den_term(t, i + 1);
+            i = sdt_next;
+            if term != "" and term != "0" {
+                parse_text term;
+                if parse_ok and err == "" {
+                    subst_expr parse_root;
+                    if err == "" {
+                        eval_expr subst_expr;
+                        local v = eval_expr;
+                        local ve = err;
+                        err = "";
+                        if ve == "" and v == 0 {
+                            bad = 1;
+                            i = n + 1;
+                        }
+                    } else {
+                        err = "";
+                    }
+                } else {
+                    err = "";
+                }
+            }
+        } else {
+            i++;
+        }
+    }
+    return bad;
+}
+
+# 1 when the substituted tree contains ln/log of a non-positive number or
+# sqrt of a negative one.
+func subst_domain_bad(root) {
+    local bad = 0;
+    delete sd_stk;
+    local sp = 1;
+    add $root to sd_stk;
+    until sp == 0 or bad == 1 {
+        local x = sd_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.Ln or k == K.Log {
+            local a = nd_a[x];
+            if nd_kind[a] == K.Num and nd_num[a] <= 0 { bad = 1; }
+        } elif k == K.Sqrt {
+            local b = nd_a[x];
+            if nd_kind[b] == K.Num and nd_num[b] < 0 { bad = 1; }
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
+            sp++;
+            if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+        }
+    }
+    return bad;
+}
+
+list sd_stk;

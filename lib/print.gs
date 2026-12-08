@@ -5,6 +5,7 @@ list pr_parts;
 list pr_terms;
 list pr_ops;
 list pr_facs;
+list pr_num_keep;
 list pr_num_facs;
 list pr_den_facs;
 list pr_stk;
@@ -109,18 +110,62 @@ func pr_is_neg(id) {
         until nd_kind[x] != K.Mul {
             x = nd_a[x];
         }
-        return nd_kind[x] == K.Num and nd_num[x] < 0;
+        local k = nd_kind[x];
+        return (k == K.Num or k == K.Float) and nd_num[x] < 0;
     }
     return false;
 }
 
 proc pr_abs id {
     if pr_is_neg($id) {
-        mk_neg $id;
-        pr_abs = mk_neg;
+        local flipped = pr_flip_float($id);
+        if flipped != $id {
+            pr_abs = flipped;
+        } else {
+            mk_neg $id;
+            pr_abs = mk_neg;
+        }
     } else {
         pr_abs = $id;
     }
+}
+
+# Negative Float coefficients are ordinary factors, not the rational leading
+# coefficient handled by mk_neg.  Flipping the Float directly avoids printing
+# "- -1.2*i" for a numeric complex root.
+list pfx_stk;
+
+func pr_flip_float(id) {
+    if $id == 0 or nd_kind[$id] != K.Mul {
+        return $id;
+    }
+    delete pfx_stk;
+    local sp = 1;
+    add $id to pfx_stk;
+    local out = 0;
+    local found = false;
+    until sp == 0 {
+        local f = pfx_stk[sp];
+        sp--;
+        if nd_kind[f] == K.Mul {
+            sp++;
+            if sp > length(pfx_stk) { add nd_b[f] to pfx_stk; } else { pfx_stk[sp] = nd_b[f]; }
+            sp++;
+            if sp > length(pfx_stk) { add nd_a[f] to pfx_stk; } else { pfx_stk[sp] = nd_a[f]; }
+        } elif found == false and nd_kind[f] == K.Float and nd_num[f] < 0 {
+            out = new_float(0 - nd_num[f]);
+            found = true;
+        } elif out == 0 {
+            out = f;
+        } else {
+            mk_mul out, f;
+            out = mk_mul;
+        }
+    }
+    if found == false or out == 0 {
+        return $id;
+    }
+    return out;
 }
 
 proc pr_push_stk id {
@@ -212,6 +257,8 @@ proc pr_handle id {
         pr_emit nd_txt[$id];
     } elif nd_kind[$id] == K.Var {
         pr_emit nd_txt[$id];
+    } elif nd_kind[$id] == K.I {
+        pr_emit "i";
     } elif nd_kind[$id] == K.Pi {
         pr_emit "pi";
     } elif nd_kind[$id] == K.E {
@@ -242,6 +289,9 @@ proc pr_handle id {
         pr_text ")";
         pr_node nd_a[$id], 0;
         pr_text "sgn(";
+    } elif nd_kind[$id] == K.Exp {
+        pr_node nd_a[$id], 4;
+        pr_text "e^";
     } elif nd_kind[$id] >= K.Sin and nd_kind[$id] <= K.Atan {
         pr_text ")";
         pr_node nd_a[$id], 0;
@@ -284,19 +334,82 @@ proc pr_handle id {
         until fi > length(pr_facs) {
             local f = pr_facs[fi];
             if nd_kind[f] == K.Pow and nd_num[f] < 0 {
-                mk_pow nd_a[f], -nd_num[f];
-                add mk_pow to pr_den_facs;
+                local eabs = 0 - nd_num[f];
+                if eabs == 1 {
+                    add nd_a[f] to pr_den_facs;
+                } else {
+                    local rp = new_node(K.Pow, nd_a[f], 0, eabs, 1, "");
+                    if rp != 0 { add rp to pr_den_facs; }
+                }
             } elif nd_kind[f] == K.PowE and nd_kind[nd_b[f]] == K.Num and nd_num[nd_b[f]] < 0 {
-                mk_num 0 - nd_num[nd_b[f]], nd_den[nd_b[f]];
-                local epos = mk_num;
-                mk_pow_expr nd_a[f], epos;
-                add mk_pow_expr to pr_den_facs;
+                if nd_num[nd_b[f]] == -1 and nd_den[nd_b[f]] == 1 {
+                    add nd_a[f] to pr_den_facs;
+                } else {
+                    mk_num 0 - nd_num[nd_b[f]], nd_den[nd_b[f]];
+                    local epos = mk_num;
+                    local rq = new_node(K.PowE, nd_a[f], epos, 0, 1, "");
+                    if rq != 0 { add rq to pr_den_facs; }
+                }
             } else {
                 add f to pr_num_facs;
             }
             fi++;
         }
         if length(pr_den_facs) > 0 {
+            # A rational numerator coefficient is folded into the printed
+            # denominator so nested fractions read as one quotient:
+            # (1/3*(x+1))/a prints as (x + 1)/(3*a).
+            local coef_n = 1;
+            local coef_d = 1;
+            delete pr_num_keep;
+            local nf = 1;
+            until nf > length(pr_num_facs) {
+                local cf = pr_num_facs[nf];
+                if nd_kind[cf] == K.Num {
+                    coef_n = coef_n * nd_num[cf];
+                    coef_d = coef_d * nd_den[cf];
+                } else {
+                    add cf to pr_num_keep;
+                }
+                nf++;
+            }
+            if coef_d > 1 {
+                local cg = gcd_i(coef_n, coef_d);
+                if cg > 1 {
+                    coef_n = floor(coef_n / cg);
+                    coef_d = floor(coef_d / cg);
+                }
+            }
+            if coef_d > 1 and abs(coef_n) < 1000000000 and coef_d < 1000000000 {
+                local num2 = 0;
+                if coef_n != 1 or length(pr_num_keep) == 0 {
+                    mk_num coef_n, 1;
+                    num2 = mk_num;
+                }
+                local kk = 1;
+                until kk > length(pr_num_keep) {
+                    if num2 == 0 {
+                        num2 = pr_num_keep[kk];
+                    } else {
+                        mk_mul num2, pr_num_keep[kk];
+                        num2 = mk_mul;
+                    }
+                    kk++;
+                }
+                local den2 = 0;
+                mk_num coef_d, 1;
+                den2 = mk_num;
+                kk = 1;
+                until kk > length(pr_den_facs) {
+                    mk_mul den2, pr_den_facs[kk];
+                    den2 = mk_mul;
+                    kk++;
+                }
+                delete pr_num_facs;
+                delete pr_den_facs;
+                add num2 to pr_num_facs;
+                add den2 to pr_den_facs;
+            }
             local num = 0;
             if length(pr_num_facs) == 0 {
                 mk_num 1, 1;
@@ -317,14 +430,17 @@ proc pr_handle id {
                 den = mk_mul;
                 k++;
             }
-            # numerator / denominator; pull a negative numeric numerator out front
+            # numerator / denominator; pull a negative numerator factor out
+            # front so -(x + 2)/(x^2 + 1) reads without inner parentheses.
             local neg = false;
-            if nd_kind[num] == K.Num and nd_num[num] < 0 {
+            if pr_is_neg(num) {
                 neg = true;
-                mk_num -nd_num[num], nd_den[num];
-                num = mk_num;
+                pr_abs num;
+                num = pr_abs;
             }
-            pr_node den, 4;
+            # A power such as x^2 or (x^2 + 1)^2 needs no extra parentheses
+            # in the denominator, so print it at the power precedence.
+            pr_node den, 3;
             pr_text "/";
             pr_pow_operand num;
             if neg {
@@ -380,6 +496,8 @@ proc pr_handle id {
 }
 
 proc pr_expr root {
+    cas_last_root = $root;
+    cas_have_root = true;
     delete pr_parts;
     delete pr_t_type;
     delete pr_t_node;

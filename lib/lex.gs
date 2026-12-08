@@ -51,6 +51,8 @@ proc lex_num_text t {
                         if dot {
                             safe_mul d, 10;
                             if sok == false {
+                                lex_big = true;
+                                err = "";
                                 i = length($t) + 1;
                             } else {
                                 d = sa;
@@ -102,6 +104,70 @@ proc add_token t, text, pos {
         tk_den[token_count] = lex_d;
         tk_big[token_count] = lex_big;
     }
+}
+
+func lex_need_mul(a, b) {
+    if $a == T.Num or $a == T.Sci {
+        return $b == T.Ident or $b == T.LP;
+    }
+    if $a == T.RP or $a == T.RBracket or $a == T.RBrace {
+        return $b == T.Num or $b == T.Sci or $b == T.Ident or $b == T.LP;
+    }
+    return 0;
+}
+
+list im_type;
+list im_text;
+list im_pos;
+list im_num;
+list im_den;
+list im_big;
+
+proc lex_implicit_mul {
+    delete im_type;
+    delete im_text;
+    delete im_pos;
+    delete im_num;
+    delete im_den;
+    delete im_big;
+    local out = 0;
+    local i = 1;
+    until i > token_count {
+        if i > 1 and lex_need_mul(tk_type[i - 1], tk_type[i]) == 1 {
+            out++;
+            add T.Op to im_type;
+            add "*" to im_text;
+            add tk_pos[i] to im_pos;
+            add 0 to im_num;
+            add 1 to im_den;
+            add false to im_big;
+        }
+        out++;
+        add tk_type[i] to im_type;
+        add tk_text[i] to im_text;
+        add tk_pos[i] to im_pos;
+        add tk_num[i] to im_num;
+        add tk_den[i] to im_den;
+        add tk_big[i] to im_big;
+        i++;
+    }
+    delete tk_type;
+    delete tk_text;
+    delete tk_pos;
+    delete tk_num;
+    delete tk_den;
+    delete tk_big;
+    i = 1;
+    until i > out {
+        add im_type[i] to tk_type;
+        add im_text[i] to tk_text;
+        add im_pos[i] to tk_pos;
+        add im_num[i] to tk_num;
+        add im_den[i] to tk_den;
+        add im_big[i] to tk_big;
+        i++;
+    }
+    token_count = out;
 }
 
 proc lex s {
@@ -175,7 +241,7 @@ proc lex s {
             }
             local text = substr($s, start, i - 1);
             add_token T.Ident, text, start;
-        } elif c == "+" or c == "-" or c == "*" or c == "/" or c == "^" {
+        } elif c == "+" or c == "-" or c == "*" or c == "/" or c == "^" or c == "%" {
             add_token T.Op, c, i;
             i++;
         } elif c == "<" or c == ">" {
@@ -216,6 +282,7 @@ proc lex s {
         }
     }
     if lex_ok {
+        lex_implicit_mul;
         lex_n = 0;
         lex_d = 1;
         add_token T.End, "", i;

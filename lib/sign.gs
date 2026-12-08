@@ -55,9 +55,11 @@ proc sign_of n {
         delete sa_stk;
         sp++; add $n to sa_stk;
         local neg = 0;
+        local neg_count = 0;
         local zero = false;
         local unk = false;
         local weak = 0;
+        local has_weak = false;
         until sp == 0 {
             local x = sa_stk[sp];
             sp--;
@@ -70,21 +72,17 @@ proc sign_of n {
                 sign_of x;
                 local s = sign_of;
                 if s == 0 { zero = true; }
-                elif s == -1 { neg++; }
-                elif s == 2 { weak = 2; }
-                elif s == 3 { weak = 3; }
+                elif s == -1 { neg++; neg_count++; }
+                elif s == 2 { weak = 2; has_weak = true; }
+                elif s == 3 { neg_count++; weak = 3; has_weak = true; }
                 elif s == 4 { unk = true; }
             }
         }
         if zero { sign_of = 0; }
         elif unk { sign_of = 4; }
-        elif weak != 0 {
-            if weak == 2 {
-                if neg % 2 == 1 { sign_of = 3; } else { sign_of = 2; }
-            } else {
-                if neg % 2 == 1 { sign_of = 2; } else { sign_of = 3; }
-            }
-        } elif neg % 2 == 1 { sign_of = -1; }
+        elif has_weak {
+            if neg_count % 2 == 1 { sign_of = 3; } else { sign_of = 2; }
+        } elif neg_count % 2 == 1 { sign_of = -1; }
         else { sign_of = 1; }
     } elif k == K.Add {
         sign_collect_add $n;
@@ -95,6 +93,7 @@ proc sign_of n {
         local nonpos = 0;
         local unk = 0;
         local sin_term = 0;
+        local nonconst_extra = 0;
         local i = 1;
         until i > length(sa_terms) {
             local t = sa_terms[i];
@@ -127,10 +126,14 @@ proc sign_of n {
             i = 1;
             until i > length(sa_terms) {
                 local t = sa_terms[i];
-                if nd_kind[t] == K.Num { c += nd_num[t] / nd_den[t]; }
+                if t != sin_term {
+                    if nd_kind[t] == K.Num { c += nd_num[t] / nd_den[t]; }
+                    else { nonconst_extra = 1; }
+                }
                 i++;
             }
-            if c > 1 { sign_of = 1; }
+            if nonconst_extra == 1 { sign_of = 4; }
+            elif c > 1 { sign_of = 1; }
             elif c == 1 { sign_of = 2; }
             elif c < -1 { sign_of = -1; }
             elif c == -1 { sign_of = 3; }
@@ -142,4 +145,3 @@ proc sign_of n {
         sign_of = 4;
     }
 }
-

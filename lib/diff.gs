@@ -55,7 +55,7 @@ proc diff_expr root, var_name {
                 if df_done[n] == 0 {
                     local k = nd_kind[n];
                     local d = 0;
-                    if k == K.Num or k == K.Pi or k == K.E or k == K.Float {
+                    if k == K.Num or k == K.Pi or k == K.E or k == K.Float or k == K.I or k == K.Big or k == K.BigFloat {
                         mk_num 0, 1;
                         d = mk_num;
                     } elif k == K.Var {

@@ -144,7 +144,7 @@ proc expand_binomial a, b, n {
         expand_binomial = 0;
     } else {
         local sum = 0;
-        local c = 1;
+        local cs = "1";
         local k = 0;
         local ok = true;
         until k > $n or ok == false or err != "" {
@@ -154,9 +154,14 @@ proc expand_binomial a, b, n {
             local pb = mk_pow;
             mk_mul pa, pb;
             local term = mk_mul;
-            if c != 1 {
-                mk_num c, 1;
+            if cs != "1" {
+                if length(cs) <= 15 {
+                    mk_num cs + 0, 1;
+                } else {
+                    mk_big cs;
+                }
                 local cn = mk_num;
+                if length(cs) > 15 { cn = mk_big; }
                 mk_mul cn, term;
                 term = mk_mul;
             }
@@ -167,18 +172,10 @@ proc expand_binomial a, b, n {
                 sum = mk_add;
             }
             if k < $n {
-                local num = c * ($n - k);
-                local den = k + 1;
-                if abs(num) > MAX_SAFE {
-                    ok = false;
-                } else {
-                    local nextc = num / den;
-                    if nextc != round(nextc) or abs(nextc) > MAX_SAFE {
-                        ok = false;
-                    } else {
-                        c = round(nextc);
-                    }
-                }
+                bi_mul_str cs, (($n - k) & "");
+                local prod = bi_mul_str;
+                bi_div_str prod, ((k + 1) & "");
+                cs = bi_div_str;
             }
             k++;
         }
@@ -201,6 +198,10 @@ proc expand_pow base, e {
         mk_pow $base, $e;
         expand_pow = mk_pow;
     } else {
+        surd_power $base, $e;
+        if surd_power != 0 {
+            expand_pow = surd_power;
+        } else {
         collect_pow_terms $base;
         local bin = 0;
         if length(ex_pow_terms) == 2 and $e > 1 {
@@ -222,6 +223,7 @@ proc expand_pow base, e {
                 i++;
             }
             expand_pow = acc;
+        }
         }
     }
 }
@@ -267,7 +269,7 @@ proc expand_expr root {
                 if ex_done[n] == 0 {
                     local k = nd_kind[n];
                     local d = 0;
-                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf {
+                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.I or k == K.Bool or k == K.Nil {
                         d = n;
                     } elif k == K.Unknown {
                         mk_genfunc nd_txt[n], ex_val[nd_a[n]];

@@ -24,3 +24,16 @@
 # OS/editor
 .DS_Store
 Thumbs.db
+
+# Internal design docs / screenshots: kept local, not published
+/DESIGN.md
+/NOTES.md
+/BENCHMARK.md
+/UI-GUIDE.md
+/AGENTS.md
+/tests/project/AGENTS.md
+/stage1-*.png
+
+# Build output (rebuilt by build-symsc.sh)
+/symSC.sb3
+/webdemo/node_modules/

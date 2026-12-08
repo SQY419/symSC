@@ -130,13 +130,24 @@ proc mk_nil {
 
 proc mk_bool v {
     local btxt = "False";
-    if $v != 0 { btxt = "True"; }
-    local id = new_node(K.Var, 0, 0, 0, 1, btxt);
+    local bnum = 0;
+    if $v != 0 { btxt = "True"; bnum = 1; }
+    local id = new_node(K.Bool, 0, 0, bnum, 1, btxt);
     if id != 0 {
-        nd_sig[id] = "V" & btxt;
+        nd_sig[id] = "B" & bnum;
         nd_deg[id] = 0;
     }
     mk_bool = id;
+}
+
+# Booleans and nil take part in arithmetic as 1 / 0 / 0; outside arithmetic
+# they keep their own identity (True / False / nil).
+func num_coerce(id) {
+    if $id == 0 { return $id; }
+    local k = nd_kind[$id];
+    if k == K.Bool { mk_num nd_num[$id], 1; return mk_num; }
+    if k == K.Nil { mk_num 0, 1; return mk_num; }
+    return $id;
 }
 
 proc mk_cmp a, b, op {
@@ -181,7 +192,7 @@ proc mk_cmp a, b, op {
 proc mk_inf sign {
     mk_inf = new_node(K.Inf, 0, 0, $sign, 1, "");
     if mk_inf != 0 {
-        nd_sig[mk_inf] = "INF";
+        if $sign < 0 { nd_sig[mk_inf] = "INF-"; } else { nd_sig[mk_inf] = "INF+"; }
         nd_deg[mk_inf] = 0;
     }
 }
@@ -323,6 +334,22 @@ proc mk_var name {
     } elif nm == "oo" or nm == "inf" or nm == "infinity" {
         mk_inf 1;
         mk_var = mk_inf;
+    } elif nm == "true" {
+        mk_bool 1;
+        mk_var = mk_bool;
+    } elif nm == "false" {
+        mk_bool 0;
+        mk_var = mk_bool;
+    } elif nm == "nil" {
+        mk_nil;
+        mk_var = mk_nil;
+    } elif nm == "i" {
+        # The imaginary unit is a first-class atom.  Keeping it out of the
+        # ordinary variable namespace means solve/factor never mistake it for
+        # an unknown, while still letting every existing tree walker see it.
+        mk_var = new_node(K.I, 0, 0, 0, 1, "");
+        nd_sig[mk_var] = "I";
+        nd_deg[mk_var] = 0;
     } elif nm == "pi" {
         mk_var = new_node(K.Pi, 0, 0, 0, 1, "");
         nd_sig[mk_var] = "PI";
@@ -454,6 +481,15 @@ proc mk_func kind, ch {
     } elif nd_kind[$ch] == K.UN {
         mk_undef;
         mk_func = mk_undef;
+    } elif nd_kind[$ch] == K.Nil and $kind == K.Length {
+        mk_num 0, 1;
+        mk_func = mk_num;
+    } elif nd_kind[$ch] == K.Bool or nd_kind[$ch] == K.Nil {
+        local cc = num_coerce($ch);
+        mk_func $kind, cc;
+    } elif $kind == K.Length {
+        mk_num nd_den[$ch], 1;
+        mk_func = mk_num;
     } elif is_container($ch) {
         if $kind == K.Length {
             mk_num nd_den[$ch], 1;
@@ -481,7 +517,29 @@ proc mk_func kind, ch {
         if nd_num[$ch] < 0 { mk_num -1, 1; } else { mk_num 1, 1; }
         mk_func = mk_num;
     } elif nd_kind[$ch] == K.Inf {
-        mk_func = $ch;
+        local sg = nd_num[$ch];
+        if $kind == K.Abs {
+            mk_inf 1;
+            mk_func = mk_inf;
+        } elif $kind == K.Exp {
+            if sg < 0 { mk_num 0, 1; mk_func = mk_num; }
+            else { mk_inf 1; mk_func = mk_inf; }
+        } elif $kind == K.Ln or $kind == K.Log or $kind == K.Sqrt {
+            if sg < 0 { mk_undef; mk_func = mk_undef; }
+            else { mk_inf 1; mk_func = mk_inf; }
+        } elif $kind == K.Atan {
+            mk_var "pi";
+            local pv = mk_var;
+            mk_num 1, 2;
+            local half = mk_num;
+            mk_mul pv, half;
+            if sg < 0 { mk_neg mk_mul; mk_func = mk_neg; } else { mk_func = mk_mul; }
+        } elif $kind == K.Sin or $kind == K.Cos or $kind == K.Tan or $kind == K.Asin or $kind == K.Acos {
+            mk_undef;
+            mk_func = mk_undef;
+        } else {
+            mk_func = $ch;
+        }
     } elif $kind == K.Sgn {
         if nd_kind[$ch] == K.Inf {
             mk_inf nd_num[$ch];
@@ -559,6 +617,12 @@ proc mk_func kind, ch {
         } else {
             new_func_raw K.Exp, $ch;
             mk_func = new_func_raw;
+            # Keep exp(u) internally, but give it the same structural
+            # signature as e^u so simplify combines exp(x) and e^x.
+            if mk_func != 0 {
+                nd_sig[mk_func] = "Q(E," & nd_sig[$ch] & ")";
+                nd_deg[mk_func] = 0;
+            }
         }
     } elif $kind == K.Sqrt and nd_kind[$ch] == K.Num {
         local n = nd_num[$ch];
@@ -758,11 +822,18 @@ func is_big(id) {
 }
 
 func is_zero(id) {
-    return $id != 0 and ((nd_kind[$id] == K.Num or nd_kind[$id] == K.Float) and nd_num[$id] == 0 or (is_big($id) and nd_txt[$id] == "0"));
+    if $id == 0 { return false; }
+    local k = nd_kind[$id];
+    if k == K.Nil { return true; }
+    if k == K.Bool { return nd_num[$id] == 0; }
+    return (k == K.Num or k == K.Float) and nd_num[$id] == 0 or (is_big($id) and nd_txt[$id] == "0");
 }
 
 func is_one(id) {
-    return $id != 0 and ((nd_kind[$id] == K.Num or nd_kind[$id] == K.Float) and nd_num[$id] == 1 and nd_den[$id] == 1 or (is_big($id) and nd_txt[$id] == "1"));
+    if $id == 0 { return false; }
+    local k = nd_kind[$id];
+    if k == K.Bool { return nd_num[$id] == 1; }
+    return (k == K.Num or k == K.Float) and nd_num[$id] == 1 and nd_den[$id] == 1 or (is_big($id) and nd_txt[$id] == "1");
 }
 
 func new_float(value) {
@@ -844,41 +915,54 @@ proc extract_qth n, q {
 }
 
 proc mk_pow_expr base, e {
-    if nd_kind[$base] == K.UN or nd_kind[$e] == K.UN {
+    local ebase = num_coerce($base);
+    local eexp = num_coerce($e);
+    if nd_kind[ebase] == K.UN or nd_kind[eexp] == K.UN {
         mk_undef;
         mk_pow_expr = mk_undef;
-    } elif nd_kind[$base] == K.E {
-        log_power_parts $e;
+    } elif nd_kind[eexp] == K.Num and nd_num[eexp] == 1 and nd_den[eexp] == 1 {
+        mk_pow_expr = ebase;
+    } elif (nd_kind[ebase] == K.E or nd_kind[ebase] == K.Pi) and nd_kind[eexp] == K.Num and nd_num[eexp] == 0 {
+        mk_num 1, 1;
+        mk_pow_expr = mk_num;
+    } elif nd_kind[ebase] == K.E {
+        log_power_parts eexp;
         if lp_ok {
             mk_pow_expr lp_base, lp_exp;
             mk_pow_expr = mk_pow_expr;
         } else {
-            local qid = new_node(K.PowE, $base, $e, 0, 1, "");
+            local qid = new_node(K.PowE, ebase, eexp, 0, 1, "");
             if qid != 0 {
-                nd_sig[qid] = "Q(" & nd_sig[$base] & "," & nd_sig[$e] & ")";
+                nd_sig[qid] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
                 nd_deg[qid] = 0;
             }
             mk_pow_expr = qid;
         }
-    } elif nd_kind[$base] == K.Inf {
-        if nd_kind[$e] == K.Inf {
-            if nd_num[$base] > 0 and nd_num[$e] > 0 {
+    } elif nd_kind[ebase] == K.Inf {
+        if nd_kind[eexp] == K.Inf {
+            if nd_num[ebase] > 0 and nd_num[eexp] > 0 {
                 mk_inf 1; mk_pow_expr = mk_inf;
-            } elif nd_num[$base] > 0 {
+            } elif nd_num[ebase] > 0 {
                 mk_num 0, 1; mk_pow_expr = mk_num;
             } else {
                 mk_undef; mk_pow_expr = mk_undef;
             }
-        } elif nd_kind[$e] == K.Num {
-            if nd_num[$e] > 0 { mk_pow_expr = $base; }
-            elif nd_num[$e] == 0 { mk_undef; mk_pow_expr = mk_undef; }
+        } elif nd_kind[eexp] == K.Num {
+            if nd_num[eexp] > 0 {
+                if nd_num[ebase] < 0 and nd_den[eexp] == 1 and (nd_num[eexp] % 2) == 0 {
+                    mk_inf 1;
+                    mk_pow_expr = mk_inf;
+                } else {
+                    mk_pow_expr = ebase;
+                }
+            } elif nd_num[eexp] == 0 { mk_undef; mk_pow_expr = mk_undef; }
             else { mk_num 0, 1; mk_pow_expr = mk_num; }
         } else {
             mk_undef; mk_pow_expr = mk_undef;
         }
-    } elif nd_kind[$e] == K.Inf and (nd_kind[$base] == K.Num or nd_kind[$base] == K.Float or nd_kind[$base] == K.Pi or nd_kind[$base] == K.E) {
+    } elif nd_kind[eexp] == K.Inf and (nd_kind[ebase] == K.Num or nd_kind[ebase] == K.Float or nd_kind[ebase] == K.Pi or nd_kind[ebase] == K.E) {
         local bv = 0;
-        if nd_kind[$base] == K.Num { bv = nd_num[$base] / nd_den[$base]; } elif nd_kind[$base] == K.Float { bv = nd_num[$base]; } else { bv = 2; }
+        if nd_kind[ebase] == K.Num { bv = nd_num[ebase] / nd_den[ebase]; } elif nd_kind[ebase] == K.Float { bv = nd_num[ebase]; } else { bv = 2; }
         if bv > 1 {
             mk_inf 1; mk_pow_expr = mk_inf;
         } elif bv == 1 {
@@ -888,35 +972,57 @@ proc mk_pow_expr base, e {
         } else {
             mk_undef; mk_pow_expr = mk_undef;
         }
-    } elif nd_kind[$e] == K.Num and nd_num[$e] == 1 and nd_den[$e] == 2 {
-        mk_func K.Sqrt, $base;
+    } elif nd_kind[eexp] == K.Num and nd_num[eexp] == 1 and nd_den[eexp] == 2 {
+        mk_func K.Sqrt, ebase;
         mk_pow_expr = mk_func;
-    } elif $base == 0 or $e == 0 or err != "" {
+    } elif (is_zero(ebase) or ebase == 0) and (nd_kind[eexp] == K.Num or nd_kind[eexp] == K.Float) {
+        # Numeric zero base: 0^p is 0 for p>0, undefined for p<=0.
+        # A symbolic exponent (0^x) cannot be folded without assumptions.
+        local ev = 0;
+        if nd_kind[eexp] == K.Num {
+            ev = nd_num[eexp] / nd_den[eexp];
+        } else {
+            ev = nd_num[eexp];
+        }
+        if ev > 0 {
+            mk_num 0, 1;
+            mk_pow_expr = mk_num;
+        } else {
+            mk_undef;
+            mk_pow_expr = mk_undef;
+        }
+    } elif ebase == 0 or eexp == 0 or err != "" {
         mk_pow_expr = 0;
-    } elif is_one($base) {
+    } elif is_one(ebase) {
         mk_num 1, 1;
         mk_pow_expr = mk_num;
-    } elif nd_kind[$e] == K.Num and nd_den[$e] == 1 {
-        mk_pow $base, nd_num[$e];
+    } elif nd_kind[eexp] == K.Num and nd_den[eexp] == 1 {
+        mk_pow ebase, nd_num[eexp];
         mk_pow_expr = mk_pow;
-    } elif is_one($e) {
-        mk_pow_expr = $base;
-    } elif nd_kind[$base] == K.PowE {
-        mk_mul nd_b[$base], $e;
+    } elif is_one(eexp) {
+        mk_pow_expr = ebase;
+    } elif nd_kind[ebase] == K.PowE {
+        mk_mul nd_b[ebase], eexp;
         local ne = mk_mul;
-        mk_pow_expr nd_a[$base], ne;
+        mk_pow_expr nd_a[ebase], ne;
         mk_pow_expr = mk_pow_expr;
-    } elif nd_kind[$base] == K.Pow {
-        mk_num nd_num[$base], 1;
+    } elif nd_kind[ebase] == K.Pow {
+        local ubase = nd_a[ebase];
+        # (u^(2k))^(p/q) is |u|^(2k*p/q) for real principal values.
+        if nd_num[ebase] % 2 == 0 {
+            mk_func K.Abs, ubase;
+            ubase = mk_func;
+        }
+        mk_num nd_num[ebase], 1;
         local e0 = mk_num;
-        mk_mul e0, $e;
+        mk_mul e0, eexp;
         local ne = mk_mul;
-        mk_pow_expr nd_a[$base], ne;
+        mk_pow_expr ubase, ne;
         mk_pow_expr = mk_pow_expr;
-    } elif nd_kind[$base] == K.Big and nd_kind[$e] == K.Num and nd_den[$e] > 1 {
-        local q = nd_den[$e];
-        local p = nd_num[$e];
-        bi_root_str nd_txt[$base], q;
+    } elif nd_kind[ebase] == K.Big and nd_kind[eexp] == K.Num and nd_den[eexp] > 1 {
+        local q = nd_den[eexp];
+        local p = nd_num[eexp];
+        bi_root_str nd_txt[ebase], q;
         local rt = bi_root_str;
         if rt != "" {
             mk_big rt;
@@ -924,17 +1030,17 @@ proc mk_pow_expr base, e {
             mk_pow rb, p;
             mk_pow_expr = mk_pow;
         } else {
-            local id = new_node(K.PowE, $base, $e, 0, 1, "");
+            local id = new_node(K.PowE, ebase, eexp, 0, 1, "");
             if id != 0 {
-                nd_sig[id] = "Q(" & nd_sig[$base] & "," & nd_sig[$e] & ")";
+                nd_sig[id] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
                 nd_deg[id] = 0;
             }
             mk_pow_expr = id;
         }
-    } elif nd_kind[$base] == K.Num and nd_den[$base] == 1 and nd_num[$base] > 1 and nd_kind[$e] == K.Num and nd_den[$e] > 1 {
-        local q = nd_den[$e];
-        local p = nd_num[$e];
-        extract_qth nd_num[$base], q;
+    } elif nd_kind[ebase] == K.Num and nd_den[ebase] == 1 and nd_num[ebase] > 1 and nd_kind[eexp] == K.Num and nd_den[eexp] > 1 {
+        local q = nd_den[eexp];
+        local p = nd_num[eexp];
+        extract_qth nd_num[ebase], q;
         local out = nq_out;
         local inside = nq_in;
         local res = 1;
@@ -949,7 +1055,7 @@ proc mk_pow_expr base, e {
             local ib = mk_num;
             mk_num p, q;
             local ie = mk_num;
-            if inside == nd_num[$base] and out == 1 {
+            if inside == nd_num[ebase] and out == 1 {
                 local id = new_node(K.PowE, ib, ie, 0, 1, "");
                 if id != 0 {
                     nd_sig[id] = "Q(" & nd_sig[ib] & "," & nd_sig[ie] & ")";
@@ -965,31 +1071,31 @@ proc mk_pow_expr base, e {
         }
         if res == 1 { mk_num 1, 1; res = mk_num; }
         mk_pow_expr = res;
-    } elif nd_kind[$base] == K.Num and nd_den[$base] == 1 and nd_num[$base] > 1 {
+    } elif nd_kind[ebase] == K.Num and nd_den[ebase] == 1 and nd_num[ebase] > 1 {
         # Pull a square base out, so 4^e becomes 2^(2e).  This is a
         # structural rewrite, not a special case for 4.
-        local rt = floor(sqrt(nd_num[$base]));
-        if rt * rt == nd_num[$base] and rt > 1 {
+        local rt = floor(sqrt(nd_num[ebase]));
+        if rt * rt == nd_num[ebase] and rt > 1 {
             mk_num 2, 1;
             local two = mk_num;
-            mk_mul $e, two;
+            mk_mul eexp, two;
             local ne = mk_mul;
             mk_num rt, 1;
             local rbase = mk_num;
             mk_pow_expr rbase, ne;
             mk_pow_expr = mk_pow_expr;
         } else {
-            local id = new_node(K.PowE, $base, $e, 0, 1, "");
+            local id = new_node(K.PowE, ebase, eexp, 0, 1, "");
             if id != 0 {
-                nd_sig[id] = "Q(" & nd_sig[$base] & "," & nd_sig[$e] & ")";
+                nd_sig[id] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
                 nd_deg[id] = 0;
             }
             mk_pow_expr = id;
         }
     } else {
-        local id = new_node(K.PowE, $base, $e, 0, 1, "");
+        local id = new_node(K.PowE, ebase, eexp, 0, 1, "");
         if id != 0 {
-            nd_sig[id] = "Q(" & nd_sig[$base] & "," & nd_sig[$e] & ")";
+            nd_sig[id] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
             nd_deg[id] = 0;
         }
         mk_pow_expr = id;
