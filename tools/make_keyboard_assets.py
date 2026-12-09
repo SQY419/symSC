@@ -6,14 +6,39 @@
 assets/keyboard.png : 600x472 (2x; Scratch displays 300x236), square corners
 assets/button.svg   : 48x48 round trigger
 """
+import os
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
-FONT = Path("/system/fonts/NotoSansCJK-Regular.ttc")
+FONT_CANDIDATES = [
+    os.environ.get("SYMSC_FONT", ""),
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    "/Library/Fonts/Arial Unicode.ttf",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+]
 S = 2
 W, H = 300, 236
+
+
+def find_font():
+    for cand in FONT_CANDIDATES:
+        if cand and Path(cand).is_file():
+            return Path(cand)
+    return None
+
+
+FONT = find_font()
 
 KEYS = [
     [("7", "7"), ("8", "8"), ("9", "9"), ("÷", "/"), ("^", "^")],
@@ -35,7 +60,7 @@ def rr(d, box, fill=None, outline=None, width=1):
 
 
 def text(d, xy, s, size, fill, anchor="la"):
-    f = ImageFont.truetype(str(FONT), sc(size))
+    f = ImageFont.truetype(str(FONT), sc(size)) if FONT else ImageFont.load_default()
     d.text((sc(xy[0]), sc(xy[1])), s, font=f, fill=fill, anchor=anchor)
 
 

@@ -40,8 +40,12 @@ func integ_abs(e) {
 }
 
 func integ_simp(e) {
+    if $e == 0 or err != "" {
+        return 0;
+    }
     local r = solve_simp($e);
     if err != "" or r == 0 {
+        if node_count >= MAX_NODES { return 0; }
         err = "";
         return $e;
     }
@@ -184,27 +188,34 @@ func ixs_is_inv(f) {
 func ixs_scan(e) {
     ixs_scan = 0;
     if $e == 0 or nd_kind[$e] != K.Mul { return 0; }
-    local l = nd_a[$e];
-    local r = nd_b[$e];
-    if ixs_is_inv(l) == true {
-        ixs_sq = l;
-        return r;
+    delete ixf_stk;
+    delete ixf_facs;
+    local sp = 1;
+    add $e to ixf_stk;
+    until sp == 0 {
+        local cur = ixf_stk[sp];
+        sp--;
+        if nd_kind[cur] == K.Mul {
+            sp++;
+            if sp > length(ixf_stk) { add nd_b[cur] to ixf_stk; } else { ixf_stk[sp] = nd_b[cur]; }
+            sp++;
+            if sp > length(ixf_stk) { add nd_a[cur] to ixf_stk; } else { ixf_stk[sp] = nd_a[cur]; }
+        } elif ixs_sq == 0 and ixs_is_inv(cur) == true {
+            ixs_sq = cur;
+        } else {
+            add cur to ixf_facs;
+        }
     }
-    if ixs_is_inv(r) == true {
-        ixs_sq = r;
-        return l;
+    if ixs_sq == 0 or length(ixf_facs) == 0 { return 0; }
+    local rest = ixf_facs[1];
+    local i = 2;
+    until i > length(ixf_facs) {
+        mk_mul rest, ixf_facs[i];
+        if err != "" or mk_mul == 0 { return 0; }
+        rest = mk_mul;
+        i++;
     }
-    local sub = ixs_scan(l);
-    if sub != 0 {
-        mk_mul sub, r;
-        return mk_mul;
-    }
-    sub = ixs_scan(r);
-    if sub != 0 {
-        mk_mul l, sub;
-        return mk_mul;
-    }
-    return 0;
+    return rest;
 }
 
 func integ_x_over_sqrt(e, v) {
@@ -212,7 +223,6 @@ func integ_x_over_sqrt(e, v) {
     if nd_kind[$e] != K.Mul { return 0; }
     ixs_sq = 0;
     ixs_rad = 0;
-    ixs_depth = 0;
     local rest = ixs_scan($e);
     if ixs_sq == 0 or rest == 0 { return 0; }
     if integ_lin_prep(rest, $v) == 0 {
@@ -1474,6 +1484,9 @@ func irr_solve(nv) {
         mk_num pn, pd;
         local pa = mk_num;
         irr_rhs[r] = integ_div(irr_rhs[r], pa);
+        if err != "" or irr_rhs[r] == 0 {
+            return 0;
+        }
         local i = 1;
         until i > $nv {
             if i != r and irr_mn(i, c) != 0 {
@@ -1497,7 +1510,13 @@ func irr_solve(nv) {
                 mk_num fn, fd;
                 local fa = mk_num;
                 local prod = integ_simp(irr_mul(fa, irr_rhs[r]));
+                if err != "" or prod == 0 {
+                    return 0;
+                }
                 irr_rhs[i] = integ_simp(irr_add(irr_rhs[i], irr_neg(prod)));
+                if err != "" or irr_rhs[i] == 0 {
+                    return 0;
+                }
             }
             i++;
         }
@@ -1533,62 +1552,68 @@ func irr_int_lin(f, a, k) {
 }
 
 func irr_int_quad_i(f, b, d, k, v) {
-    if $k == 1 {
-        sign_of $d;
-        local s = sign_of;
-        if s > 0 {
-            local sq = integ_func(K_SQRT, $d);
-            mk_var $v;
-            local x = mk_var;
-            local two = irr_num(2, 1);
-            mk_mul two, x;
-            local tx = mk_mul;
-            mk_add tx, $b;
-            local top = mk_add;
-            local arg = integ_div(top, sq);
-            local atn = integ_func(K_ATAN, arg);
-            return integ_div(irr_mul(irr_num(2, 1), atn), sq);
-        } elif s < 0 {
-            local nd = irr_neg($d);
-            local sq = integ_func(K_SQRT, nd);
-            mk_var $v;
-            local x = mk_var;
-            local two = irr_num(2, 1);
-            mk_mul two, x;
-            local tx = mk_mul;
-            mk_add tx, $b;
-            local top = mk_add;
-            mk_add top, irr_neg(sq);
-            local lo = mk_add;
-            mk_add top, sq;
-            local hi = mk_add;
-            mk_pow hi, -1;
-            local invhi = mk_pow;
-            local ratio = irr_mul(lo, invhi);
-            local lg = integ_func(K_LN, integ_abs(ratio));
-            return integ_div(lg, sq);
-        }
+    local cur_i = 0;
+    sign_of $d;
+    local s = sign_of;
+    if s > 0 {
+        local sq = integ_func(K_SQRT, $d);
+        mk_var $v;
+        local x = mk_var;
+        local two = irr_num(2, 1);
+        mk_mul two, x;
+        local tx = mk_mul;
+        mk_add tx, $b;
+        local top = mk_add;
+        local arg = integ_div(top, sq);
+        local atn = integ_func(K_ATAN, arg);
+        cur_i = integ_div(irr_mul(irr_num(2, 1), atn), sq);
+    } elif s < 0 {
+        local nd = irr_neg($d);
+        local sq = integ_func(K_SQRT, nd);
+        mk_var $v;
+        local x = mk_var;
+        local two = irr_num(2, 1);
+        mk_mul two, x;
+        local tx = mk_mul;
+        mk_add tx, $b;
+        local top = mk_add;
+        mk_add top, irr_neg(sq);
+        local lo = mk_add;
+        mk_add top, sq;
+        local hi = mk_add;
+        mk_pow hi, -1;
+        local invhi = mk_pow;
+        local ratio = irr_mul(lo, invhi);
+        local lg = integ_func(K_LN, integ_abs(ratio));
+        cur_i = integ_div(lg, sq);
+    } else {
         return 0;
     }
-    mk_var $v;
-    local x = mk_var;
-    local two = irr_num(2, 1);
-    mk_mul two, x;
-    local tx = mk_mul;
-    mk_add tx, $b;
-    local top = mk_add;
-    mk_num $k - 1, 1;
-    local km = mk_num;
-    local kd = integ_simp(irr_mul(km, $d));
-    mk_pow $f, 1 - $k;
-    local fp = mk_pow;
-    local t1 = integ_div(integ_simp(irr_mul(top, fp)), kd);
-    mk_num 2 * (2 * $k - 3), 1;
-    local cn = mk_num;
-    local c2 = integ_div(cn, kd);
-    local sub = irr_int_quad_i($f, $b, $d, $k - 1, $v);
-    local t2 = integ_simp(irr_mul(c2, sub));
-    return integ_simp(irr_add(t1, t2));
+    if cur_i == 0 or err != "" { return 0; }
+    local m = 2;
+    until m > $k {
+        mk_var $v;
+        local x2 = mk_var;
+        local two2 = irr_num(2, 1);
+        mk_mul two2, x2;
+        local tx2 = mk_mul;
+        mk_add tx2, $b;
+        local top2 = mk_add;
+        mk_num m - 1, 1;
+        local km = mk_num;
+        local kd = integ_simp(irr_mul(km, $d));
+        mk_pow $f, 1 - m;
+        local fp = mk_pow;
+        local t1 = integ_div(integ_simp(irr_mul(top2, fp)), kd);
+        mk_num 2 * (2 * m - 3), 1;
+        local cn = mk_num;
+        local c2 = integ_div(cn, kd);
+        local t2 = integ_simp(irr_mul(c2, cur_i));
+        cur_i = integ_simp(irr_add(t1, t2));
+        if cur_i == 0 or err != "" { return 0; }
+        m++;
+    }
+    return cur_i;
 }
 
 func irr_int_quad(f, b, c, bn, cn, k, v) {
@@ -1628,7 +1653,7 @@ func irr_int_quart(f, b, c, a3, a2, a1, a0, k, v) {
         return 0;
     }
     sign_of $c;
-    if sign_of <= 0 {
+    if sign_of <= 0 or sign_of == 3 {
         return 0;
     }
     mk_var $v;
@@ -1641,14 +1666,61 @@ func irr_int_quart(f, b, c, a3, a2, a1, a0, k, v) {
     local twoT = irr_mul(two, t);
     local s2 = irr_add(twoT, irr_neg($b));
     sign_of s2;
-    if sign_of == 0 or sign_of == 3 {
+    local ss2 = sign_of;
+    local s2_neg = 0;
+    if ss2 == 0 or ss2 == 3 {
         return 0;
+    } elif ss2 == -1 {
+        s2_neg = 1;
+    } elif ss2 == 4 {
+        eval_expr s2;
+        if err != "" or not is_finite_num(eval_expr) { err = ""; return 0; }
+        if eval_expr < -1e-12 { s2_neg = 1; }
+        elif eval_expr <= 1e-12 { return 0; }
+    }
+    if s2_neg == 1 {
+        local b2 = irr_mul($b, $b);
+        local fourc = irr_mul(four, $c);
+        local delta = integ_simp(irr_add(b2, irr_neg(fourc)));
+        sign_of $b;
+        local sb = sign_of;
+        if sb <= 0 or sb == 3 { return 0; }
+        sign_of delta;
+        local sd = sign_of;
+        if sd <= 0 or sd == 3 { return 0; }
+        if sd == 4 {
+            eval_expr delta;
+            if err != "" or not is_finite_num(eval_expr) or eval_expr <= 1e-12 { err = ""; return 0; }
+        }
+        local sqd = integ_func(K.Sqrt, delta);
+        local r1 = integ_div(irr_add($b, irr_neg(sqd)), two);
+        local r2 = integ_div(irr_add($b, sqd), two);
+        mk_pow x, 2;
+        local x2s = mk_pow;
+        local f1 = irr_add(x2s, r1);
+        local f2 = irr_add(x2s, r2);
+        local A1 = integ_div(irr_add($a1, irr_neg(irr_mul($a3, r1))), sqd);
+        local A2 = integ_div(irr_add(irr_mul($a3, r2), irr_neg($a1)), sqd);
+        local B1 = integ_div(irr_add($a0, irr_neg(irr_mul($a2, r1))), sqd);
+        local B2 = integ_div(irr_add(irr_mul($a2, r2), irr_neg($a0)), sqd);
+        local sr1 = integ_func(K.Sqrt, r1);
+        local sr2 = integ_func(K.Sqrt, r2);
+        local l1 = integ_simp(irr_mul(integ_div(A1, two), integ_func(K.Ln, f1)));
+        local l2 = integ_simp(irr_mul(integ_div(A2, two), integ_func(K.Ln, f2)));
+        local at1s = integ_simp(irr_mul(integ_div(B1, sr1), integ_func(K.Atan, integ_div(x, sr1))));
+        local at2s = integ_simp(irr_mul(integ_div(B2, sr2), integ_func(K.Atan, integ_div(x, sr2))));
+        return integ_simp(irr_add(irr_add(l1, l2), irr_add(at1s, at2s)));
     }
     local s = integ_func(K.Sqrt, s2);
     local Dq = irr_add(twoT, $b);
     sign_of Dq;
-    if sign_of == 0 or sign_of == 3 {
+    local sdq = sign_of;
+    if sdq <= 0 or sdq == 3 {
         return 0;
+    }
+    if sdq == 4 {
+        eval_expr Dq;
+        if err != "" or not is_finite_num(eval_expr) or eval_expr <= 1e-12 { err = ""; return 0; }
     }
     local sq = integ_func(K.Sqrt, Dq);
     mk_pow x, 2;
@@ -2003,33 +2075,63 @@ proc ild_walk e {
     }
 }
 
+list ild_div_terms;
+
 func ild_div_var(e, v) {
-    local k = nd_kind[$e];
-    if k == K.Add {
-        local a = ild_div_var(nd_a[$e], $v);
-        local b = ild_div_var(nd_b[$e], $v);
-        if a == 0 { return b; }
-        if b == 0 { return a; }
-        mk_add a, b;
-        return mk_add;
-    }
-    if $e == 0 {
-        return 0;
+    if $e == 0 { return 0; }
+    delete ild_stk;
+    delete ild_div_terms;
+    local sp = 1;
+    add $e to ild_stk;
+    until sp == 0 {
+        local cur = ild_stk[sp];
+        sp--;
+        if nd_kind[cur] == K.Add {
+            sp++;
+            if sp > length(ild_stk) { add nd_b[cur] to ild_stk; } else { ild_stk[sp] = nd_b[cur]; }
+            sp++;
+            if sp > length(ild_stk) { add nd_a[cur] to ild_stk; } else { ild_stk[sp] = nd_a[cur]; }
+        } else {
+            add cur to ild_div_terms;
+        }
     }
     mk_var $v;
     local x = mk_var;
-    return integ_div($e, x);
+    local out = 0;
+    local i = 1;
+    until i > length(ild_div_terms) {
+        local q = integ_div(ild_div_terms[i], x);
+        if q != 0 {
+            if out == 0 { out = q; }
+            else {
+                mk_add out, q;
+                out = mk_add;
+            }
+        }
+        i++;
+    }
+    return out;
 }
 
 proc ild_factor_walk e {
-    local k = nd_kind[$e];
-    if k == K.Mul {
-        ild_factor_walk nd_a[$e];
-        ild_factor_walk nd_b[$e];
-    } elif k == K.Pow and nd_den[$e] == 1 and nd_num[$e] > 0 {
-        ild_factor_walk nd_a[$e];
-    } else {
-        ild_add $e;
+    delete ild_stk;
+    local sp = 1;
+    add $e to ild_stk;
+    until sp == 0 {
+        local cur = ild_stk[sp];
+        sp--;
+        local k = nd_kind[cur];
+        if k == K.Mul {
+            sp++;
+            if sp > length(ild_stk) { add nd_b[cur] to ild_stk; } else { ild_stk[sp] = nd_b[cur]; }
+            sp++;
+            if sp > length(ild_stk) { add nd_a[cur] to ild_stk; } else { ild_stk[sp] = nd_a[cur]; }
+        } elif k == K.Pow and nd_den[cur] == 1 and nd_num[cur] > 0 {
+            sp++;
+            if sp > length(ild_stk) { add nd_a[cur] to ild_stk; } else { ild_stk[sp] = nd_a[cur]; }
+        } else {
+            ild_add cur;
+        }
     }
 }
 
@@ -2123,66 +2225,51 @@ func ier_lin_coef(arg, v) {
     return 1;
 }
 
+list ier_stk;
+list ier_facs;
+
 func ier_remove(e, v) {
-    local k = nd_kind[$e];
-    if k == K.Exp {
-        if ier_lin_coef(nd_a[$e], $v) == 1 {
+    delete ier_stk;
+    delete ier_facs;
+    local sp = 1;
+    add $e to ier_stk;
+    until sp == 0 {
+        local cur = ier_stk[sp];
+        sp--;
+        local k = nd_kind[cur];
+        if k == K.Mul {
+            sp++;
+            if sp > length(ier_stk) { add nd_b[cur] to ier_stk; } else { ier_stk[sp] = nd_b[cur]; }
+            sp++;
+            if sp > length(ier_stk) { add nd_a[cur] to ier_stk; } else { ier_stk[sp] = nd_a[cur]; }
+        } elif ier_found == 0 and k == K.Exp and ier_lin_coef(nd_a[cur], $v) == 1 {
             ier_found = 1;
-            mk_num 1, 1;
-            return mk_num;
-        }
-    } elif k == K.PowE and nd_kind[nd_a[$e]] == K.E {
-        if ier_lin_coef(nd_b[$e], $v) == 1 {
+        } elif ier_found == 0 and k == K.PowE and nd_kind[nd_a[cur]] == K.E and ier_lin_coef(nd_b[cur], $v) == 1 {
             ier_found = 1;
-            mk_num 1, 1;
-            return mk_num;
-        }
-    } elif k == K.Mul {
-        local a = nd_a[$e];
-        local b = nd_b[$e];
-        local ra = ier_remove(a, $v);
-        if ier_found == 1 {
-            mk_mul ra, b;
-            return mk_mul;
-        }
-        local rb = ier_remove(b, $v);
-        if ier_found == 1 {
-            mk_mul a, rb;
-            return mk_mul;
+        } else {
+            add cur to ier_facs;
         }
     }
-    return $e;
+    if ier_found == 0 {
+        return $e;
+    }
+    if length(ier_facs) == 0 {
+        mk_num 1, 1;
+        return mk_num;
+    }
+    local out = ier_facs[1];
+    local i = 2;
+    until i > length(ier_facs) {
+        mk_mul out, ier_facs[i];
+        if err != "" or mk_mul == 0 { return 0; }
+        out = mk_mul;
+        i++;
+    }
+    return out;
 }
 
 func ier_remove_num(e, v) {
-    local k = nd_kind[$e];
-    if k == K.Exp {
-        if ier_lin_coef(nd_a[$e], $v) == 1 {
-            ier_found = 1;
-            mk_num 1, 1;
-            return mk_num;
-        }
-    } elif k == K.PowE and nd_kind[nd_a[$e]] == K.E {
-        if ier_lin_coef(nd_b[$e], $v) == 1 {
-            ier_found = 1;
-            mk_num 1, 1;
-            return mk_num;
-        }
-    } elif k == K.Mul {
-        local a = nd_a[$e];
-        local b = nd_b[$e];
-        local ra = ier_remove_num(a, $v);
-        if ier_found == 1 {
-            mk_mul ra, b;
-            return mk_mul;
-        }
-        local rb = ier_remove_num(b, $v);
-        if ier_found == 1 {
-            mk_mul a, rb;
-            return mk_mul;
-        }
-    }
-    return $e;
+    return ier_remove($e, $v);
 }
 
 func integ_exp_rat(e, v) {
@@ -2222,9 +2309,18 @@ func integ_exp_rat(e, v) {
     local q2 = ir_qn[3];
     local q1 = ir_qn[2];
     local q0 = ir_qn[1];
+    if is_zero(q2) == 1 {
+        return 0;
+    }
     if is_one(q2) == 0 {
         q1 = integ_div(q1, q2);
         q0 = integ_div(q0, q2);
+        p = integ_div(p, q2);
+        q = integ_div(q, q2);
+        if err != "" or q1 == 0 or q0 == 0 or p == 0 or q == 0 {
+            err = "";
+            return 0;
+        }
     }
     mk_num 2, 1;
     local two = mk_num;

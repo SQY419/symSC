@@ -27,8 +27,15 @@ const vm=new VM();
       step(10);
     } else {
       (fv(main,'ui_input')||fv(stage,'ui_input')).value=inp;
+      const doneVar = fv(stage,'ui_done') || fv(main,'ui_done');
+      if (doneVar) doneVar.value = 0;
       rt.startHats('event_whenbroadcastreceived',{BROADCAST_OPTION:'compute'});
-      step(60);
+      step(2);
+      for (let k=0; k<300000; k++) {
+        if (doneVar && Number(doneVar.value)===1) break;
+        rt._step();
+      }
+      step(10);
     }
   }
   const lines=sv('term_lines').value.slice(), styles=sv('term_styles').value.slice(),

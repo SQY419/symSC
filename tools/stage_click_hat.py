@@ -10,7 +10,9 @@ to event_whenstageclicked.
 Usage: python3 tools/stage_click_hat.py symSC.sb3
 """
 import json
+import os
 import sys
+import tempfile
 import zipfile
 
 OLD = "event_whenthisspriteclicked"
@@ -41,9 +43,16 @@ def main():
                               separators=(",", ":")).encode("utf-8")
         out.append((info, data))
 
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for info, data in out:
-            zf.writestr(info, data)
+    fd, tmp = tempfile.mkstemp(suffix=".sb3", dir=os.path.dirname(os.path.abspath(path)) or ".")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for info, data in out:
+                zf.writestr(info, data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     print("stage click hat: rewrote %d block(s)" % hits)
     return 0
 

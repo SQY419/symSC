@@ -517,6 +517,60 @@ proc tg_div num, den {
 proc tg_compose kind, arg {
     local u = nd_a[$arg];
     local t = nd_kind[$arg];
+    if t == K.Asin or t == K.Acos {
+        if cx_needs(u) {
+            new_func_raw $kind, $arg;
+            tg_compose = new_func_raw;
+            return 0;
+        }
+        pc_has_var u;
+        if pc_has_var == false {
+            local saved_err = err;
+            err = "";
+            eval_expr u;
+            local ok = (err == "") and is_finite_num(eval_expr);
+            local uv = eval_expr;
+            err = saved_err;
+            if ok {
+                if abs(uv) > 1 {
+                    mk_undef;
+                    tg_compose = mk_undef;
+                    return 0;
+                }
+            } else {
+                new_func_raw $kind, $arg;
+                tg_compose = new_func_raw;
+                return 0;
+            }
+        } else {
+            local in_dom = false;
+            mk_num 1, 1;
+            local one = mk_num;
+            mk_pow u, 2;
+            local u2 = mk_pow;
+            mk_neg u2;
+            local nu2 = mk_neg;
+            mk_add one, nu2;
+            local diff = mk_add;
+            sign_of diff;
+            if sign_of == 1 or sign_of == 2 {
+                in_dom = true;
+            } elif (nd_kind[u] == K.Sin or nd_kind[u] == K.Cos) and not cx_needs(nd_a[u]) {
+                in_dom = true;
+            }
+            if in_dom == false {
+                new_func_raw $kind, $arg;
+                tg_compose = new_func_raw;
+                return 0;
+            }
+        }
+    } elif t == K.Atan {
+        if cx_needs(u) {
+            new_func_raw $kind, $arg;
+            tg_compose = new_func_raw;
+            return 0;
+        }
+    }
     if $kind == K.Sin {
         if t == K.Asin { tg_compose = u; }
         elif t == K.Acos { tg_sqrt_1m u; tg_compose = tg_sqrt_1m; }
@@ -958,6 +1012,13 @@ proc tg_rebuild n {
     } elif k == K.PowE {
         mk_pow_expr tg_val[nd_a[$n]], tg_val[nd_b[$n]];
         tg_rebuild = mk_pow_expr;
+    } elif k == K.Cmp {
+        if tg_val[nd_a[$n]] == nd_a[$n] and tg_val[nd_b[$n]] == nd_b[$n] {
+            tg_rebuild = $n;
+        } else {
+            mk_cmp_node tg_val[nd_a[$n]], tg_val[nd_b[$n]], nd_num[$n];
+            tg_rebuild = mk_cmp_node;
+        }
     } elif k == K.Sin or k == K.Cos or k == K.Tan {
         tg_func k, tg_val[nd_a[$n]];
         tg_rebuild = tg_func;
@@ -1011,6 +1072,10 @@ list tg_stk_node;
 list tg_stk_state;
 
 proc trig_simplify root {
+    if $root == 0 or err != "" {
+        trig_simplify = 0;
+        return 0;
+    }
     delete tg_val;
     local i = 1;
     until i > node_count { add 0 to tg_val; i++; }
@@ -1029,7 +1094,7 @@ proc trig_simplify root {
             if sp > length(tg_stk_node) { add n to tg_stk_node; add 1 to tg_stk_state; }
             else { tg_stk_node[sp] = n; tg_stk_state[sp] = 1; }
             local k = nd_kind[n];
-            if k == K.Add or k == K.Mul or k == K.PowE {
+            if k == K.Add or k == K.Mul or k == K.PowE or k == K.Cmp {
                 sp++;
                 if sp > length(tg_stk_node) { add nd_b[n] to tg_stk_node; add 0 to tg_stk_state; }
                 else { tg_stk_node[sp] = nd_b[n]; tg_stk_state[sp] = 0; }

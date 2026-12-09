@@ -6,8 +6,10 @@ the padded canvas centre.  Each glyph keeps its original content-centre from the
 SVG rotationCenter comment (or the original canvas centre when absent).
 """
 import json
+import os
 import re
 import sys
+import tempfile
 import zipfile
 
 
@@ -32,13 +34,14 @@ def main():
     path = sys.argv[1]
     with zipfile.ZipFile(path) as zf:
         entries = [(info, zf.read(info.filename)) for info in zf.infolist()]
+    entry_map = {i.filename: d for i, d in entries}
     out = []
     for info, data in entries:
         if info.filename == "project.json":
             project = json.loads(data.decode("utf-8"))
             printer = next(t for t in project.get("targets", []) if t.get("name") == "printer")
             for c in printer.get("costumes", []):
-                svg = dict((i.filename, d) for i, d in entries).get(c.get("md5ext"))
+                svg = entry_map.get(c.get("md5ext"))
                 if svg is None:
                     continue
                 center = center_from_svg(svg)
@@ -47,9 +50,16 @@ def main():
                     c["rotationCenterY"] = round(center[1], 6)
             data = json.dumps(project, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         out.append((info, data))
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for info, data in out:
-            zf.writestr(info, data)
+    fd, tmp = tempfile.mkstemp(suffix=".sb3", dir=os.path.dirname(os.path.abspath(path)) or ".")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for info, data in out:
+                zf.writestr(info, data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     print("set glyph rotation centers:", path)
 
 

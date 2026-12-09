@@ -8,8 +8,23 @@ asker to index 1 makes it the first character without changing any blocks or
 broadcast references.
 """
 import json
+import os
 import sys
+import tempfile
 import zipfile
+
+
+def atomic_write_sb3(path, entries):
+    fd, tmp = tempfile.mkstemp(suffix=".sb3", dir=os.path.dirname(os.path.abspath(path)) or ".")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for info, data in entries:
+                zf.writestr(info, data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def main():
@@ -27,6 +42,9 @@ def main():
             targets = project.get("targets", [])
             idx = next((i for i, t in enumerate(targets) if t.get("name") == name), -1)
             if idx >= 0:
+                if targets[idx].get("isStage"):
+                    sys.stderr.write("promote_target: refusing to move Stage target %r\n" % name)
+                    return 1
                 found = True
                 if idx != 1:
                     target = targets.pop(idx)
@@ -35,9 +53,7 @@ def main():
         out.append((info, data))
     if not found:
         sys.stderr.write("promote_target: target %r not found, left order unchanged\n" % name)
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for info, data in out:
-            zf.writestr(info, data)
+    atomic_write_sb3(path, out)
     return 0
 
 

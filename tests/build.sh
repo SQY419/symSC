@@ -7,21 +7,21 @@ rm -rf tests/project/lib
 cp -r lib tests/project/lib
 cp assets/blank.svg tests/project/blank.svg
 python3 - <<'PY'
-import json
+import json, os
 cases = [line for line in open('tests/project/cases.txt', encoding='utf-8').read().splitlines() if line != '']
+os.makedirs('tests/project/data', exist_ok=True)
 with open('tests/project/data/cases.gs', 'w', encoding='utf-8') as f:
     f.write('list cases = ' + json.dumps(cases, ensure_ascii=False) + ';\n')
 PY
-"$GOBOSCRIPT" build
+"$GOBOSCRIPT" build -o symSC.sb3
 python3 tools/promote_target.py symSC.sb3 asker
 python3 tools/set_glyph_rotation.py symSC.sb3
+python3 tools/stage_click_hat.py symSC.sb3
 STAMP="$(TZ="${BUILD_TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M:%S')"
 python3 tools/stamp_build.py symSC.sb3 "$STAMP"
 "$GOBOSCRIPT" build tests/project -o tests/tests.sb3
 python3 tools/shrink_sb3.py symSC.sb3
 python3 tools/shrink_sb3.py tests/tests.sb3
-python3 tools/promote_target.py symSC.sb3 asker
-python3 tools/set_glyph_rotation.py symSC.sb3
 node tests/run_vm.js tests/tests.sb3 tests/project/cases.txt tests/expected.txt
 node tests/ui_smoke.js symSC.sb3
 node tests/ui_api_smoke.js symSC.sb3

@@ -33,7 +33,13 @@ proc apart_set_content fi, kk {
                 } else {
                     g = gcd_i(g, nd_num[coef]);
                     local d = nd_den[coef];
-                    L = L / gcd_i(L, d) * d;
+                    local g_lcm = gcd_i(L, d);
+                    local q_lcm = d / g_lcm;
+                    if not safe_mul_ok(L, q_lcm) {
+                        allnum = 0;
+                    } else {
+                        L = L * q_lcm;
+                    }
                 }
             }
         }
@@ -88,14 +94,17 @@ func apart_num_ast(fi, kk, v) {
             if is_zero(coef) == false {
                 if (apart_cn != 1 or apart_cd != 1) and nd_kind[coef] == K.Num {
                     rat_div nd_num[coef], nd_den[coef], apart_cn, apart_cd;
-                    if rok == false {
-                        coef = 0;
-                    } else {
-                        mk_num rn, rd;
-                        coef = mk_num;
+                    if rok == false or err != "" {
+                        if err == "" { set_err "部分分式系数溢出"; }
+                        return 0;
                     }
+                    mk_num rn, rd;
+                    if mk_num == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
+                    coef = mk_num;
                 }
-                if coef != 0 {
                 local shift = irr_colx[c];
                 local term = coef;
                 if shift > 0 {
@@ -103,13 +112,34 @@ func apart_num_ast(fi, kk, v) {
                     local x = mk_var;
                     mk_pow x, shift;
                     local xp = mk_pow;
-                    term = integ_simp(irr_mul(coef, xp));
+                    if x == 0 or xp == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
+                    local mul_node = irr_mul(coef, xp);
+                    if mul_node == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
+                    term = integ_simp(mul_node);
+                    if term == 0 or err != "" {
+                        if err == "" { set_err "部分分式化简失败"; }
+                        return 0;
+                    }
                 }
                 if num == 0 {
                     num = term;
                 } else {
-                    num = integ_simp(irr_add(num, term));
-                }
+                    local sum_node = irr_add(num, term);
+                    if sum_node == 0 or err != "" {
+                        if err == "" { set_err "部分分式累加溢出"; }
+                        return 0;
+                    }
+                    num = integ_simp(sum_node);
+                    if num == 0 or err != "" {
+                        if err == "" { set_err "部分分式化简失败"; }
+                        return 0;
+                    }
                 }
             }
         }
@@ -119,10 +149,18 @@ func apart_num_ast(fi, kk, v) {
     # sign was moved out, so -(x + 2)/(x^2 + 1)^2 reads without "(-x - 2)".
     # The leading coefficient is the one at the highest power of x in this
     # group; a symbolic sign (unknown) leaves the term untouched.
-    if num != 0 and apart_lead_neg($fi, $kk) == 1 {
-        mk_neg num;
-        num = mk_neg;
-        apart_neg = 1;
+    if num != 0 {
+        local lneg = apart_lead_neg($fi, $kk);
+        if err != "" { return 0; }
+        if lneg == 1 {
+            mk_neg num;
+            num = mk_neg;
+            if num == 0 or err != "" {
+                if err == "" { set_err "部分分式构造失败"; }
+                return 0;
+            }
+            apart_neg = 1;
+        }
     }
     return num;
 }
@@ -192,30 +230,53 @@ func apart_ast_factors(v) {
         until k > irr_fmult[fi] {
             apart_set_content fi, k;
             local num = apart_num_ast(fi, k, $v);
+            if err != "" { return 0; }
             local neg = apart_neg;
             if num != 0 {
                 local den = f;
                 if k > 1 {
                     mk_pow f, k;
                     den = mk_pow;
+                    if den == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
                 }
                 local term = integ_div(num, den);
-                if term != 0 and (apart_cn != 1 or apart_cd != 1) {
+                if term == 0 or err != "" {
+                    if err == "" { set_err "部分分式构造失败"; }
+                    return 0;
+                }
+                if apart_cn != 1 or apart_cd != 1 {
                     mk_num apart_cn, apart_cd;
                     local cf = mk_num;
+                    if cf == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
                     mk_mul cf, term;
                     term = mk_mul;
+                    if term == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
                 }
-                if term != 0 and neg == 1 {
+                if neg == 1 {
                     mk_neg term;
                     term = mk_neg;
+                    if term == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
+                    }
                 }
-                if term != 0 {
-                    if out == 0 {
-                        out = term;
-                    } else {
-                        apart_chain out, term;
-                        out = apart_chain;
+                if out == 0 {
+                    out = term;
+                } else {
+                    apart_chain out, term;
+                    out = apart_chain;
+                    if out == 0 or err != "" {
+                        if err == "" { set_err "部分分式构造失败"; }
+                        return 0;
                     }
                 }
             }
@@ -234,21 +295,28 @@ func apart_run(e, v) {
     # Combine sums of fractions first: apart(1/x + 1/(x+1), x) should behave
     # like apart((2*x+1)/(x^2+x), x).
     local src = integ_combine($e);
-    if src == 0 {
+    if src == 0 or err != "" {
+        err = "";
         src = $e;
     }
     if irr_setup_partial(src, $v) == 0 {
-        err = "";
         return 0;
     }
     local out = irr_part_ast;
     local frac = apart_ast_factors($v);
+    if err != "" {
+        return 0;
+    }
     if frac != 0 {
         if out == 0 {
             out = frac;
         } else {
             apart_chain out, frac;
             out = apart_chain;
+            if out == 0 or err != "" {
+                if err == "" { set_err "部分分式构造失败"; }
+                return 0;
+            }
         }
     }
     if out == 0 {

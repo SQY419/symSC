@@ -22,19 +22,18 @@ const vm = new VM();
   vm.greenFlag();
   for (let i = 0; i < 160; i++) vm.runtime._step();
   const input = stage.lookupVariableByNameAndType('ui_input', '');
+  const doneVar = stage.lookupVariableByNameAndType('ui_done', '') || (main && main.lookupVariableByNameAndType('ui_done', ''));
   input.value = expr;
+  if (doneVar) doneVar.value = 0;
   vm.runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: 'compute'});
-  let done = false;
-  for (let i = 0; i < 500; i++) {
+  vm.runtime._step();
+  vm.runtime._step();
+  for (let i = 0; i < 300000; i++) {
+    if (doneVar && Number(doneVar.value) === 1) break;
     vm.runtime._step();
-    if (i % 10 === 0) {
-      const tex = s('cas_tex');
-      const kinds = s('term_kind') || [];
-      if (tex && kinds.indexOf(1) >= 0) { done = true; break; }
-    }
   }
-  // Let the final term_render broadcast finish before capturing draw calls.
-  for (let k = 0; k < 30; k++) vm.runtime._step();
+  // Let any final term_render broadcast finish before capturing draw calls.
+  for (let k = 0; k < 10; k++) vm.runtime._step();
   const data = {
     expr,
     result: s('cas_result'),

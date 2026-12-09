@@ -715,80 +715,73 @@ func pf_factor_primitive() {
         i++;
     }
     pf_trim_cur;
-    if length(pf_cur) == 1 {
+    if length(pf_cur) <= 1 {
         return 0;
     }
-    local done = false;
-    until done {
-        local again = true;
-        until again == false {
-            if length(pf_cur) <= 1 {
-                again = false;
-            } elif pf_cur[length(pf_cur)] != 0 {
-                again = false;
-            } else {
-                delete pf_div;
-                add 1 to pf_div;
-                add 0 to pf_div;
-                pf_emitdiv;
-                delete pf_cur[length(pf_cur)];
-            }
-        }
-        if length(pf_cur) == 1 {
-            done = true;
+    local again = true;
+    until again == false {
+        if length(pf_cur) <= 1 {
+            again = false;
+        } elif pf_cur[length(pf_cur)] != 0 {
+            again = false;
         } else {
-            local got = true;
-            until got == false {
-                if pf_find_linear() == 0 {
-                    got = false;
-                } else {
-                    pf_emitdiv;
-                    pf_cpquo_cur;
-                    if length(pf_cur) == 1 {
-                        got = false;
-                    }
-                }
-            }
-            if length(pf_cur) == 1 {
-                done = true;
-            } elif length(pf_cur) <= 4 {
-                pf_emitcur;
-                done = true;
-            } else {
-                local found = false;
-                local d0 = 2;
-                local half = floor(length(pf_cur) / 2);
-                until d0 > half or found {
-                    if pf_kron_try(d0) == 1 {
-                        found = true;
-                        pf_emitdiv;
-                        pf_cpquo_cur;
-                        local mm = true;
-                        until mm == false {
-                            if length(pf_cur) <= 1 or length(pf_cur) < length(pf_div) {
-                                mm = false;
-                            } elif pf_pdiv() == 0 {
-                                mm = false;
-                            } else {
-                                pf_emitdiv;
-                                pf_cpquo_cur;
-                            }
-                        }
-                        if length(pf_cur) == 1 {
-                            done = true;
-                        }
-                        d0 = half + 1;
-                    } else {
-                        d0++;
-                    }
-                }
-                if found == false and done == false {
-                    pf_emitcur;
-                    done = true;
-                }
-            }
+            delete pf_div;
+            add 1 to pf_div;
+            add 0 to pf_div;
+            pf_emitdiv;
+            delete pf_cur[length(pf_cur)];
         }
     }
+    if length(pf_cur) <= 1 {
+        return 0;
+    }
+    if length(pf_cur) == 2 {
+        pf_emitcur;
+        return 0;
+    }
+    # Bridge to the polynomial-time Berlekamp-Hensel univariate factorizer
+    # (lib/mfactor.gs :: ufactor) so composite constants never hit Kronecker's
+    # 300,000-combination cutoff or hang the VM.
+    MF_ERR = "";
+    delete POOL;
+    delete COEF;
+    local ulen = length(pf_cur);
+    p_new ulen;
+    local uoff = RES;
+    local k = 0;
+    until k >= ulen {
+        POOL[uoff + k] = pf_cur[ulen - k];
+        k++;
+    }
+    ufactor uoff, ulen;
+    if MF_ERR != "" or err != "" {
+        delete POOL;
+        delete pf_fidx;
+        delete pf_fcoeffs;
+        return 0;
+    }
+    local fi = 1;
+    until fi > length(UF_OFF) {
+        local fo = UF_OFF[fi];
+        local fl = u_trim(fo, UF_LEN[fi]);
+        local mult = UF_MULT[fi];
+        if fl > 1 {
+            local sign_flip = 1;
+            if POOL[fo + fl - 1] < 0 { sign_flip = -1; }
+            local m = 1;
+            until m > mult {
+                add length(pf_fcoeffs) + 1 to pf_fidx;
+                local j = fl - 1;
+                until j < 0 {
+                    add (POOL[fo + j] * sign_flip) to pf_fcoeffs;
+                    j--;
+                }
+                m++;
+            }
+        }
+        fi++;
+    }
+    delete POOL;
     return 0;
 }
 

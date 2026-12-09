@@ -18,6 +18,113 @@ var vm_pc = 0;
 var vm_ret = 0;
 var vm_nat_out = 0;
 var vm_steps = 0;
+var vm_timed_out = 0;
+var vm_depth = 0;
+list vm_bak_st;
+list vm_bak_rs;
+list vm_bak_meta;
+
+proc vm_push_frame {
+    local stlen = 0;
+    local rslen = 0;
+    if vm_depth > 0 {
+        stlen = length(vm_st);
+        local i = 1;
+        until i > stlen {
+            add vm_st[i] to vm_bak_st;
+            i++;
+        }
+        rslen = length(vm_rs);
+        i = 1;
+        until i > rslen {
+            add vm_rs[i] to vm_bak_rs;
+            i++;
+        }
+    }
+    add stlen to vm_bak_meta;
+    add rslen to vm_bak_meta;
+    add vm_sp to vm_bak_meta;
+    add vm_fp to vm_bak_meta;
+    add vm_rsp to vm_bak_meta;
+    add vm_pc to vm_bak_meta;
+    add vm_ret to vm_bak_meta;
+    add vm_steps to vm_bak_meta;
+    add vm_timed_out to vm_bak_meta;
+    add lim_vname to vm_bak_meta;
+    add MAX_VM_STEPS to vm_bak_meta;
+    vm_depth++;
+    delete vm_st;
+    delete vm_rs;
+    delete vm_scan;
+    delete vm_pairs;
+    if vm_depth == 1 {
+        delete vm_dbg;
+    }
+}
+
+proc vm_pop_frame {
+    if vm_depth <= 0 {
+        return 0;
+    }
+    vm_depth--;
+    local mlen = length(vm_bak_meta);
+    local base = mlen - 10;
+    local stlen = vm_bak_meta[base];
+    local rslen = vm_bak_meta[base + 1];
+    local old_sp = vm_bak_meta[base + 2];
+    local old_fp = vm_bak_meta[base + 3];
+    local old_rsp = vm_bak_meta[base + 4];
+    local old_pc = vm_bak_meta[base + 5];
+    local old_ret = vm_bak_meta[base + 6];
+    local old_steps = vm_bak_meta[base + 7];
+    local old_to = vm_bak_meta[base + 8];
+    lim_vname = vm_bak_meta[base + 9];
+    MAX_VM_STEPS = vm_bak_meta[base + 10];
+    local k = 1;
+    until k > 11 {
+        delete vm_bak_meta[length(vm_bak_meta)];
+        k++;
+    }
+    delete vm_st;
+    delete vm_rs;
+    if vm_depth > 0 {
+        local s0 = length(vm_bak_st) - stlen;
+        local i = 1;
+        until i > stlen {
+            add vm_bak_st[s0 + i] to vm_st;
+            i++;
+        }
+        i = 1;
+        until i > stlen {
+            delete vm_bak_st[length(vm_bak_st)];
+            i++;
+        }
+        local r0 = length(vm_bak_rs) - rslen;
+        i = 1;
+        until i > rslen {
+            add vm_bak_rs[r0 + i] to vm_rs;
+            i++;
+        }
+        i = 1;
+        until i > rslen {
+            delete vm_bak_rs[length(vm_bak_rs)];
+            i++;
+        }
+        vm_sp = old_sp;
+        vm_fp = old_fp;
+        vm_rsp = old_rsp;
+        vm_pc = old_pc;
+        vm_ret = old_ret;
+        vm_steps = old_steps;
+        vm_timed_out = old_to;
+    } else {
+        vm_sp = 0;
+        vm_fp = 1;
+        vm_rsp = 0;
+        vm_pc = 0;
+        vm_steps = 0;
+    }
+}
 
 # ---------------------------------------------------------------- helpers
 
@@ -63,8 +170,10 @@ proc vm_same a, b {
                 local ky = nd_kind[y];
                 if kx != ky {
                     ok = 0;
-                } elif kx == K.Num or kx == K.Float or kx == K.Inf or kx == K.Pi or kx == K.E or kx == K.UN {
+                } elif kx == K.Num or kx == K.Float or kx == K.BigFloat or kx == K.Inf or kx == K.Pi or kx == K.E or kx == K.UN or kx == K.I or kx == K.Bool or kx == K.Nil {
                     if nd_num[x] != nd_num[y] or nd_den[x] != nd_den[y] { ok = 0; }
+                } elif kx == K.Big {
+                    if nd_txt[x] != nd_txt[y] { ok = 0; }
                 } elif kx == K.Var {
                     if nd_txt[x] != nd_txt[y] { ok = 0; }
                 } elif kx == K.Add or kx == K.Mul or kx == K.PowE {
@@ -178,7 +287,7 @@ proc vm_isnode e {
         local k = nd_kind[$e];
         if k == "" {
             vm_isnode = 0;
-        } elif k < 0 or k > 35 {
+        } elif k < 0 or k > K.I {
             vm_isnode = 0;
         } else {
             vm_isnode = 1;
@@ -576,6 +685,41 @@ proc vm_native id, base {
         vm_nat_out = integ_x_over_sqrt(vm_st[$base], vm_st[$base + 1]);
     } elif $id == NAT_LSOLVE_LOAD {
         vm_nat_out = lsolve_load(vm_st[$base]);
+    } elif $id == NAT_SGN {
+        sign_of vm_st[$base];
+        vm_nat_out = sign_of;
+    } elif $id == NAT_IS_FINITE {
+        if is_finite_num(vm_st[$base]) { vm_nat_out = 1; } else { vm_nat_out = 0; }
+    } elif $id == NAT_NUM_CMP_LT1 {
+        local cn = vm_st[$base];
+        local ck = nd_kind[cn];
+        if ck == K.Num {
+            if abs(nd_num[cn]) < nd_den[cn] { vm_nat_out = 1; } else { vm_nat_out = 0; }
+        } elif ck == K.Pi or ck == K.E {
+            vm_nat_out = 0;
+        } elif ck == K.Big {
+            if ("#" & nd_txt[cn]) == "#0" { vm_nat_out = 1; } else { vm_nat_out = 0; }
+        } else {
+            local saved_err = err;
+            err = "";
+            eval_expr cn;
+            if err == "" and is_finite_num(eval_expr) {
+                local av = abs(eval_expr);
+                if av < 1 - 1e-12 { vm_nat_out = 1; }
+                elif av > 1 + 1e-12 { vm_nat_out = 0; }
+                else { vm_nat_out = -1; }
+            } else {
+                err = saved_err;
+                vm_nat_out = -1;
+            }
+            if saved_err != "" { err = saved_err; }
+        }
+    } elif $id == NAT_IS_UNLIMITED {
+        if unlimited_mode { vm_nat_out = 1; } else { vm_nat_out = 0; }
+    } elif $id == NAT_NT_LEN {
+        vm_nat_out = length(vm_st[$base]);
+    } elif $id == NAT_SYS_CHECK_PARAM {
+        vm_nat_out = sys_check_param(vm_st[$base]);
 
     } else {
         vm_nat_out = 0;
@@ -586,6 +730,7 @@ proc vm_native id, base {
 
 proc vm_run fi {
     err = "";
+    vm_timed_out = 0;
     vm_pc = vm_fn_addr[$fi];
     vm_steps = 0;
     vm_fp = 1;
@@ -606,187 +751,192 @@ proc vm_run fi {
     local lb = 0;
     until vm_pc == 0 {
         vm_steps = vm_steps + 1;
-        if vm_steps > MAX_VM_STEPS { vm_pc = 0; vm_ret = 0; }
-        op = vm_bc[vm_pc];
-        arg = vm_bc[vm_pc + 1];
-        vm_pc = vm_pc + 2;
-        if op == OP_LOAD_L {
-            vm_sp++;
-            if vm_sp > length(vm_st) { add vm_st[vm_fp + arg] to vm_st; } else { vm_st[vm_sp] = vm_st[vm_fp + arg]; }
-        } elif op == OP_PUSH_I {
-            vm_sp++;
-            if vm_sp > length(vm_st) { add arg to vm_st; } else { vm_st[vm_sp] = arg; }
-        } elif op == OP_ADD {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            vm_st[vm_sp] = vm_st[vm_sp] + b;
-        } elif op == OP_CALL {
-            na = vm_fn_argc[arg];
-            vm_rsp = vm_rsp + 2;
-            if vm_rsp > length(vm_rs) {
-                add vm_fp to vm_rs;
-                add vm_pc to vm_rs;
-            } else {
-                vm_rs[vm_rsp - 1] = vm_fp;
-                vm_rs[vm_rsp] = vm_pc;
-            }
-            vm_fp = vm_sp - na + 1;
-            lc = vm_fn_lc[arg];
-            until vm_sp >= vm_fp + lc - 1 {
-                vm_sp++;
-                if vm_sp > length(vm_st) { add 0 to vm_st; } else { vm_st[vm_sp] = 0; }
-            }
-            vm_pc = vm_fn_addr[arg];
-        } elif op == OP_JZ {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if b == 0 { vm_pc = arg; }
-        } elif op == OP_PUSH_K {
-            vm_sp++;
-            if vm_sp > length(vm_st) { add vm_k[arg] to vm_st; } else { vm_st[vm_sp] = vm_k[arg]; }
-        } elif op == OP_STORE_L {
-            vm_st[vm_fp + arg] = vm_st[vm_sp];
-            vm_sp--;
-        } elif op == OP_RET {
-            rv = vm_st[vm_sp];
-            sc = vm_fp;
-            if vm_rsp == 0 {
-                vm_ret = rv;
-                vm_pc = 0;
-            } else {
-                vm_pc = vm_rs[vm_rsp];
-                vm_fp = vm_rs[vm_rsp - 1];
-                vm_rsp = vm_rsp - 2;
-                vm_st[sc] = rv;
-                vm_sp = sc;
-            }
-        } elif op == OP_SUB {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            vm_st[vm_sp] = vm_st[vm_sp] - b;
-        } elif op == OP_MUL {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            vm_st[vm_sp] = vm_st[vm_sp] * b;
-        } elif op == OP_DIV {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            vm_st[vm_sp] = vm_st[vm_sp] / b;
-        } elif op == OP_NATIVE {
-            na = vm_sp - vm_nat_argc[arg] + 1;
-            vm_native arg, na;
-            if err != "" {
-                vm_ret = 0;
-                vm_pc = 0;
-            } else {
-                vm_sp = na;
-                if vm_sp > length(vm_st) { add vm_nat_out to vm_st; } else { vm_st[vm_sp] = vm_nat_out; }
-            }
-        } elif op == OP_JMP {
-            vm_pc = arg;
-        } elif op == OP_JNZ {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if b != 0 { vm_pc = arg; }
-        } elif op == OP_EQ {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] == b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_NE {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] != b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_LT {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] < b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_LE {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] <= b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_GT {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] > b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_GE {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] >= b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_MOD {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            vm_st[vm_sp] = vm_st[vm_sp] % b;
-        } elif op == OP_NEG {
-            vm_st[vm_sp] = 0 - vm_st[vm_sp];
-        } elif op == OP_NOT {
-            if vm_st[vm_sp] == 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_AND {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] != 0 and b != 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_OR {
-            b = vm_st[vm_sp];
-            vm_sp--;
-            if vm_st[vm_sp] != 0 or b != 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
-        } elif op == OP_POP {
-            vm_sp--;
-        } elif op == OP_DUP {
-            vm_sp++;
-            if vm_sp > length(vm_st) { add vm_st[vm_sp - 1] to vm_st; } else { vm_st[vm_sp] = vm_st[vm_sp - 1]; }
-        } elif op == OP_PRINT {
-            add vm_st[vm_sp] to vm_dbg;
-            vm_sp--;
-        } elif op == OP_HALT {
+        if vm_steps > MAX_VM_STEPS {
             vm_pc = 0;
+            vm_ret = 0;
+            vm_timed_out = 1;
+            set_err "表达式过大";
         } else {
-            vm_pc = 0;
+            op = vm_bc[vm_pc];
+            arg = vm_bc[vm_pc + 1];
+            vm_pc = vm_pc + 2;
+            if op == OP_LOAD_L {
+                vm_sp++;
+                if vm_sp > length(vm_st) { add vm_st[vm_fp + arg] to vm_st; } else { vm_st[vm_sp] = vm_st[vm_fp + arg]; }
+            } elif op == OP_PUSH_I {
+                vm_sp++;
+                if vm_sp > length(vm_st) { add arg to vm_st; } else { vm_st[vm_sp] = arg; }
+            } elif op == OP_ADD {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                vm_st[vm_sp] = vm_st[vm_sp] + b;
+            } elif op == OP_CALL {
+                na = vm_fn_argc[arg];
+                vm_rsp = vm_rsp + 2;
+                if vm_rsp > length(vm_rs) {
+                    add vm_fp to vm_rs;
+                    add vm_pc to vm_rs;
+                } else {
+                    vm_rs[vm_rsp - 1] = vm_fp;
+                    vm_rs[vm_rsp] = vm_pc;
+                }
+                vm_fp = vm_sp - na + 1;
+                lc = vm_fn_lc[arg];
+                until vm_sp >= vm_fp + lc - 1 {
+                    vm_sp++;
+                    if vm_sp > length(vm_st) { add 0 to vm_st; } else { vm_st[vm_sp] = 0; }
+                }
+                vm_pc = vm_fn_addr[arg];
+            } elif op == OP_JZ {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if b == 0 { vm_pc = arg; }
+            } elif op == OP_PUSH_K {
+                vm_sp++;
+                if vm_sp > length(vm_st) { add vm_k[arg] to vm_st; } else { vm_st[vm_sp] = vm_k[arg]; }
+            } elif op == OP_STORE_L {
+                vm_st[vm_fp + arg] = vm_st[vm_sp];
+                vm_sp--;
+            } elif op == OP_RET {
+                rv = vm_st[vm_sp];
+                sc = vm_fp;
+                if vm_rsp == 0 {
+                    vm_ret = rv;
+                    vm_pc = 0;
+                } else {
+                    vm_pc = vm_rs[vm_rsp];
+                    vm_fp = vm_rs[vm_rsp - 1];
+                    vm_rsp = vm_rsp - 2;
+                    vm_st[sc] = rv;
+                    vm_sp = sc;
+                }
+            } elif op == OP_SUB {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                vm_st[vm_sp] = vm_st[vm_sp] - b;
+            } elif op == OP_MUL {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                vm_st[vm_sp] = vm_st[vm_sp] * b;
+            } elif op == OP_DIV {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                vm_st[vm_sp] = vm_st[vm_sp] / b;
+            } elif op == OP_NATIVE {
+                na = vm_sp - vm_nat_argc[arg] + 1;
+                vm_native arg, na;
+                if err != "" {
+                    vm_ret = 0;
+                    vm_pc = 0;
+                } else {
+                    vm_sp = na;
+                    if vm_sp > length(vm_st) { add vm_nat_out to vm_st; } else { vm_st[vm_sp] = vm_nat_out; }
+                }
+            } elif op == OP_JMP {
+                vm_pc = arg;
+            } elif op == OP_JNZ {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if b != 0 { vm_pc = arg; }
+            } elif op == OP_EQ {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 0; }
+                elif vm_st[vm_sp] == b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_NE {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 1; }
+                elif vm_st[vm_sp] != b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_LT {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 0; }
+                elif vm_st[vm_sp] < b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_LE {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 0; }
+                elif vm_st[vm_sp] <= b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_GT {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 0; }
+                elif vm_st[vm_sp] > b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_GE {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if (vm_st[vm_sp] & "") == "NaN" or (b & "") == "NaN" { vm_st[vm_sp] = 0; }
+                elif vm_st[vm_sp] >= b { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_MOD {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                vm_st[vm_sp] = vm_st[vm_sp] % b;
+            } elif op == OP_NEG {
+                vm_st[vm_sp] = 0 - vm_st[vm_sp];
+            } elif op == OP_NOT {
+                if vm_st[vm_sp] == 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_AND {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if vm_st[vm_sp] != 0 and b != 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_OR {
+                b = vm_st[vm_sp];
+                vm_sp--;
+                if vm_st[vm_sp] != 0 or b != 0 { vm_st[vm_sp] = 1; } else { vm_st[vm_sp] = 0; }
+            } elif op == OP_POP {
+                vm_sp--;
+            } elif op == OP_DUP {
+                vm_sp++;
+                if vm_sp > length(vm_st) { add vm_st[vm_sp - 1] to vm_st; } else { vm_st[vm_sp] = vm_st[vm_sp - 1]; }
+            } elif op == OP_PRINT {
+                add vm_st[vm_sp] to vm_dbg;
+                vm_sp--;
+            } elif op == OP_HALT {
+                vm_pc = 0;
+            } else {
+                vm_pc = 0;
+            }
         }
     }
     vm_run = vm_ret;
 }
 
 proc vm_gruntz e, vname {
+    vm_push_frame;
     lim_vname = $vname;
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
     add $e to vm_st;
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY;
-    vm_gruntz = vm_ret;
-    err = "";
+    local res = vm_ret;
+    local timed = vm_timed_out;
+    vm_pop_frame;
+    vm_gruntz = res;
+    if err != "" and timed == 0 and node_count < MAX_NODES and err != "表达式过大" {
+        err = "";
+    }
 }
 
 # Run the solve script.  Unlike vm_gruntz, errors raised by the DSL must be
 # propagated to the caller so api.gs can report them.
 func vm_solve() {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
     vm_ret = 0;
     err = "";
     # The 2x2 nonlinear path scans many Newton starts; the default step cap
     # is sized for single-expression algorithms.
-    local cap = MAX_VM_STEPS;
-    if cap < 3000000 {
+    if MAX_VM_STEPS < 3000000 {
         MAX_VM_STEPS = 3000000;
     }
     vm_run VM_ENTRY_SOLVE;
-    MAX_VM_STEPS = cap;
-    return vm_ret;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
 }
 
 func vm_symsum(e, b, en, v) {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
     add $e to vm_st;
     add $b to vm_st;
     add $en to vm_st;
@@ -795,43 +945,39 @@ func vm_symsum(e, b, en, v) {
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_SYMSUM;
-    return vm_ret;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
 }
 
 func vm_integrate(e, v) {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
+    integ_depth = 0;
     add $e to vm_st;
     add $v to vm_st;
     lim_vname = norm_ident($v);
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_INTEGRATE;
-    return vm_ret;
+    local res = vm_ret;
+    integ_depth = 0;
+    vm_pop_frame;
+    return res;
 }
 
 func vm_lsolve(mat) {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
     add $mat to vm_st;
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_LSOLVE;
-    return vm_ret;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
 }
 
 func vm_series(e, v, p, ord) {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
     add $e to vm_st;
     add $v to vm_st;
     add $p to vm_st;
@@ -840,15 +986,13 @@ func vm_series(e, v, p, ord) {
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_SERIES;
-    return vm_ret;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
 }
 
 func vm_number(op, a, b, c) {
-    delete vm_st;
-    delete vm_rs;
-    delete vm_dbg;
-    delete vm_scan;
-    delete vm_pairs;
+    vm_push_frame;
     add $op to vm_st;
     add $a to vm_st;
     add $b to vm_st;
@@ -856,6 +1000,8 @@ func vm_number(op, a, b, c) {
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_NUMBER;
-    return vm_ret;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
 }
 

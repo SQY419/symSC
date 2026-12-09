@@ -16,11 +16,16 @@ var fa_base = 0;
 var fa_name = 0;
 list fa_args;
 var fa_active = false;
+var fa_bvar = "";
 list fa_sdata;
 list fa_sbase;
 list fa_sname;
+list fa_sbvar;
 var fa_depth = 0;
 var cs_depth = 0;
+var parse_raw_mode = false;
+list raw_dens;
+var soft_unsolved_sum = false;
 
 proc flush_container_ops {
     local done = false;
@@ -85,14 +90,15 @@ proc close_container want {
         flush_container_ops;
         if os_count == 0 or os_type[os_count] != $want {
             set_err "列表括号不匹配";
+        } elif out_count <= pc_base[cs_depth] {
+            set_err "列表元素为空";
+        } elif out_count > pc_base[cs_depth] + 1 {
+            set_err "表达式不完整";
         } else {
-            if pc_base[cs_depth] >= out_count { pc_base[cs_depth] = out_count - 1; }
-            if out_count > pc_base[cs_depth] {
-                local v = out_stack[out_count];
-                out_count--;
-                cs_data[cs_depth] &= v & ",";
-                pc_base[cs_depth] = out_count;
-            }
+            local v = out_stack[out_count];
+            out_count--;
+            cs_data[cs_depth] &= v & ",";
+            pc_base[cs_depth] = out_count;
             ct_kind = cs_type[cs_depth];
             ct_start = length(ct_elems) + 1;
             ct_count = 0;
@@ -193,8 +199,16 @@ proc apply_unary {
     } else {
         local a = out_stack[out_count];
         out_count--;
-        mk_neg a;
-        push_out mk_neg;
+        if parse_raw_mode {
+            local n1 = new_node(K.Num, 0, 0, -1, 1, "");
+            if n1 != 0 {
+                local r = new_node(K.Mul, n1, a, 0, 1, "");
+                if r != 0 { push_out r; }
+            }
+        } else {
+            mk_neg a;
+            push_out mk_neg;
+        }
     }
 }
 
@@ -206,7 +220,48 @@ proc apply_bin op {
         out_count--;
         local a = out_stack[out_count];
         out_count--;
-        if $op == "+" {
+        if parse_raw_mode {
+            if $op == "+" {
+                local r = new_node(K.Add, a, b, 0, 1, "");
+                if r != 0 { push_out r; }
+            } elif $op == "-" {
+                local n1 = new_node(K.Num, 0, 0, -1, 1, "");
+                if n1 != 0 {
+                    local nb = new_node(K.Mul, n1, b, 0, 1, "");
+                    if nb != 0 {
+                        local r = new_node(K.Add, a, nb, 0, 1, "");
+                        if r != 0 { push_out r; }
+                    }
+                }
+            } elif $op == "*" {
+                local r = new_node(K.Mul, a, b, 0, 1, "");
+                if r != 0 { push_out r; }
+            } elif $op == "/" {
+                add b to raw_dens;
+                local m1 = new_node(K.Num, 0, 0, -1, 1, "");
+                if m1 != 0 {
+                    local inv = new_node(K.PowE, b, m1, 0, 1, "");
+                    if inv != 0 {
+                        local r = new_node(K.Mul, a, inv, 0, 1, "");
+                        if r != 0 { push_out r; }
+                    }
+                }
+            } elif $op == "^" {
+                local r = new_node(K.PowE, a, b, 0, 1, "");
+                if r != 0 { push_out r; }
+            } elif $op == "%" {
+                local mv = mod_nodes(a, b);
+                if err == "" { push_out mv; }
+            } elif $op == "<" or $op == ">" or $op == "==" {
+                local oc = 0;
+                if $op == ">" { oc = 1; }
+                elif $op == "==" { oc = 2; }
+                mk_cmp a, b, oc;
+                push_out mk_cmp;
+            } else {
+                set_err "未知运算符 " & $op;
+            }
+        } elif $op == "+" {
             mk_add a, b;
             push_out mk_add;
         } elif $op == "-" {
@@ -275,7 +330,49 @@ proc apply_func name {
     } else {
         local a = out_stack[out_count];
         out_count--;
-        if $name == "csc" {
+        if parse_raw_mode {
+            if $name == "csc" {
+                local sn = new_node(K.Sin, a, 0, 0, 1, "");
+                if sn != 0 {
+                    add sn to raw_dens;
+                    local m1 = new_node(K.Num, 0, 0, -1, 1, "");
+                    if m1 != 0 {
+                        local r = new_node(K.PowE, sn, m1, 0, 1, "");
+                        if r != 0 { push_out r; }
+                    }
+                }
+            } elif $name == "sec" {
+                local cn = new_node(K.Cos, a, 0, 0, 1, "");
+                if cn != 0 {
+                    add cn to raw_dens;
+                    local m1 = new_node(K.Num, 0, 0, -1, 1, "");
+                    if m1 != 0 {
+                        local r = new_node(K.PowE, cn, m1, 0, 1, "");
+                        if r != 0 { push_out r; }
+                    }
+                }
+            } elif $name == "cot" {
+                local sn = new_node(K.Sin, a, 0, 0, 1, "");
+                local cn = new_node(K.Cos, a, 0, 0, 1, "");
+                if sn != 0 and cn != 0 {
+                    add sn to raw_dens;
+                    local m1 = new_node(K.Num, 0, 0, -1, 1, "");
+                    if m1 != 0 {
+                        local inv = new_node(K.PowE, sn, m1, 0, 1, "");
+                        if inv != 0 {
+                            local r = new_node(K.Mul, cn, inv, 0, 1, "");
+                            if r != 0 { push_out r; }
+                        }
+                    }
+                }
+            } elif k < 0 {
+                local r = new_node(K.Unknown, a, 0, 0, 1, $name);
+                if r != 0 { push_out r; }
+            } else {
+                local r = new_node(k, a, 0, 0, 1, "");
+                if r != 0 { push_out r; }
+            }
+        } elif $name == "csc" {
             mk_func K.Sin, a;
             local cs = mk_func;
             mk_pow cs, -1;
@@ -389,20 +486,75 @@ proc flush_fa_ops {
     }
 }
 
-proc fa_begin fname {
+func fa_peek_bound_var(start_p) {
+    local dep = 0;
+    local commas = 0;
+    local vstart = 0;
+    local vend = 0;
+    local q = $start_p;
+    local stop = false;
+    until q > token_count or stop {
+        local qt = tk_type[q];
+        if qt == T.End {
+            stop = true;
+        } elif qt == T.LP or qt == T.LBracket or qt == T.LBrace {
+            dep++;
+        } elif qt == T.RP or qt == T.RBracket or qt == T.RBrace {
+            if dep == 0 {
+                if commas == 1 { vend = q; }
+                stop = true;
+            } else {
+                dep--;
+            }
+        } elif qt == T.Comma and dep == 0 {
+            commas++;
+            if commas == 1 {
+                vstart = q + 1;
+            } elif commas == 2 {
+                vend = q;
+                stop = true;
+            }
+        }
+        q++;
+    }
+    if vstart > 0 and vend == vstart + 1 and tk_type[vstart] == T.Ident {
+        return norm_ident(tk_text[vstart]);
+    }
+    return "";
+}
+
+func is_const_non_int_node(id) {
+    if $id == 0 { return true; }
+    local k = nd_kind[$id];
+    if k == K.Float or k == K.BigFloat or k == K.Vec or k == K.List or k == K.Cmp or k == K.Bool or k == K.Nil or k == K.UN {
+        return true;
+    }
+    if k == K.Num and nd_den[$id] != 1 {
+        return true;
+    }
+    return false;
+}
+
+proc fa_begin fname, bvar {
     fa_depth++;
     if fa_depth > length(fa_sdata) {
         add fa_data to fa_sdata;
         add fa_base to fa_sbase;
         add fa_name to fa_sname;
+        add fa_bvar to fa_sbvar;
     } else {
         fa_sdata[fa_depth] = fa_data;
         fa_sbase[fa_depth] = fa_base;
         fa_sname[fa_depth] = fa_name;
+        fa_sbvar[fa_depth] = fa_bvar;
     }
     fa_data = "";
     fa_base = out_count;
     fa_name = $fname;
+    fa_bvar = $bvar;
+    if fa_bvar != "" {
+        bound_push fa_bvar;
+    }
     fa_active = true;
     push_os 8, 6, $fname;
 }
@@ -425,6 +577,10 @@ proc close_makelist {
     flush_fa_ops;
     if os_count == 0 or os_type[os_count] != 8 {
         set_err "makelist 括号不匹配";
+    } elif fa_data != "" and out_count <= fa_base {
+        set_err "makelist 参数为空";
+    } elif out_count > fa_base + 1 {
+        set_err "表达式不完整";
     } else {
         if out_count > fa_base {
             local v = out_stack[out_count];
@@ -524,6 +680,8 @@ proc close_makelist {
                     os_count--;
                     push_out sum_range;
                     fa_active = false;
+                } elif (err == "sum 范围必须是整数" or err == "符号求和只支持多项式") and nd_kind[fa_args[2]] == K.Var and not is_const_non_int_node(fa_args[3]) and not is_const_non_int_node(fa_args[4]) {
+                    soft_unsolved_sum = true;
                 }
             } else {
                 set_err "sum/prod 需要 1 或 4 个参数";
@@ -532,16 +690,27 @@ proc close_makelist {
             set_err "未知多参数函数";
         }
     }
-    if err == "" and fa_depth > 0 {
-        local closed_depth = fa_depth;
-        fa_depth--;
-        if fa_depth > 0 {
-            fa_data = fa_sdata[closed_depth];
-            fa_base = fa_sbase[closed_depth];
-            fa_name = fa_sname[closed_depth];
-            fa_active = true;
+    if fa_depth > 0 {
+        if fa_bvar != "" {
+            bound_pop;
+        }
+        if err == "" {
+            local closed_depth = fa_depth;
+            fa_depth--;
+            if fa_depth > 0 {
+                fa_data = fa_sdata[closed_depth];
+                fa_base = fa_sbase[closed_depth];
+                fa_name = fa_sname[closed_depth];
+                fa_bvar = fa_sbvar[closed_depth];
+                fa_active = true;
+            } else {
+                fa_bvar = "";
+                fa_active = false;
+            }
         } else {
-            fa_active = false;
+            fa_bvar = "";
+            fa_depth--;
+            fa_active = fa_depth > 0;
         }
     }
 }
@@ -564,7 +733,12 @@ proc parse_tokens {
     parse_ok = true;
     cs_depth = 0;
     fa_active = false;
+    fa_bvar = "";
     fa_depth = 0;
+    if parse_raw_mode {
+        delete raw_dens;
+    }
+    soft_unsolved_sum = false;
     local p = 1;
     local prev = T.End;
     until tk_type[p] == T.End or parse_ok == false or err != "" {
@@ -601,7 +775,11 @@ proc parse_tokens {
                 p++;
                 prev = t;
             } elif (name == "makelist" or name == "cross" or name == "dot" or name == "sum" or name == "prod" or name == "cat" or name == "mod") and tk_type[p + 1] == T.LP {
-                fa_begin name;
+                local bv = "";
+                if name == "makelist" or name == "sum" or name == "prod" {
+                    bv = fa_peek_bound_var(p + 2);
+                }
+                fa_begin name, bv;
                 p += 2;
                 prev = T.LP;
             } elif tk_type[p + 1] == T.LP {
@@ -735,18 +913,27 @@ proc parse_tokens {
             close_container 6;
             if err == "" { p++; prev = t; } else { parse_ok = false; }
         } elif t == T.Comma {
-            if cs_depth == 0 and fa_active {
+            local si = os_count;
+            local delim = 0;
+            until si < 1 or delim != 0 {
+                local sot = os_type[si];
+                if sot == 3 or sot == 5 or sot == 6 or sot == 7 or sot == 8 {
+                    delim = sot;
+                }
+                si--;
+            }
+            if delim == 8 {
                 fa_add;
                 if err == "" { p++; prev = t; } else { parse_ok = false; }
-            } elif cs_depth == 0 {
-                set_err "函数只接受一个参数";
-                parse_ok = false;
-            } elif cs_depth > 0 and cs_index[cs_depth] {
+            } elif delim == 7 {
                 set_err "索引只能有一个表达式";
                 parse_ok = false;
-            } else {
+            } elif delim == 5 or delim == 6 {
                 container_element;
                 if err == "" { p++; prev = t; } else { parse_ok = false; }
+            } else {
+                set_err "函数只接受一个参数";
+                parse_ok = false;
             }
         } else {
             set_err "无法解析的记号";
@@ -834,6 +1021,14 @@ func mk_big_decimal(t) {
             guard++;
         } else {
             guard = k + 1;
+        }
+    }
+    if length(digits) <= 15 and length(den) <= 15 {
+        local nn_val = digits + 0;
+        local dd_val = den + 0;
+        if nn_val <= MAX_SAFE and dd_val <= MAX_SAFE {
+            mk_num nn_val, dd_val;
+            return mk_num;
         }
     }
     mk_big digits;

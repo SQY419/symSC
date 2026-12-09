@@ -202,9 +202,14 @@ proc lex s {
                     scanning = false;
                 }
             }
-            if i <= length($s) and ($s[i] == "e" or $s[i] == "E") {
+            if digits > 0 and i <= length($s) and ($s[i] == "e" or $s[i] == "E") {
+                local ec = $s[i];
                 local j = i + 1;
-                if j <= length($s) and ($s[j] == "+" or $s[j] == "-") { j++; }
+                local has_sign = false;
+                if j <= length($s) and ($s[j] == "+" or $s[j] == "-") {
+                    has_sign = true;
+                    j++;
+                }
                 local ed = 0;
                 local sc2 = true;
                 until sc2 == false or j > length($s) {
@@ -215,7 +220,13 @@ proc lex s {
                         sc2 = false;
                     }
                 }
-                if ed > 0 { i = j; sci = true; }
+                if ed > 0 {
+                    i = j;
+                    sci = true;
+                } elif has_sign or i == length($s) or (ec == "E" and not is_alpha_char($s[i + 1]) and $s[i + 1] != "_") or (not is_alpha_char($s[i + 1]) and $s[i + 1] != "_" and $s[i + 1] != "^") {
+                    set_err "数字格式错误";
+                    lex_ok = false;
+                }
             }
             local text = substr($s, start, i - 1);
             if digits == 0 {

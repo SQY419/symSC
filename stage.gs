@@ -48,9 +48,17 @@ var rl_total = 0;
 var rc_clear_pending = 0;
 list term_scrollx;
 var term_pending_latex = 0;
+var term_pending_text = "";
 var term_pending_style = 2;
 var cas_tex = 0;
 var term_total_h = 0;
+var app_ready = 0;
+var stage_ready = 0;
+var main_ready = 0;
+var printer_ready = 0;
+var drag_active = 0;
+var drag_mode = 0;
+var drag_line = 0;
 
 # ---------------------------------------------------------------------------
 # Hand-written-UI API.
@@ -75,6 +83,10 @@ var ui_req_maxw = 420;
 var ui_req_maxh = 140;
 
 onflag {
+    app_ready = 0;
+    stage_ready = 0;
+    main_ready = 0;
+    printer_ready = 0;
     # Classic terminal geometry.
     term_top = 165;
     term_view = 285;
@@ -104,6 +116,12 @@ onflag {
     ui_req_style = 1;
     ui_req_maxw = 420;
     ui_req_maxh = 140;
+    term_pending_text = "";
+    drag_active = 0;
+    drag_mode = 0;
+    drag_line = 0;
+    stage_ready = 1;
+    broadcast "app_init";
 }
 
 # ---------------------------------------------------------------------------

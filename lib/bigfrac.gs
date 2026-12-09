@@ -116,9 +116,40 @@ func is_bigfrac(root) {
     return ok and has_den;
 }
 
+var bfd_m = 0;
+var bfd_e = 0;
+
+proc bfd_int_parts s {
+    local t = bi_norm($s);
+    if t == "0" {
+        bfd_m = 0;
+        bfd_e = 0;
+    } else {
+        local neg = false;
+        if length(t) > 0 and t[1] == "-" {
+            neg = true;
+            t = substr(t, 2, length(t));
+        }
+        local len = length(t);
+        local take = len;
+        if take > 17 { take = 17; }
+        local d = substr(t, 1, take);
+        local ms = d;
+        if take > 1 {
+            ms = substr(d, 1, 1) & "." & substr(d, 2, take);
+        }
+        local m = ms + 0;
+        if neg { m = 0 - m; }
+        bfd_m = m;
+        bfd_e = len - 1;
+    }
+}
+
 proc bigfrac_double root {
-    local n = 1;
-    local d = 1;
+    local nm = 1;
+    local ne = 0;
+    local dm = 1;
+    local de = 0;
     delete bnf_stk;
     local sp = 0;
     sp++; add $root to bnf_stk;
@@ -131,19 +162,102 @@ proc bigfrac_double root {
             sp++;
             if sp > length(bnf_stk) { add nd_a[x] to bnf_stk; } else { bnf_stk[sp] = nd_a[x]; }
         } elif nd_kind[x] == K.Big {
-            n = n * (nd_txt[x] + 0);
+            bfd_int_parts nd_txt[x];
+            if bfd_m == 0 {
+                nm = 0; ne = 0;
+            } else {
+                nm = nm * bfd_m;
+                ne = ne + bfd_e;
+                until abs(nm) < 10 { nm = nm / 10; ne++; }
+                until abs(nm) >= 1 { nm = nm * 10; ne--; }
+            }
         } elif nd_kind[x] == K.Num {
-            n = n * (nd_num[x] / nd_den[x]);
-        } elif nd_kind[x] == K.Pow and nd_kind[nd_a[x]] == K.Big and nd_num[x] < 0 {
-            local e = 0 - nd_num[x];
-            local bv = nd_txt[nd_a[x]] + 0;
-            local p = 1;
-            local k = 0;
-            until k >= e { p = p * bv; k++; }
-            d = d * p;
+            local av = nd_num[x];
+            local bv = nd_den[x];
+            if av == 0 {
+                nm = 0; ne = 0;
+            } else {
+                nm = nm * av;
+                until abs(nm) < 10 { nm = nm / 10; ne++; }
+                until abs(nm) >= 1 { nm = nm * 10; ne--; }
+            }
+            if bv == 0 {
+                dm = 0; de = 0;
+            } else {
+                dm = dm * bv;
+                until abs(dm) < 10 { dm = dm / 10; de++; }
+                until abs(dm) >= 1 { dm = dm * 10; de--; }
+            }
+        } elif nd_kind[x] == K.Pow and nd_kind[nd_a[x]] == K.Big and nd_num[x] != 0 {
+            local ee = nd_num[x];
+            local is_den = ee < 0;
+            if is_den { ee = 0 - ee; }
+            bfd_int_parts nd_txt[nd_a[x]];
+            if bfd_m == 0 {
+                if is_den { dm = 0; de = 0; } else { nm = 0; ne = 0; }
+            } else {
+                local pm = 1;
+                local pe = 0;
+                local bm = bfd_m;
+                local be = bfd_e;
+                until ee <= 0 {
+                    if ee % 2 == 1 {
+                        pm = pm * bm;
+                        pe = pe + be;
+                        until abs(pm) < 10 { pm = pm / 10; pe++; }
+                    }
+                    ee = floor(ee / 2);
+                    if ee > 0 {
+                        bm = bm * bm;
+                        be = be + be;
+                        until abs(bm) < 10 { bm = bm / 10; be++; }
+                    }
+                }
+                if is_den {
+                    dm = dm * pm;
+                    de = de + pe;
+                    until abs(dm) < 10 { dm = dm / 10; de++; }
+                    until abs(dm) >= 1 { dm = dm * 10; de--; }
+                } else {
+                    nm = nm * pm;
+                    ne = ne + pe;
+                    until abs(nm) < 10 { nm = nm / 10; ne++; }
+                    until abs(nm) >= 1 { nm = nm * 10; ne--; }
+                }
+            }
         }
     }
-    if d == 0 { bigfrac_double = 0; } else { bigfrac_double = n / d; }
+    if dm == 0 or nm == 0 {
+        bigfrac_double = 0;
+    } else {
+        local m = nm / dm;
+        local ex = ne - de;
+        until abs(m) < 10 { m = m / 10; ex++; }
+        until abs(m) >= 1 { m = m * 10; ex--; }
+        if ex > 308 {
+            if m < 0 { bigfrac_double = (0 - pow10_dec(200)) * pow10_dec(200); }
+            else { bigfrac_double = pow10_dec(200) * pow10_dec(200); }
+        } elif ex < -324 {
+            bigfrac_double = 0;
+        } elif ex >= 0 {
+            if ex > 200 {
+                local h1 = floor(ex / 2);
+                local h2 = ex - h1;
+                bigfrac_double = (m * pow10_dec(h1)) * pow10_dec(h2);
+            } else {
+                bigfrac_double = m * pow10_dec(ex);
+            }
+        } else {
+            local sh = 0 - ex;
+            if sh > 200 {
+                local h1 = floor(sh / 2);
+                local h2 = sh - h1;
+                bigfrac_double = (m / pow10_dec(h1)) / pow10_dec(h2);
+            } else {
+                bigfrac_double = m / pow10_dec(sh);
+            }
+        }
+    }
 }
 
 proc bigfrac_text root {

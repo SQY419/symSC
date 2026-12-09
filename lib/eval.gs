@@ -67,26 +67,69 @@ proc ev_push id, state {
 }
 
 proc pow_value x, e {
-    local k = abs($e);
-    local acc = 1;
-    local i = 1;
-    until i > k {
-        acc *= $x;
-        i++;
-    }
-    if $e < 0 {
-        if $x == 0 {
-            set_err "零的负次幂无定义";
+    if not is_finite_num($x) {
+        set_err "数值结果不是有限数";
+        pow_value = 0;
+    } elif not is_finite_num($e) {
+        set_err "指数不是有限数";
+        pow_value = 0;
+    } elif $e < 0 and $x == 0 {
+        set_err "零的负次幂无定义";
+        pow_value = 0;
+    } elif $e == 0 {
+        pow_value = 1;
+    } elif $x == 0 {
+        pow_value = 0;
+    } elif $x == 1 {
+        pow_value = 1;
+    } elif $x == -1 {
+        if abs($e) % 2 == 0 { pow_value = 1; } else { pow_value = -1; }
+    } else {
+        local base = $x;
+        if $e < 0 {
+            base = 1 / $x;
+            if not is_finite_num(base) {
+                set_err "数值结果不是有限数";
+                pow_value = 0;
+                return 0;
+            }
+        }
+        local k = abs($e);
+        local acc = 1;
+        until k <= 0 or err != "" {
+            if k % 2 == 1 {
+                acc *= base;
+                if not is_finite_num(acc) {
+                    set_err "数值结果不是有限数";
+                    acc = 0;
+                }
+            }
+            k = floor(k / 2);
+            if k > 0 and err == "" {
+                base *= base;
+                if not is_finite_num(base) {
+                    set_err "数值结果不是有限数";
+                    acc = 0;
+                } elif base == 0 {
+                    acc = 0;
+                    k = 0;
+                } elif base == 1 {
+                    k = 0;
+                }
+            }
+        }
+        if err != "" {
             pow_value = 0;
         } else {
-            pow_value = 1 / acc;
+            pow_value = acc;
         }
-    } else {
-        pow_value = acc;
     }
 }
 proc pow_real_value x, e {
-    if $e != $e {
+    if not is_finite_num($x) {
+        set_err "数值结果不是有限数";
+        pow_real_value = 0;
+    } elif not is_finite_num($e) {
         set_err "指数不是有限数";
         pow_real_value = 0;
     } elif $e == round($e) {
@@ -94,7 +137,7 @@ proc pow_real_value x, e {
         pow_real_value = pow_value;
     } elif $x > 0 {
         local v = antiln(ln($x) * $e);
-        if v != v {
+        if not is_finite_num(v) {
             set_err "数值结果不是有限数";
             pow_real_value = 0;
         } else {
@@ -115,6 +158,28 @@ proc pow_real_value x, e {
 
 proc eval_func kind, x {
     local v = 0;
+    local sx = $x & "";
+    if sx == "NaN" or sx == "" {
+        set_err "数值结果不是有限数";
+        eval_func = 0;
+        return 0;
+    }
+    local inf = ($x == "Infinity" or $x == "-Infinity");
+    if inf {
+        if $kind == K.Asin {
+            set_err "asin 的定义域错误";
+        } elif $kind == K.Acos {
+            set_err "acos 的定义域错误";
+        } elif ($kind == K.Ln or $kind == K.Log) and $x == "-Infinity" {
+            if $kind == K.Ln { set_err "ln 的定义域错误"; } else { set_err "log 的定义域错误"; }
+        } elif $kind == K.Sqrt and $x == "-Infinity" {
+            set_err "sqrt 的定义域错误";
+        } else {
+            set_err "数值结果不是有限数";
+        }
+        eval_func = 0;
+        return 0;
+    }
     if $kind == K.Sin {
         v = sin($x * 57.29577951308232);
     } elif $kind == K.Cos {
@@ -158,8 +223,14 @@ proc eval_func kind, x {
     } elif $kind == K.Atan {
         v = atan($x) / 57.29577951308232;
     }
-    if v != v {
-        set_err "数值结果不是有限数";
+    if err != "" {
+        eval_func = 0;
+    } elif not is_finite_num(v) {
+        if $kind == K.Tan {
+            set_err "数值不是有限数";
+        } else {
+            set_err "数值结果不是有限数";
+        }
         eval_func = 0;
     } else {
         eval_func = v;
@@ -209,25 +280,32 @@ proc eval_expr root {
                         v = nd_num[n] / nd_den[n];
                     } elif k == K.Float {
                         v = nd_num[n];
+                        if not is_finite_num(v) { set_err "数值不是有限数"; v = 0; }
                     } elif k == K.Big {
                         v = nd_txt[n] + 0;
+                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.BigFloat {
                         v = nd_num[n] * antiln(nd_den[n] * ln(10));
+                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Inf {
                         v = nd_num[n] * 1000000000000000000;
                     } elif k == K.Var {
                         if is_big(n) {
                             v = nd_txt[n] + 0;
+                            if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                         } else {
                             env_lookup nd_txt[n];
                             if env_ok {
                                 v = env_v;
+                                if not is_finite_num(v) { set_err "数值不是有限数"; v = 0; }
                             }
                         }
                     } elif k == K.Bool {
                         v = nd_num[n];
                     } elif k == K.Nil {
                         v = 0;
+                    } elif k == K.UN {
+                        set_err "数值不是有限数";
                     } elif k == K.I {
                         set_err "无法对复数直接求值";
                     } elif k == K.Pi {
@@ -236,8 +314,10 @@ proc eval_expr root {
                         v = 2.718281828459045;
                     } elif k == K.Add {
                         v = ev_val[nd_a[n]] + ev_val[nd_b[n]];
+                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Mul {
                         v = ev_val[nd_a[n]] * ev_val[nd_b[n]];
+                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Pow {
                         pow_value ev_val[nd_a[n]], nd_num[n];
                         v = pow_value;

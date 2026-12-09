@@ -26,6 +26,7 @@ var solve_rows = 0;
 var solve_cols = 0;
 
 proc solve_reset {
+    poly_reset;
     delete solve_eqs;
     solve_neq = 0;
     delete solve_vars;
@@ -376,6 +377,9 @@ func solve_prep_system() {
 # distribute products over sums, combine powers/fractions, cancel polynomial
 # fractions.  The solver falls back to the input node if a pass fails.
 func solve_simp(e) {
+    if $e == 0 or err != "" {
+        return 0;
+    }
     local cur = $e;
     expand_expr cur;
     if err == "" and expand_expr != 0 {
@@ -399,6 +403,9 @@ func solve_simp(e) {
         }
     }
     if err != "" {
+        if node_count >= MAX_NODES {
+            return 0;
+        }
         err = "";
         return $e;
     }
@@ -511,7 +518,7 @@ func solve_sort(c) {
     until i > n {
         local node = ct_elems[off + i - 1];
         eval_expr node;
-        if err != "" {
+        if err != "" or not is_finite_num(eval_expr) {
             err = "";
             return $c;
         }
@@ -609,7 +616,7 @@ func sys_eval(e, v1, x1, v2, x2) {
         cap = cap * 10;
         i++;
     }
-    if bad == 0 and (f != f or abs(f) > cap) {
+    if bad == 0 and (not is_finite_num(f) or abs(f) > cap) {
         bad = 1;
     }
     if bad == 1 {
@@ -622,6 +629,33 @@ func sys_eval(e, v1, x1, v2, x2) {
 
 func sys_eval_ok() {
     return sys_ok;
+}
+
+list sys_iso_stk;
+
+func sys_has_unknown(node) {
+    if $node == 0 { return false; }
+    delete sys_iso_stk;
+    local sp = 1;
+    add $node to sys_iso_stk;
+    local found = false;
+    until sp == 0 or found {
+        local x = sys_iso_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.Var {
+            if solve_is_unknown(nd_txt[x]) { found = true; }
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(sys_iso_stk) { add nd_b[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(sys_iso_stk) { add nd_a[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            sp++;
+            if sp > length(sys_iso_stk) { add nd_a[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_a[x]; }
+        }
+    }
+    return found;
 }
 
 # Isolate v from e when e is linear in v.  Returns the AST of v's value
@@ -642,6 +676,9 @@ func sys_iso(e, vname) {
     }
     local a = sx_alpha;
     local b = sx_beta;
+    if sys_has_unknown(a) {
+        return 0;
+    }
     if b == 0 {
         mk_num 0, 1;
         b = mk_num;

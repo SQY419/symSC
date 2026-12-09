@@ -9,9 +9,9 @@ const output = (x) => process.stdout.write(x + '\n');
 const sb3 = process.argv[2];
 const casesFile = process.argv[3];
 const expectedFile = process.argv[4];
-const cases = fs.readFileSync(casesFile, 'utf8').split(/\r?\n/).filter((x, i, a) => !(i === a.length - 1 && x === ''));
+const cases = fs.readFileSync(casesFile, 'utf8').split(/\r?\n/).filter(x => x !== '');
 const expected = expectedFile && fs.existsSync(expectedFile)
-  ? fs.readFileSync(expectedFile, 'utf8').split(/\r?\n/).filter((x, i, a) => !(i === a.length - 1 && x === ''))
+  ? fs.readFileSync(expectedFile, 'utf8').split(/\r?\n/).filter(x => x !== '')
   : null;
 
 const vm = new VM();

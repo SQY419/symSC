@@ -251,7 +251,7 @@ proc expand_expr root {
             if st == 0 {
                 if ex_done[n] == 0 {
                     ex_push n, 1;
-                    if nd_kind[n] == K.Add or nd_kind[n] == K.Mul {
+                    if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.Cmp {
                         ex_push nd_b[n], 0;
                         ex_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Pow {
@@ -259,18 +259,40 @@ proc expand_expr root {
                     } elif nd_kind[n] == K.PowE {
                         ex_push nd_b[n], 0;
                         ex_push nd_a[n], 0;
-                    } elif nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan {
+                    } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn or nd_kind[n] == K.Approx {
                         ex_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Unknown {
                         ex_push nd_a[n], 0;
+                    } elif is_container(n) {
+                        local ci = nd_den[n];
+                        until ci < 1 {
+                            ex_push ct_elems[nd_num[n] + ci - 1], 0;
+                            ci--;
+                        }
                     }
                 }
             } else {
                 if ex_done[n] == 0 {
                     local k = nd_kind[n];
                     local d = 0;
-                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.I or k == K.Bool or k == K.Nil {
+                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
                         d = n;
+                    } elif is_container(n) {
+                        ctb_begin k;
+                        until ctb_idx[ctb_depth] > nd_den[n] or err != "" {
+                            local elem = ct_elems[nd_num[n] + ctb_idx[ctb_depth] - 1];
+                            local ev = ex_val[elem];
+                            if ev == 0 { ev = elem; }
+                            ctb_add ev;
+                            ctb_idx[ctb_depth]++;
+                        }
+                        if err != "" {
+                            ctb_depth--;
+                            d = 0;
+                        } else {
+                            ctb_end;
+                            d = ctb_out;
+                        }
                     } elif k == K.Unknown {
                         mk_genfunc nd_txt[n], ex_val[nd_a[n]];
                         d = mk_genfunc;
@@ -286,9 +308,14 @@ proc expand_expr root {
                     } elif k == K.PowE {
                         mk_pow_expr ex_val[nd_a[n]], ex_val[nd_b[n]];
                         d = mk_pow_expr;
-                    } else {
+                    } elif k == K.Cmp {
+                        mk_cmp ex_val[nd_a[n]], ex_val[nd_b[n]], nd_num[n];
+                        d = mk_cmp;
+                    } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn {
                         mk_func k, ex_val[nd_a[n]];
                         d = mk_func;
+                    } else {
+                        d = n;
                     }
                     if d != 0 {
                         ex_val[n] = d;
@@ -297,6 +324,9 @@ proc expand_expr root {
                 }
             }
         }
+        ex_sp = 0;
+        delete ex_stk_node;
+        delete ex_stk_state;
         if err != "" {
             expand_expr = 0;
         } else {

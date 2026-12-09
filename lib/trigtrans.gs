@@ -254,52 +254,294 @@ proc tt_one_minus_sq f {
 }
 
 func tt_binom(n, k) {
-    local c = 1;
+    local kk = $k;
+    if kk > $n - kk { kk = $n - kk; }
+    local c = "1";
     local i = 1;
-    until i > $k {
-        c = c * ($n - $k + i) / i;
+    until i > kk {
+        local fac = int_str($n - kk + i);
+        bi_mul_str c, fac;
+        local prod = bi_mul_str;
+        local div = int_str(i);
+        bi_div_str prod, div;
+        c = bi_div_str;
         i++;
     }
     return c;
 }
 
-proc tt_even_pow kind, arg, n {
-    tt_even_pow = 0;
-    local m = $n / 2;
-    local den = 1;
+list tt_ep_terms;
+list tt_ds_stk;
+var tt_fast_even = false;
+
+func tt_is_simple_var_arg(root) {
+    if $root == 0 { return false; }
+    delete tt_ds_stk;
+    local sp = 0;
+    local has_var = false;
+    sp++; add $root to tt_ds_stk;
+    until sp == 0 {
+        local x = tt_ds_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.Var {
+            has_var = true;
+        } elif k == K.Num or k == K.Big {
+        } elif k == K.Mul {
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_b[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_a[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow {
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_a[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_a[x]; }
+        } else {
+            return false;
+        }
+    }
+    return has_var;
+}
+
+func tt_is_even_str(s) {
+    local n = length($s);
+    if n == 0 { return false; }
+    local ch = $s[n];
+    return ch == "0" or ch == "2" or ch == "4" or ch == "6" or ch == "8";
+}
+
+func tt_div2_str(s) {
+    local out = "";
+    local carry = 0;
     local i = 1;
-    until i > $n {
-        den = den * 2;
+    local n = length($s);
+    until i > n {
+        local d = ($s[i] + 0) + carry * 10;
+        local q = floor(d / 2);
+        carry = d % 2;
+        if out != "" or q > 0 {
+            out &= q;
+        }
         i++;
     }
-    local sum = 0;
-    local mid = tt_binom($n, m);
-    mk_num mid, den;
-    sum = mk_num;
+    if out == "" { out = "0"; }
+    return out;
+}
+
+proc tt_pow2_frac c_str, den_exp, neg {
+    tt_pow2_frac = 0;
+    local num_s = $c_str;
+    local p = $den_exp;
+    until p <= 0 or not tt_is_even_str(num_s) {
+        num_s = tt_div2_str(num_s);
+        p--;
+    }
+    if num_s == "0" {
+        mk_num 0, 1;
+        tt_pow2_frac = mk_num;
+    } elif p == 0 {
+        if $neg { bi_neg_str num_s; num_s = bi_neg_str; }
+        if is_safe_int_str(num_s) {
+            mk_num num_s + 0, 1;
+            tt_pow2_frac = mk_num;
+        } else {
+            mk_big num_s;
+            tt_pow2_frac = mk_big;
+        }
+    } elif p <= 52 and is_safe_int_str(num_s) {
+        local dv = 1;
+        local j = 0;
+        until j >= p { dv = dv * 2; j++; }
+        local nv = num_s + 0;
+        if $neg { nv = -nv; }
+        mk_num nv, dv;
+        tt_pow2_frac = mk_num;
+    } else {
+        bi_pow_str "2", p;
+        local den_s = bi_pow_str;
+        if err == "" {
+            mk_big den_s;
+            local bd = mk_big;
+            local pid = new_node(K.Pow, bd, 0, -1, 1, "");
+            if pid != 0 {
+                nd_sig[pid] = "P(" & nd_sig[bd] & ",-1)";
+                nd_deg[pid] = 0;
+            }
+            if num_s == "1" {
+                if $neg {
+                    mk_num -1, 1;
+                    local m1 = mk_num;
+                    local mid = new_node(K.Mul, m1, pid, 0, 1, "");
+                    if mid != 0 {
+                        nd_sig[mid] = "M[" & nd_sig[m1] & ";" & nd_sig[pid] & "]";
+                        nd_deg[mid] = 0;
+                    }
+                    tt_pow2_frac = mid;
+                } else {
+                    tt_pow2_frac = pid;
+                }
+            } elif is_safe_int_str(num_s) {
+                local nv = num_s + 0;
+                if $neg { nv = -nv; }
+                mk_num nv, 1;
+                local bn = mk_num;
+                local mid = new_node(K.Mul, bn, pid, 0, 1, "");
+                if mid != 0 {
+                    nd_sig[mid] = "M[" & nd_sig[bn] & ";" & nd_sig[pid] & "]";
+                    nd_deg[mid] = 0;
+                }
+                tt_pow2_frac = mid;
+            } else {
+                mk_big num_s;
+                local bn = mk_big;
+                local mid = new_node(K.Mul, bn, pid, 0, 1, "");
+                if mid != 0 {
+                    nd_sig[mid] = "M[" & nd_sig[bn] & ";" & nd_sig[pid] & "]";
+                    nd_deg[mid] = 0;
+                }
+                if $neg {
+                    mk_num -1, 1;
+                    local m1 = mk_num;
+                    local mid2 = new_node(K.Mul, m1, mid, 0, 1, "");
+                    if mid2 != 0 {
+                        nd_sig[mid2] = "M[" & nd_sig[m1] & ";" & nd_sig[mid] & "]";
+                        nd_deg[mid2] = 0;
+                    }
+                    tt_pow2_frac = mid2;
+                } else {
+                    tt_pow2_frac = mid;
+                }
+            }
+        }
+    }
+}
+
+func tt_has_sym_den(root) {
+    if $root == 0 { return false; }
+    delete tt_ds_stk;
+    local sp = 0;
+    sp++; add $root to tt_ds_stk;
+    until sp == 0 {
+        local x = tt_ds_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.Pow and nd_num[x] < 0 {
+            local b = nd_a[x];
+            local bk = nd_kind[b];
+            if bk != K.Num and bk != K.Big and bk != K.Float and bk != K.BigFloat {
+                return true;
+            }
+        } elif k == K.PowE {
+            if nd_kind[nd_b[x]] == K.Num and nd_num[nd_b[x]] < 0 {
+                local b = nd_a[x];
+                local bk = nd_kind[b];
+                if bk != K.Num and bk != K.Big and bk != K.Float and bk != K.BigFloat {
+                    return true;
+                }
+            }
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_b[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_a[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_a[x]; }
+        } elif k == K.Add or k == K.Mul or k == K.Cmp {
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_b[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_a[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            sp++;
+            if sp > length(tt_ds_stk) { add nd_a[x] to tt_ds_stk; } else { tt_ds_stk[sp] = nd_a[x]; }
+        }
+    }
+    return false;
+}
+
+proc tt_even_pow kind, arg, n {
+    tt_even_pow = 0;
+    delete tt_ep_terms;
+    local m = $n / 2;
+    local fast = ($n > 12);
+    local c = "1";
     local k = 0;
-    until k >= m {
-        local coeff = 2 * tt_binom($n, k);
-        local mult = $n - 2 * k;
-        mk_num mult, 1;
-        mk_mul mk_num, $arg;
-        local ang2 = mk_mul;
-        tt_cos ang2;
-        local ct = tt_cos;
-        local sign = 1;
+    until k >= m or err != "" {
+        local is_neg = false;
         if $kind == K.Sin {
             local pp = m - k;
-            if pp % 2 == 1 { sign = -1; }
+            if pp % 2 == 1 { is_neg = true; }
         }
-        if sign < 0 { tt_neg ct; ct = tt_neg; }
-        mk_num coeff, den;
-        local co = mk_num;
-        mk_mul co, ct;
-        local term = mk_mul;
-        mk_add sum, term;
-        sum = mk_add;
+        tt_pow2_frac c, $n - 1, is_neg;
+        local co = tt_pow2_frac;
+        if err == "" {
+            local mult = $n - 2 * k;
+            mk_num mult, 1;
+            mk_mul mk_num, $arg;
+            local ang2 = mk_mul;
+            tt_cos ang2;
+            local ct = tt_cos;
+            if fast {
+                local term = new_node(K.Mul, co, ct, 0, 1, "");
+                if term != 0 {
+                    nd_sig[term] = "M[" & nd_sig[co] & ";" & nd_sig[ct] & "]";
+                    nd_deg[term] = nd_deg[ct];
+                }
+                add term to tt_ep_terms;
+            } else {
+                mk_mul co, ct;
+                add mk_mul to tt_ep_terms;
+            }
+            bi_mul_str c, int_str($n - k);
+            local prod = bi_mul_str;
+            bi_div_str prod, int_str(k + 1);
+            c = bi_div_str;
+        }
         k++;
     }
-    tt_even_pow = sum;
+    if err == "" {
+        tt_pow2_frac c, $n, false;
+        if err == "" {
+            add tt_pow2_frac to tt_ep_terms;
+        }
+    }
+    if err == "" {
+        local cnt = length(tt_ep_terms);
+        if cnt == 0 {
+            mk_num 0, 1;
+            tt_even_pow = mk_num;
+        } else {
+            until cnt <= 1 or err != "" {
+                local half = 0;
+                local idx = 1;
+                until idx > cnt or err != "" {
+                    if idx + 1 <= cnt {
+                        if fast {
+                            local lnode = tt_ep_terms[idx];
+                            local rnode = tt_ep_terms[idx + 1];
+                            local anode = new_node(K.Add, lnode, rnode, 0, 1, "");
+                            if anode != 0 {
+                                nd_sig[anode] = "A[" & nd_sig[lnode] & ";" & nd_sig[rnode] & "]";
+                                local dl = nd_deg[lnode];
+                                local dr = nd_deg[rnode];
+                                if dr > dl { dl = dr; }
+                                nd_deg[anode] = dl;
+                            }
+                            half++;
+                            tt_ep_terms[half] = anode;
+                        } else {
+                            mk_add tt_ep_terms[idx], tt_ep_terms[idx + 1];
+                            half++;
+                            tt_ep_terms[half] = mk_add;
+                        }
+                    } else {
+                        half++;
+                        tt_ep_terms[half] = tt_ep_terms[idx];
+                    }
+                    idx += 2;
+                }
+                cnt = half;
+            }
+            if err == "" { tt_even_pow = tt_ep_terms[1]; }
+        }
+    }
+    if err != "" { tt_even_pow = 0; }
 }
 
 proc tt_rewrite_pow kind, arg, mode {
@@ -428,23 +670,41 @@ proc tt_collect_add n {
             } else {
                 local A = c1; local B = c2;
                 if k1 == K.Cos { A = c2; B = c1; }
-                if is_zero(A) { tt_collect_add = $n; } else {
-                    mk_pow A, 2; local a2p = mk_pow;
-                    mk_pow B, 2; local b2p = mk_pow;
-                    mk_add a2p, b2p; local r2 = mk_add;
-                    mk_func K.Sqrt, r2; local amp = mk_func;
-                    mk_pow A, -1; local ainv = mk_pow;
-                    mk_mul B, ainv; local quot = mk_mul;
-                    mk_func K.Atan, quot; local ph = mk_func;
+                if is_zero(A) or is_zero(B) or cx_needs(A) or cx_needs(B) or cx_needs(a1) {
+                    tt_collect_add = $n;
+                } else {
                     sign_of A;
-                    if sign_of == -1 or sign_of == 3 {
-                        mk_var "pi"; mk_add ph, mk_var; ph = mk_add;
+                    local sa = sign_of;
+                    if sa == 4 and is_big(A) {
+                        if length(nd_txt[A]) > 0 and nd_txt[A][1] == "-" { sa = -1; } else { sa = 1; }
+                    } elif sa == 4 and nd_kind[A] == K.BigFloat {
+                        if nd_num[A] < 0 { sa = -1; } elif nd_num[A] > 0 { sa = 1; }
                     }
-                    trig_simplify ph;
-                    if err == "" and trig_simplify != 0 { ph = trig_simplify; }
-                    mk_add a1, ph; local arg2 = mk_add;
-                    tt_sin arg2; mk_mul amp, tt_sin;
-                    tt_collect_add = mk_mul;
+                    if sa != 1 and sa != -1 {
+                        tt_collect_add = $n;
+                    } else {
+                        mk_pow A, 2; local a2p = mk_pow;
+                        mk_pow B, 2; local b2p = mk_pow;
+                        mk_add a2p, b2p; local r2 = mk_add;
+                        mk_func K.Sqrt, r2; local amp = mk_func;
+                        mk_pow A, -1; local ainv = mk_pow;
+                        mk_mul B, ainv; local quot = mk_mul;
+                        mk_func K.Atan, quot; local ph = mk_func;
+                        if sa == -1 {
+                            local pi_node = new_node(K.Pi, 0, 0, 0, 1, "");
+                            if pi_node != 0 {
+                                nd_sig[pi_node] = "PI";
+                                nd_deg[pi_node] = 0;
+                            }
+                            mk_add ph, pi_node;
+                            ph = mk_add;
+                        }
+                        trig_simplify ph;
+                        if err == "" and trig_simplify != 0 { ph = trig_simplify; }
+                        mk_add a1, ph; local arg2 = mk_add;
+                        tt_sin arg2; mk_mul amp, tt_sin;
+                        tt_collect_add = mk_mul;
+                    }
                 }
             }
         }
@@ -476,7 +736,12 @@ proc tt_rebuild n {
             tt_linear_pow nd_kind[base], nd_a[base];
             tt_rebuild = tt_linear_pow;
         } elif tt_mode == 7 and nd_num[$n] >= 4 and nd_num[$n] % 2 == 0 and (nd_kind[base] == K.Sin or nd_kind[base] == K.Cos) and nd_num[$n] <= MAX_TRIG_MULT {
-            tt_even_pow nd_kind[base], nd_a[base], nd_num[$n];
+            local earg = tt_val[nd_a[base]];
+            if nd_num[$n] > 12 and tt_is_simple_var_arg(earg) {
+                rules_simplify earg;
+                if err == "" and rules_simplify != 0 { earg = rules_simplify; }
+            }
+            tt_even_pow nd_kind[base], earg, nd_num[$n];
             if tt_even_pow != 0 { tt_rebuild = tt_even_pow; }
             else { mk_pow tt_val[base], nd_num[$n]; tt_rebuild = mk_pow; }
         } elif tt_mode >= 7 and tt_mode <= 9 and nd_num[$n] == 2 and nd_kind[base] >= K.Sin and nd_kind[base] <= K.Tan {
@@ -551,6 +816,7 @@ list tt_stk_state;
 
 proc tt_apply root, mode {
     tt_mode = $mode;
+    tt_fast_even = false;
     delete tt_val;
     local i = 1;
     until i > node_count { add 0 to tt_val; i++; }
@@ -587,7 +853,15 @@ proc tt_apply root, mode {
             if err == "" { tt_val[n] = tt_rebuild; }
         }
     }
-    if err != "" { tt_apply = 0; } else { tt_apply = tt_val[$root]; }
+    if err != "" { tt_apply = 0; } else {
+        tt_apply = tt_val[$root];
+        if $mode == 7 and nd_kind[$root] == K.Pow and nd_num[$root] > 12 and nd_num[$root] % 2 == 0 and nd_num[$root] <= MAX_TRIG_MULT {
+            local rb = nd_a[$root];
+            if (nd_kind[rb] == K.Sin or nd_kind[rb] == K.Cos) and tt_is_simple_var_arg(tt_val[nd_a[rb]]) {
+                tt_fast_even = true;
+            }
+        }
+    }
 }
 
 proc tt_collect_mul n {

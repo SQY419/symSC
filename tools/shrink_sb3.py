@@ -47,7 +47,7 @@ def shrink(project, keep_defaults, keep_twconfig=False):
         # assumes bitmapResolution=2.  Write it explicitly so a 960x720
         # backdrop is displayed as 480x360 on every player.
         for costume in target.get("costumes", []):
-            if costume.get("dataFormat") == "png":
+            if costume.get("dataFormat") == "png" and "bitmapResolution" not in costume:
                 # The asset files are authored at 2x (960x720 backdrop,
                 # 560x464 palette), matching Scratch's standard bitmap scale.
                 costume["bitmapResolution"] = 2
@@ -58,11 +58,17 @@ def shrink(project, keep_defaults, keep_twconfig=False):
 
         newblocks = {}
         for old, block in blocks.items():
+            if isinstance(block, list):
+                newblocks[bmap[old]] = list(block)
+                continue
+            if not isinstance(block, dict):
+                newblocks[bmap[old]] = block
+                continue
             nb = dict(block)
             if isinstance(nb.get("next"), str):
-                nb["next"] = bmap.get(nb["next"], nb["next"])
+                nb["next"] = bmap.get(nb["next"], None)
             if isinstance(nb.get("parent"), str):
-                nb["parent"] = bmap.get(nb["parent"], nb["parent"])
+                nb["parent"] = bmap.get(nb["parent"], None)
 
             inputs = nb.get("inputs")
             if isinstance(inputs, dict):
@@ -90,14 +96,16 @@ def shrink(project, keep_defaults, keep_twconfig=False):
                     nb.pop("fields", None)
 
             newblocks[bmap[old]] = nb
-        # Scratch VM's getProcedureDefinition() and
-        # getProcedureParamNamesIdsAndDefaults() linearly scan this object.
-        # Put the 800+ procedure definitions/prototypes first so the first
-        # call of each custom block scans ~1.6k entries instead of all 50k.
+        # Scratch VM's getProcedureParamNamesIdsAndDefaults() and
+        # getProcedureDefinition() linearly scan this object.
+        # Put procedures_prototype first (by call_count descending), then
+        # procedures_definition (by call_count descending), then all other blocks.
         proto_code = {}
         def_proto = {}
         call_count = {}
         for bid, nb in newblocks.items():
+            if not isinstance(nb, dict):
+                continue
             op = nb.get("opcode")
             if op == "procedures_prototype":
                 proto_code[bid] = (nb.get("mutation") or {}).get("proccode", "")
@@ -108,17 +116,17 @@ def shrink(project, keep_defaults, keep_twconfig=False):
             elif op == "procedures_call":
                 code = (nb.get("mutation") or {}).get("proccode", "")
                 call_count[code] = call_count.get(code, 0) + 1
-        defs = [b for b, nb in newblocks.items() if nb.get("opcode") == "procedures_definition"]
-        protos = [b for b, nb in newblocks.items() if nb.get("opcode") == "procedures_prototype"]
-        defs.sort(key=lambda b: -call_count.get(proto_code.get(def_proto.get(b, ""), ""), 0))
+        protos = [b for b, nb in newblocks.items() if isinstance(nb, dict) and nb.get("opcode") == "procedures_prototype"]
+        defs = [b for b, nb in newblocks.items() if isinstance(nb, dict) and nb.get("opcode") == "procedures_definition"]
         protos.sort(key=lambda b: -call_count.get(proto_code.get(b, ""), 0))
+        defs.sort(key=lambda b: -call_count.get(proto_code.get(def_proto.get(b, ""), ""), 0))
         ordered = {}
-        for bid in defs:
-            ordered[bid] = newblocks[bid]
         for bid in protos:
             ordered[bid] = newblocks[bid]
+        for bid in defs:
+            ordered[bid] = newblocks[bid]
         for bid, nb in newblocks.items():
-            op = nb.get("opcode")
+            op = nb.get("opcode") if isinstance(nb, dict) else None
             if op != "procedures_definition" and op != "procedures_prototype":
                 ordered[bid] = nb
         target["blocks"] = ordered
@@ -130,7 +138,7 @@ def shrink(project, keep_defaults, keep_twconfig=False):
                     del comments[cid]
         for comment in comments.values():
             if isinstance(comment.get("blockId"), str):
-                comment["blockId"] = bmap.get(comment["blockId"], comment["blockId"])
+                comment["blockId"] = bmap.get(comment["blockId"], None)
 
     return json.dumps(project, ensure_ascii=False, separators=(",", ":"))
 

@@ -67,3 +67,48 @@ func norm_ident(s) {
 func digit_value(c) {
     return ($c in digit_chars) - 1;
 }
+
+# Reliable finite-number predicate for Scratch 3.0 / TurboWarp.
+# Never use x != x or x == x because Scratch's "=" treats NaN == NaN as true
+# and abs(NaN) as 0.
+func is_finite_num(x) {
+    local s = $x & "";
+    if s == "NaN" or $x == "Infinity" or $x == "-Infinity" or s == "" {
+        return false;
+    }
+    if $x != 0 and abs($x) / 2 == abs($x) {
+        return false;
+    }
+    return true;
+}
+
+# Safe integer pre-checks against MAX_SAFE without overflowing or losing precision.
+func safe_add_ok(a, b) {
+    if not is_finite_num($a) or not is_finite_num($b) {
+        return false;
+    }
+    local aa = abs($a);
+    local bb = abs($b);
+    if aa > MAX_SAFE or bb > MAX_SAFE {
+        return false;
+    }
+    if ($a >= 0 and $b >= 0) or ($a <= 0 and $b <= 0) {
+        return aa <= MAX_SAFE - bb;
+    }
+    return true;
+}
+
+func safe_mul_ok(a, b) {
+    if not is_finite_num($a) or not is_finite_num($b) {
+        return false;
+    }
+    local aa = abs($a);
+    local bb = abs($b);
+    if aa == 0 or bb == 0 {
+        return true;
+    }
+    if aa > MAX_SAFE or bb > MAX_SAFE {
+        return false;
+    }
+    return aa <= MAX_SAFE / bb and abs($a * $b) <= MAX_SAFE;
+}

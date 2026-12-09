@@ -180,45 +180,62 @@ proc rule_sqrt_denest node {
                 dv = rd_d;
                 ok = true;
             }
-            if ok == false or dv <= 1 {
+            if ok == false or dv <= 1 or av <= 0 {
                 rule_sqrt_denest = 0;
             } else {
-                local delta = av * av - bv * bv * dv;
-                if delta < 0 {
+                local av_s = int_str(av);
+                local bv_s = int_str(bv);
+                local dv_s = int_str(dv);
+                bi_mul_str av_s, av_s;
+                local a2_s = bi_mul_str;
+                bi_mul_str bv_s, bv_s;
+                local b2_s = bi_mul_str;
+                bi_mul_str b2_s, dv_s;
+                local b2d_s = bi_mul_str;
+                bi_sub_str a2_s, b2d_s;
+                local delta_s = bi_norm(bi_sub_str);
+                if length(delta_s) > 0 and delta_s[1] == "-" {
                     rule_sqrt_denest = 0;
                 } else {
-                    local r = sqrt(delta);
-                    if round(r) != r {
+                    bi_root_str delta_s, 2;
+                    local r_s = bi_norm(bi_root_str);
+                    if bi_root_str == "" {
                         rule_sqrt_denest = 0;
                     } else {
-                        local un = av + r;
-                        local vn = av - r;
-                        local ud = 2;
-                        local vd = 2;
-                        if un < 0 or vn < 0 {
+                        bi_mul_str r_s, r_s;
+                        local r2_s = bi_norm(bi_mul_str);
+                        if r2_s != delta_s {
                             rule_sqrt_denest = 0;
                         } else {
-                            if bv < 0 and un < vn {
-                                local tt = un;
-                                un = vn;
-                                vn = tt;
-                            }
-                            mk_num un, ud;
-                            local unode = mk_num;
-                            mk_func K.Sqrt, unode;
-                            local su = mk_func;
-                            mk_num vn, vd;
-                            local vnode = mk_num;
-                            mk_func K.Sqrt, vnode;
-                            local sv = mk_func;
-                            if bv < 0 {
-                                mk_neg sv;
-                                local ns = mk_neg;
-                                mk_add su, ns;
-                                rule_sqrt_denest = mk_add;
+                            bi_add_str av_s, r_s;
+                            local un_s = bi_norm(bi_add_str);
+                            bi_sub_str av_s, r_s;
+                            local vn_s = bi_norm(bi_sub_str);
+                            if (length(un_s) > 0 and un_s[1] == "-") or (length(vn_s) > 0 and vn_s[1] == "-") or vn_s == "0" {
+                                rule_sqrt_denest = 0;
                             } else {
-                                mk_add su, sv;
-                                rule_sqrt_denest = mk_add;
+                                if bv < 0 and bi_cmp_str(un_s, vn_s) < 0 {
+                                    local tt_s = un_s;
+                                    un_s = vn_s;
+                                    vn_s = tt_s;
+                                }
+                                frac_node un_s, "2";
+                                local unode = frac_node;
+                                mk_func K.Sqrt, unode;
+                                local su = mk_func;
+                                frac_node vn_s, "2";
+                                local vnode = frac_node;
+                                mk_func K.Sqrt, vnode;
+                                local sv = mk_func;
+                                if bv < 0 {
+                                    mk_neg sv;
+                                    local ns = mk_neg;
+                                    mk_add su, ns;
+                                    rule_sqrt_denest = mk_add;
+                                } else {
+                                    mk_add su, sv;
+                                    rule_sqrt_denest = mk_add;
+                                }
                             }
                         }
                     }
@@ -226,6 +243,109 @@ proc rule_sqrt_denest node {
             }
         }
     }
+}
+
+var rule_pi_n = 0;
+var rule_pi_d = 1;
+
+func rule_is_pi_node(node) {
+    if $node == 0 { return false; }
+    return nd_kind[$node] == K.Pi or (nd_kind[$node] == K.Var and nd_txt[$node] == "pi");
+}
+
+func rule_pi_coeff(node) {
+    rule_pi_n = 0;
+    rule_pi_d = 1;
+    if $node == 0 { return false; }
+    if rule_is_pi_node($node) {
+        rule_pi_n = 1;
+        rule_pi_d = 1;
+        return true;
+    }
+    if nd_kind[$node] == K.Num and nd_num[$node] == 0 {
+        rule_pi_n = 0;
+        rule_pi_d = 1;
+        return true;
+    }
+    if nd_kind[$node] == K.Mul {
+        local a = nd_a[$node];
+        local b = nd_b[$node];
+        if rule_is_pi_node(a) and nd_kind[b] == K.Num {
+            rule_pi_n = nd_num[b];
+            rule_pi_d = nd_den[b];
+            return true;
+        }
+        if rule_is_pi_node(b) and nd_kind[a] == K.Num {
+            rule_pi_n = nd_num[a];
+            rule_pi_d = nd_den[a];
+            return true;
+        }
+    }
+    return false;
+}
+
+func rule_is_pos_real(node) {
+    if $node == 0 or cx_needs($node) { return false; }
+    if is_big($node) {
+        return length(nd_txt[$node]) > 0 and nd_txt[$node][1] != "-";
+    }
+    if nd_kind[$node] == K.BigFloat {
+        return nd_num[$node] > 0;
+    }
+    sign_of $node;
+    return sign_of == 1;
+}
+
+func rule_principal_ln_exp(z) {
+    if $z == 0 { return 0; }
+    if not cx_needs($z) { return $z; }
+    cx_pair $z;
+    if err != "" or cx_pok == false {
+        err = "";
+        return 0;
+    }
+    local re = cx_pr;
+    local im = cx_pi;
+    if cx_needs(re) or cx_needs(im) { return 0; }
+    if is_zero(im) { return re; }
+    if rule_pi_coeff(im) {
+        local p = rule_pi_n;
+        local q = rule_pi_d;
+        local r = p % (2 * q);
+        if r < 0 { r += 2 * q; }
+        if r > q { r -= 2 * q; }
+        if r == 0 { return re; }
+        mk_var "pi";
+        local pv = mk_var;
+        local new_im = pv;
+        if r == -1 and q == 1 {
+            mk_neg pv;
+            new_im = mk_neg;
+        } elif not (r == 1 and q == 1) {
+            mk_num r, q;
+            mk_mul mk_num, pv;
+            new_im = mk_mul;
+        }
+        return cx_build(re, new_im);
+    }
+    if nd_kind[im] == K.Num or nd_kind[im] == K.Float {
+        local yv = nd_num[im];
+        if nd_kind[im] == K.Num { yv = nd_num[im] / nd_den[im]; }
+        if not is_finite_num(yv) { return 0; }
+        if yv > -3.141592653589793 and yv <= 3.141592653589793 {
+            return cx_build(re, im);
+        }
+        local k = floor((yv + 3.141592653589793) / 6.283185307179586);
+        if (yv - 6.283185307179586 * k) <= -3.141592653589793 { k--; }
+        mk_var "pi";
+        local pv = mk_var;
+        mk_num -2 * k, 1;
+        mk_mul mk_num, pv;
+        local shift = mk_mul;
+        mk_add im, shift;
+        return cx_build(re, mk_add);
+    }
+    return 0;
 }
 
 proc rule_log_rewrite node {
@@ -249,15 +369,19 @@ proc rule_log_rewrite node {
                 mk_num 1, 1;
                 rule_log_rewrite = mk_num;
             } elif ck == K.Mul {
-                mk_func k, nd_a[ch];
-                local la = mk_func;
-                mk_func k, nd_b[ch];
-                local lb = mk_func;
-                mk_add la, lb;
-                rule_log_rewrite = mk_add;
+                if rule_is_pos_real(nd_a[ch]) and rule_is_pos_real(nd_b[ch]) {
+                    mk_func k, nd_a[ch];
+                    local la = mk_func;
+                    mk_func k, nd_b[ch];
+                    local lb = mk_func;
+                    mk_add la, lb;
+                    rule_log_rewrite = mk_add;
+                } else {
+                    rule_log_rewrite = 0;
+                }
             } elif ck == K.Pow {
                 local e = nd_num[ch];
-                if nd_den[ch] == 1 and e != 0 {
+                if nd_den[ch] == 1 and e != 0 and rule_is_pos_real(nd_a[ch]) {
                     mk_func k, nd_a[ch];
                     local lg = mk_func;
                     mk_num e, 1;
@@ -268,9 +392,13 @@ proc rule_log_rewrite node {
                     rule_log_rewrite = 0;
                 }
             } elif ck == K.PowE and k == K.Ln and nd_kind[nd_a[ch]] == K.E {
-                rule_log_rewrite = nd_b[ch];
+                rule_log_rewrite = rule_principal_ln_exp(nd_b[ch]);
             } elif ck == K.PowE and k == K.Log and nd_kind[nd_a[ch]] == K.Num and nd_num[nd_a[ch]] == 10 and nd_den[nd_a[ch]] == 1 {
-                rule_log_rewrite = nd_b[ch];
+                if not cx_needs(nd_b[ch]) {
+                    rule_log_rewrite = nd_b[ch];
+                } else {
+                    rule_log_rewrite = 0;
+                }
             } else {
                 rule_log_rewrite = 0;
             }
@@ -280,7 +408,7 @@ proc rule_log_rewrite node {
 
 proc rule_ln_exp node {
     if $node != 0 and nd_kind[$node] == K.Ln and nd_kind[nd_a[$node]] == K.Exp {
-        rule_ln_exp = nd_a[nd_a[$node]];
+        rule_ln_exp = rule_principal_ln_exp(nd_a[nd_a[$node]]);
     } else {
         rule_ln_exp = 0;
     }
@@ -442,10 +570,13 @@ proc rules_apply node {
     rules_apply = r;
 }
 
+var rs_active = 0;
+
 proc rules_pass root {
     if $root == 0 or err != "" {
         rules_pass = 0;
     } else {
+        rs_active = 1;
         delete rs_val;
         local i = 1;
         until i > node_count {
@@ -462,7 +593,7 @@ proc rules_pass root {
             rs_sp--;
             if st == 0 {
                 rs_push n, 1;
-                if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.PowE {
+                if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.PowE or nd_kind[n] == K.Cmp {
                     rs_push nd_b[n], 0;
                     rs_push nd_a[n], 0;
                 } elif nd_kind[n] == K.Pow {
@@ -492,8 +623,12 @@ proc rules_pass root {
                     mk_pow_expr rs_val[nd_a[n]], rs_val[nd_b[n]];
                     r = mk_pow_expr;
                 } elif k == K.Cmp {
-                    mk_cmp rs_val[nd_a[n]], rs_val[nd_b[n]], nd_num[n];
-                    r = mk_cmp;
+                    if rs_val[nd_a[n]] == nd_a[n] and rs_val[nd_b[n]] == nd_b[n] {
+                        r = n;
+                    } else {
+                        mk_cmp rs_val[nd_a[n]], rs_val[nd_b[n]], nd_num[n];
+                        r = mk_cmp;
+                    }
                 } elif k == K.Bool {
                     r = n;
                 } elif k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.Vec or k == K.List or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
@@ -523,6 +658,7 @@ proc rules_pass root {
         } else {
             rules_pass = rs_val[$root];
         }
+        rs_active = 0;
     }
 }
 

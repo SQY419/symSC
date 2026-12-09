@@ -224,12 +224,97 @@ proc ra_den den {
         mk_pow b, 2; local b2 = mk_pow;
         mk_neg b2; local nb2 = mk_neg;
         mk_add a2, nb2; local d2 = mk_add;
+        local saved_err = err;
         expand_expr d2;
-        if err == "" { d2 = expand_expr; }
-        if err == "" { rules_simplify d2; if err == "" { d2 = rules_simplify; } }
-        mk_pow d2, -1; local inv = mk_pow;
-        mk_mul num, inv;
-        ra_den = mk_mul;
+        if err == "" { d2 = expand_expr; } else { err = saved_err; }
+        if err == "" { rules_simplify d2; if err == "" { d2 = rules_simplify; } else { err = saved_err; } }
+        if is_zero(d2) {
+            local base = b;
+            if nd_kind[a] == K.Sqrt and nd_kind[b] != K.Sqrt { base = a; }
+            local eq_zero = -1;
+            local sum_s = $den;
+            expand_expr sum_s;
+            if err == "" { sum_s = expand_expr; } else { err = saved_err; }
+            if err == "" { rules_simplify sum_s; if err == "" { sum_s = rules_simplify; } else { err = saved_err; } }
+            if is_zero(sum_s) {
+                eq_zero = 1;
+            } else {
+                local diff_s = num;
+                expand_expr diff_s;
+                if err == "" { diff_s = expand_expr; } else { err = saved_err; }
+                if err == "" { rules_simplify diff_s; if err == "" { diff_s = rules_simplify; } else { err = saved_err; } }
+                if is_zero(diff_s) {
+                    eq_zero = 0;
+                }
+            }
+            if eq_zero == -1 {
+                env_clear;
+                eval_expr a;
+                local oka = (err == "") and is_finite_num(eval_expr);
+                local va = eval_expr;
+                err = saved_err;
+                eval_expr b;
+                local okb = (err == "") and is_finite_num(eval_expr);
+                local vb = eval_expr;
+                err = saved_err;
+                if oka and okb {
+                    local sv = abs(va + vb);
+                    local dv = abs(va - vb);
+                    if sv < dv { eq_zero = 1; }
+                    elif dv < sv { eq_zero = 0; }
+                    elif sv == 0 and dv == 0 { eq_zero = 1; }
+                } elif cx_needs($den) {
+                    cx_pair a;
+                    local coka = (err == "") and cx_pok;
+                    local ar = cx_pr; local ai = cx_pi;
+                    err = saved_err;
+                    cx_pair b;
+                    local cokb = (err == "") and cx_pok;
+                    local br = cx_pr; local bi = cx_pi;
+                    err = saved_err;
+                    if coka and cokb {
+                        eval_expr ar; local ok_ar = (err == ""); local var_v = eval_expr; err = saved_err;
+                        eval_expr ai; local ok_ai = (err == ""); local vai_v = eval_expr; err = saved_err;
+                        eval_expr br; local ok_br = (err == ""); local vbr_v = eval_expr; err = saved_err;
+                        eval_expr bi; local ok_bi = (err == ""); local vbi_v = eval_expr; err = saved_err;
+                        if ok_ar and ok_ai and ok_br and ok_bi {
+                            local csv = abs(var_v + vbr_v) + abs(vai_v + vbi_v);
+                            local cdv = abs(var_v - vbr_v) + abs(vai_v - vbi_v);
+                            if csv < cdv { eq_zero = 1; }
+                            elif cdv < csv { eq_zero = 0; }
+                            elif csv == 0 and cdv == 0 { eq_zero = 1; }
+                        }
+                    }
+                }
+            }
+            if eq_zero == 1 {
+                mk_undef;
+                ra_den = mk_undef;
+            } elif eq_zero == 0 {
+                if nd_kind[base] == K.Sqrt {
+                    local u = nd_a[base];
+                    mk_num 2, 1;
+                    mk_mul mk_num, u;
+                    local den2 = mk_mul;
+                    mk_pow den2, -1;
+                    mk_mul base, mk_pow;
+                    ra_den = mk_mul;
+                } else {
+                    mk_num 1, 2;
+                    mk_pow base, -1;
+                    mk_mul mk_num, mk_pow;
+                    ra_den = mk_mul;
+                }
+            } else {
+                ra_den = 0;
+            }
+        } elif nd_kind[d2] == K.UN {
+            ra_den = 0;
+        } else {
+            mk_pow d2, -1; local inv = mk_pow;
+            mk_mul num, inv;
+            ra_den = mk_mul;
+        }
         }
     }
     }

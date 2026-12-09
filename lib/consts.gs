@@ -22,13 +22,16 @@ var MAX_OUTPUT = 24576;
 var MAX_DIFF_ORDER = 1024;
 var MAX_SERIES_ORDER = 64;
 var MAX_SUM_RANGE = 10000;
+var MAX_LIST_RANGE = 1024;
 var MAX_VM_STEPS = 100000;
 var unlimited_mode = false;
 
-var err = 0;
-var cas_result = 0;
+var err = "";
+var cas_result = "";
 var cas_help = false;
 var cas_empty = false;
+var cas_busy = false;
+var cas_epoch = 0;
 
 var node_count = 1;
 var lex_ok = true;

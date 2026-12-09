@@ -30,7 +30,7 @@ def ttf_font(size):
     return _ttf_cache[key]
 
 def parse_path(d):
-    toks = re.findall(r'[MLQHVCZmlqhvc]|-?\d*\.?\d+', d)
+    toks = re.findall(r'[MLQHVCZmlqhvcz]|-?\d*\.?\d+', d)
     i = 0; cmd = None; cur = (0,0); start = (0,0); pts = []; sub = []
     def num():
         nonlocal i
@@ -44,6 +44,8 @@ def parse_path(d):
             continue
         if cmd in 'Mm':
             x, y = num(), num()
+            if cmd == 'm':
+                x += cur[0]; y += cur[1]
             if sub: sub.append(start); pts.append(sub); sub = []
             cur = start = (x, y); sub = [cur]
             cmd = 'L' if cmd == 'M' else 'l'
@@ -73,6 +75,8 @@ def parse_path(d):
         elif cmd in 'Qq':
             x1, y1, x, y = num(), num(), num(), num()
             p0 = cur
+            if cmd == 'q':
+                x1 += p0[0]; y1 += p0[1]; x += p0[0]; y += p0[1]
             for k in range(1, 13):
                 t = k / 12
                 xx = (1-t)**2*p0[0] + 2*(1-t)*t*x1 + t*t*x

@@ -108,6 +108,8 @@ NATIVES = {
     "integ_asin_form": 2, "integ_sqrt_quad": 2, "integ_atan_form": 2, "integ_x_over_sqrt": 2,
     # --- lsolve augmented-matrix preparation
     "lsolve_load": 1,
+    # --- v2 safety & math helpers (aligned with lib/vm.gs)
+    "sgn": 1, "is_finite": 1, "num_cmp_lt1": 1, "is_unlimited": 0, "nt_len": 1, "sys_check_param": 1,
 }
 
 KINDS = [
@@ -115,6 +117,7 @@ KINDS = [
     "Log", "Sqrt", "Abs", "Asin", "Acos", "Atan", "Pi", "E", "Float",
     "PowE", "UN", "Inf", "Unknown", "Sgn", "Big", "Vec", "List", "Approx",
     "BigFloat", "Length", "UnitV", "Transpose", "Det", "Cmp", "Bool", "Nil",
+    "I",
 ]
 KIND = {k: i for i, k in enumerate(KINDS)}
 KINDU = {k.upper(): i for i, k in enumerate(KINDS)}
@@ -124,6 +127,13 @@ OPMAP = {
     "==": OP_EQ, "!=": OP_NE, "<": OP_LT, "<=": OP_LE, ">": OP_GT,
     ">=": OP_GE,
 }
+
+
+MAX_SAFE = 9007199254740991
+
+
+def is_reserved_kind(name):
+    return name.startswith("K_") and name[2:] in KINDU
 
 
 def fail(msg):
@@ -172,7 +182,10 @@ def lex(src, path):
             j = i
             while j < n and src[j].isdigit():
                 j += 1
-            toks.append(Tok("num", int(src[i:j]), line, col))
+            val = int(src[i:j])
+            if val > MAX_SAFE:
+                fail("%s:%d:%d: integer literal %d exceeds IEEE-754 MAX_SAFE (%d); use string literal" % (path, line, col, val, MAX_SAFE))
+            toks.append(Tok("num", val, line, col))
             col += j - i
             i = j
         elif c == '"':
@@ -181,7 +194,7 @@ def lex(src, path):
             while j < n and src[j] != '"':
                 if src[j] == "\\" and j + 1 < n:
                     j += 1
-                    out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(src[j], src[j]))
+                    out.append({"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}.get(src[j], src[j]))
                 else:
                     out.append(src[j])
                 j += 1
@@ -456,36 +469,35 @@ class Compiler:
         self.code[pos] = label
 
     def slot(self, name):
-        if name not in self.locals:
-            fail("%s: assignment to undeclared variable %r" % (self.path, name))
-        return self.locals[name]
+        for scope in reversed(self.scope_stack):
+            if name in scope:
+                return scope[name]
+        fail("%s: undeclared variable %r" % (self.path, name))
 
-    def collect_locals(self, params, stmts):
-        names = list(params)
-        def walk(ss):
-            for s in ss:
-                if s[0] == "let":
-                    if s[1] not in names:
-                        names.append(s[1])
-                elif s[0] == "if":
-                    walk(s[2])
-                    if s[3] is not None:
-                        walk(s[3])
-                elif s[0] == "while":
-                    walk(s[2])
-        walk(stmts)
-        return names
+    def compile_block(self, stmts):
+        self.scope_stack.append({})
+        for x in stmts:
+            self.stmt(x)
+        self.scope_stack.pop()
 
     def compile(self):
         for fi, (name, params, body) in enumerate(self.funcs):
-            fidx = fi + 1
             self.fn_addr[fi] = self.here()
             self.fn_argc[fi] = len(params)
-            locs = self.collect_locals(params, body)
-            self.fn_lc[fi] = len(locs)
-            self.locals = {n: i for i, n in enumerate(locs)}
+            self.scope_stack = [{}]
+            self.next_slot = 0
+            self.max_slots = 0
+            for p in params:
+                if is_reserved_kind(p):
+                    fail("%s: function %r param %r shadows reserved constant" % (self.path, name, p))
+                if p in self.scope_stack[-1]:
+                    fail("%s: function %r duplicate param %r" % (self.path, name, p))
+                self.scope_stack[-1][p] = self.next_slot
+                self.next_slot += 1
+            self.max_slots = self.next_slot
             for s in body:
                 self.stmt(s)
+            self.fn_lc[fi] = self.max_slots
             self.emit(OP_PUSH_I, 0)
             self.emit(OP_RET)
         self.entry_addrs = [(name, self.fidx[name]) for name in self.entries]
@@ -494,11 +506,25 @@ class Compiler:
     def stmt(self, s):
         k = s[0]
         if k == "let":
-            self.expr(s[2])
-            self.emit(OP_STORE_L, self.slot(s[1]))
+            name, e = s[1], s[2]
+            if is_reserved_kind(name):
+                fail("%s: cannot declare reserved constant %r" % (self.path, name))
+            if name in self.scope_stack[-1]:
+                fail("%s: duplicate declaration %r in same block" % (self.path, name))
+            self.expr(e)
+            slot_idx = self.next_slot
+            self.next_slot += 1
+            if self.next_slot > self.max_slots:
+                self.max_slots = self.next_slot
+            self.scope_stack[-1][name] = slot_idx
+            self.emit(OP_STORE_L, slot_idx)
         elif k == "assign":
-            self.expr(s[2])
-            self.emit(OP_STORE_L, self.slot(s[1]))
+            name, e = s[1], s[2]
+            if is_reserved_kind(name):
+                fail("%s: cannot assign to reserved constant %r" % (self.path, name))
+            slot_idx = self.slot(name)
+            self.expr(e)
+            self.emit(OP_STORE_L, slot_idx)
         elif k == "return":
             self.expr(s[1])
             self.emit(OP_RET)
@@ -511,13 +537,11 @@ class Compiler:
         elif k == "if":
             self.expr(s[1])
             jz = self.emit(OP_JZ)
-            for x in s[2]:
-                self.stmt(x)
+            self.compile_block(s[2])
             if s[3] is not None:
                 jmp = self.emit(OP_JMP)
                 self.patch(jz, self.here())
-                for x in s[3]:
-                    self.stmt(x)
+                self.compile_block(s[3])
                 self.patch(jmp, self.here())
             else:
                 self.patch(jz, self.here())
@@ -525,8 +549,7 @@ class Compiler:
             start = self.here()
             self.expr(s[1])
             jz = self.emit(OP_JZ)
-            for x in s[2]:
-                self.stmt(x)
+            self.compile_block(s[2])
             self.emit(OP_JMP, start)
             self.patch(jz, self.here())
         else:
@@ -535,12 +558,14 @@ class Compiler:
     def expr(self, e):
         k = e[0]
         if k == "num":
+            if abs(e[1]) > MAX_SAFE:
+                fail("%s: integer literal %d exceeds IEEE-754 MAX_SAFE (%d)" % (self.path, e[1], MAX_SAFE))
             self.emit(OP_PUSH_I, e[1])
         elif k == "str":
             self.emit(OP_PUSH_K, self.const(e[1]))
         elif k == "var":
             name = e[1]
-            if name.startswith("K_") and name[2:] in KINDU:
+            if is_reserved_kind(name):
                 self.emit(OP_PUSH_I, KINDU[name[2:]])
             else:
                 self.emit(OP_LOAD_L, self.slot(name))
@@ -551,12 +576,26 @@ class Compiler:
             op = e[1]
             if op == "&&":
                 self.expr(e[2])
+                self.emit(OP_DUP)
+                jz = self.emit(OP_JZ)
+                self.emit(OP_POP)
                 self.expr(e[3])
-                self.emit(OP_AND)
+                self.emit(OP_NOT)
+                self.emit(OP_NOT)
+                self.patch(jz, self.here())
             elif op == "||":
                 self.expr(e[2])
+                self.emit(OP_DUP)
+                jnz = self.emit(OP_JNZ)
+                self.emit(OP_POP)
                 self.expr(e[3])
-                self.emit(OP_OR)
+                self.emit(OP_NOT)
+                self.emit(OP_NOT)
+                jmp = self.emit(OP_JMP)
+                self.patch(jnz, self.here())
+                self.emit(OP_POP)
+                self.emit(OP_PUSH_I, 1)
+                self.patch(jmp, self.here())
             else:
                 self.expr(e[2])
                 self.expr(e[3])
@@ -588,7 +627,7 @@ def gs_list(name, items, per_line=40):
     chunk = []
     for it in items:
         if isinstance(it, str):
-            s = it.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+            s = it.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
             chunk.append('"%s"' % s)
         else:
             chunk.append(str(it))
@@ -654,10 +693,16 @@ def main(argv):
     while i < len(argv):
         a = argv[i]
         if a in ("-o", "--out"):
+            if i + 1 >= len(argv):
+                fail("option %s requires an argument" % a)
             i += 1; out = argv[i]
         elif a == "--ids":
+            if i + 1 >= len(argv):
+                fail("option %s requires an argument" % a)
             i += 1; ids = argv[i]
         elif a == "--entry":
+            if i + 1 >= len(argv):
+                fail("option %s requires an argument" % a)
             i += 1; entries.append(argv[i])
         elif a == "--dump":
             show = True
