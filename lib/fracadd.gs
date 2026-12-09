@@ -128,8 +128,9 @@ proc combine_fractions root {
             mk_num 1, 1;
             local common = mk_num;
             delete fa_uniq;
+            local big_den_cnt = 0;
             i = 1;
-            until i > length(fa_dens) {
+            until i > length(fa_dens) or big_den_cnt > 4 {
                 local found = false;
                 local j = 1;
                 until j > length(fa_uniq) or found {
@@ -138,47 +139,55 @@ proc combine_fractions root {
                 }
                 if found == false {
                     add fa_dens[i] to fa_uniq;
-                    mk_mul common, fa_dens[i];
+                    local fd = fa_dens[i];
+                    if nd_kind[fd] == K.Big or (nd_kind[fd] == K.Pow and nd_kind[nd_a[fd]] == K.Big) {
+                        big_den_cnt++;
+                    }
+                    mk_mul common, fd;
                     common = mk_mul;
                 }
                 i++;
             }
-            mk_num 0, 1;
-            local sum = mk_num;
-            i = 1;
-            until i > length(fa_nums) {
-                local term = 0;
-                if nd_sig[fa_dens[i]] == nd_sig[common] {
-                    term = fa_nums[i];
-                } else {
-                    mk_pow fa_dens[i], -1;
-                    local inv = mk_pow;
-                    mk_mul fa_nums[i], common;
-                    local base = mk_mul;
-                    mk_mul base, inv;
-                    term = mk_mul;
+            if big_den_cnt > 4 {
+                combine_fractions = 0;
+            } else {
+                mk_num 0, 1;
+                local sum = mk_num;
+                i = 1;
+                until i > length(fa_nums) {
+                    local term = 0;
+                    if nd_sig[fa_dens[i]] == nd_sig[common] {
+                        term = fa_nums[i];
+                    } else {
+                        mk_pow fa_dens[i], -1;
+                        local inv = mk_pow;
+                        mk_mul fa_nums[i], common;
+                        local base = mk_mul;
+                        mk_mul base, inv;
+                        term = mk_mul;
+                    }
+                    mk_add sum, term;
+                    sum = mk_add;
+                    i++;
                 }
-                mk_add sum, term;
-                sum = mk_add;
-                i++;
-            }
-            rules_simplify sum;
-            if err == "" { sum = rules_simplify; }
-            if fa_sum_has_mul(sum) {
-                expand_expr sum;
-                if err == "" { sum = expand_expr; }
                 rules_simplify sum;
                 if err == "" { sum = rules_simplify; }
+                if fa_sum_has_mul(sum) {
+                    expand_expr sum;
+                    if err == "" { sum = expand_expr; }
+                    rules_simplify sum;
+                    if err == "" { sum = rules_simplify; }
+                }
+                if err == "" { sum = rules_simplify; }
+                mk_pow common, -1;
+                local invc = mk_pow;
+                mk_mul sum, invc;
+                if err == "" {
+                    combine_fractions = mk_mul;
+                    frac_combined = true;
+                }
+                else { combine_fractions = 0; }
             }
-            if err == "" { sum = rules_simplify; }
-            mk_pow common, -1;
-            local invc = mk_pow;
-            mk_mul sum, invc;
-            if err == "" {
-                combine_fractions = mk_mul;
-                frac_combined = true;
-            }
-            else { combine_fractions = 0; }
         }
     }
 }
@@ -281,6 +290,13 @@ proc frn_collect_terms src {
 
 # Scale every term of the Add by q and return the new Add.
 func frn_scale_terms(q) {
+    if $q <= 0 { return 0; }
+    local limit = floor(MAX_SAFE / $q);
+    local j = 1;
+    until j > length(frn_terms) {
+        if abs(frn_cn[j]) > limit { return 0; }
+        j++;
+    }
     local acc = 0;
     local i = 1;
     until i > length(frn_terms) {
@@ -300,12 +316,14 @@ func frn_scale_terms(q) {
             } else {
                 mk_num cn, cd;
                 local cnode = mk_num;
+                if cnode == 0 or err != "" { return 0; }
                 mk_mul cnode, rest;
                 t = mk_mul;
             }
         }
-        if t == 0 { return 0; }
+        if t == 0 or err != "" { return 0; }
         if acc == 0 { acc = t; } else { mk_add acc, t; acc = mk_add; }
+        if acc == 0 or err != "" { return 0; }
         i++;
     }
     return acc;
@@ -313,7 +331,7 @@ func frn_scale_terms(q) {
 
 func frac_ratio_norm(root) {
     local orig = $root;
-    if $root == 0 { return 0; }
+    if $root == 0 or err != "" { return 0; }
     delete frn_val;
     delete frn_node;
     delete frn_state;
@@ -380,6 +398,7 @@ func frac_ratio_norm(root) {
 # numerator into the denominator.
 func frn_apply(m) {
     local out = $m;
+    if out == 0 or err != "" { return out; }
     delete frn_facs;
     add out to frn_facs;
     local fi = 1;
@@ -418,6 +437,7 @@ func frn_apply(m) {
         if nd_kind[cf] == K.Num {
             rn = rn * nd_num[cf];
             rd = rd * nd_den[cf];
+            if abs(rn) > 1000000000 or rd > 1000000000 { return out; }
         } else {
             add cf to frn_keep;
         }
@@ -432,6 +452,7 @@ func frn_apply(m) {
         delete frn_num;
         if rn != 1 or length(frn_keep) == 0 {
             mk_num rn, 1;
+            if err != "" { err = ""; return out; }
             add mk_num to frn_num;
         }
         fi = 1;
@@ -440,6 +461,7 @@ func frn_apply(m) {
             fi++;
         }
         mk_num rd, 1;
+        if err != "" { err = ""; return out; }
         add mk_num to frn_den;
     }
     # Locate the single Add factor in the numerator.
@@ -460,7 +482,6 @@ func frn_apply(m) {
     delete frn_cn;
     delete frn_cd;
     delete frn_rest;
-    delete frn_cn;
     local q = 1;
     i = 1;
     until i > length(frn_terms) {
@@ -487,28 +508,31 @@ func frn_apply(m) {
         add cd to frn_cd;
         add rest to frn_rest;
         local lg = gcd_i(cd, q);
-        q = floor(cd / lg) * q;
-        if q > 1000000 { return out; }
+        local step = floor(cd / lg);
+        if step > floor(1000000 / q) { return out; }
+        q = step * q;
         i++;
     }
     if q <= 1 { return out; }
     local scaled = frn_scale_terms(q);
-    if scaled == 0 { return out; }
+    if scaled == 0 or err != "" { err = ""; return out; }
     # Rebuild: product of numerator factors with the scaled Add, over the
     # old denominator times q.
     local num = 0;
     fi = 1;
-    until fi > length(frn_num) {
+    until fi > length(frn_num) or err != "" {
         local h = frn_num[fi];
         if fi == add_i { h = scaled; }
         if num == 0 { num = h; } else { mk_mul num, h; num = mk_mul; }
         fi++;
     }
+    if err != "" { err = ""; return out; }
     local den = 0;
     mk_num q, 1;
+    if err != "" { err = ""; return out; }
     den = mk_num;
     fi = 1;
-    until fi > length(frn_den) {
+    until fi > length(frn_den) or err != "" {
         local e = frn_den[fi];
         local u = 0;
         if nd_kind[e] == K.Num {
@@ -523,10 +547,10 @@ func frn_apply(m) {
             mk_pow_expr nd_a[e], ne;
             u = mk_pow_expr;
         }
-        if u != 0 { mk_mul den, u; den = mk_mul; }
+        if err == "" and u != 0 { mk_mul den, u; den = mk_mul; }
         fi++;
     }
-    if num == 0 or den == 0 { return out; }
+    if err != "" or num == 0 or den == 0 { err = ""; return out; }
     mk_pow den, -1;
     local inv = mk_pow;
     mk_mul num, inv;

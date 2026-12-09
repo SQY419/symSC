@@ -28,6 +28,49 @@ native isone(a);
 native isnum(a);
 native nden(a);
 native nnum(a);
+native sign(a);
+native nt_dec(e);
+native nt_cmp(a, b);
+native sys_eval(e, v1, x1, v2, x2);
+native sys_eval_ok();
+
+fn sum_is_finite(v) {
+    if (v == "NaN" || v == "Infinity" || v == "-Infinity") {
+        return 0;
+    }
+    return 1;
+}
+
+fn sum_sign_val(x) {
+    let s = sign(x);
+    if (s == 1 || s == -1 || s == 0) {
+        return s;
+    }
+    if (nk(x) == K_BIG) {
+        let d = nt_dec(x);
+        if (nt_cmp(d, "0") > 0) { return 1; }
+        if (nt_cmp(d, "0") < 0) { return -1; }
+        return 0;
+    }
+    let fv = sys_eval(x, "_sa", 0, "_sb", 0);
+    if (sys_eval_ok() == 1 && sum_is_finite(fv) == 1) {
+        if (fv > 1/1000000000000) { return 1; }
+        if (fv < 0 - 1/1000000000000) { return -1; }
+    }
+    return 4;
+}
+
+fn poly_lead_coef() {
+    let k = sym_deg();
+    while (k >= 0) {
+        let c = sym_coef(k);
+        if (iszero(c) == 0) {
+            return c;
+        }
+        k = k - 1;
+    }
+    return 0;
+}
 
 fn power_sum(p, n) {
     let total = mknum(0, 1);
@@ -63,6 +106,26 @@ fn poly_sum(e, b, en, v) {
     if (sym_deg() > 16) {
         return 0;
     }
+    if (isinf(b) == 1) {
+        return 0;
+    }
+    if (isinf(en) == 1) {
+        if (sign(en) <= 0) {
+            return 0;
+        }
+        let lc = poly_lead_coef();
+        if (lc == 0) {
+            return mknum(0, 1);
+        }
+        let sc = sum_sign_val(lc);
+        if (sc == 1) {
+            return mkinf(1);
+        }
+        if (sc == -1) {
+            return mkinf(-1);
+        }
+        return 0;
+    }
     let se = sum_to(en);
     let bm = mkadd(b, mkneg(mknum(1, 1)));
     let sb = sum_to(bm);
@@ -70,8 +133,11 @@ fn poly_sum(e, b, en, v) {
 }
 
 fn bpow(base, ex) {
-    if (isnum(base) == 1 && isnum(ex) == 1) {
-        return sym_pow(base, nnum(ex));
+    if (nk(ex) == K_NUM && nden(ex) == 1) {
+        let r = sym_pow(base, nnum(ex));
+        if (r != 0) {
+            return r;
+        }
     }
     return mkpowexpr(base, ex);
 }
@@ -178,12 +244,53 @@ fn exp_ratio(f, v) {
 }
 
 fn geo_ratio_ok(r) {
-    if (isnum(r) == 0) {
+    let k = nk(r);
+    if (k == K_NUM) {
+        let nn = nnum(r);
+        let dd = nden(r);
+        if (nn < dd && nn > (0 - dd)) {
+            return 1;
+        }
         return 0;
     }
-    let v = nnum(r) / nden(r);
-    if (v < 1 && v > -1) {
+    if (k == K_BIG || k == K_PI || k == K_E) {
+        return 0;
+    }
+    let v = sys_eval(r, "_sa", 0, "_sb", 0);
+    if (sys_eval_ok() == 1 && sum_is_finite(v) == 1) {
+        if (v < 1 - 1/1000000000000 && v > (0 - 1) + 1/1000000000000) {
+            let dm = sym_simp(mkadd(r, mknum(-1, 1)));
+            let dp = sym_simp(mkadd(r, mknum(1, 1)));
+            if (dm != 0 && iszero(dm) == 0 && dp != 0 && iszero(dp) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+fn geo_ratio_gt1(r) {
+    let k = nk(r);
+    if (k == K_NUM) {
+        if (nnum(r) > nden(r)) {
+            return 1;
+        }
+        return 0;
+    }
+    if (k == K_PI || k == K_E) {
         return 1;
+    }
+    if (k == K_BIG) {
+        if (nt_cmp(nt_dec(r), "1") > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    let v = sys_eval(r, "_sa", 0, "_sb", 0);
+    if (sys_eval_ok() == 1 && sum_is_finite(v) == 1) {
+        if (v > 1 + 1/1000000000000) {
+            return 1;
+        }
     }
     return 0;
 }
@@ -226,10 +333,23 @@ fn ag_sum(poly, base, b, en, v) {
         return 0;
     }
     if (isinf(en) == 1) {
+        if (sign(en) <= 0) {
+            return 0;
+        }
         if (geo_ratio_ok(base) == 0) {
             # Numeric ratio r > 1: the terms grow without bound.
-            if (isnum(base) == 1 && nnum(base) / nden(base) > 1) {
-                return mkinf(1);
+            if (geo_ratio_gt1(base) == 1) {
+                let lc = poly_lead_coef();
+                if (lc == 0) {
+                    return mknum(0, 1);
+                }
+                let sc = sum_sign_val(lc);
+                if (sc == 1) {
+                    return mkinf(1);
+                }
+                if (sc == -1) {
+                    return mkinf(-1);
+                }
             }
             return 0;
         }
@@ -288,6 +408,10 @@ fn geo_sum(e, b, en, v) {
 }
 
 fn sum_any(e, b, en, v) {
+    let p = poly_sum(e, b, en, v);
+    if (p != 0) {
+        return p;
+    }
     if (nk(e) == K_ADD) {
         let ra = sum_any(na(e), b, en, v);
         if (ra == 0) {
@@ -298,10 +422,6 @@ fn sum_any(e, b, en, v) {
             return 0;
         }
         return mkadd(ra, rb);
-    }
-    let p = poly_sum(e, b, en, v);
-    if (p != 0) {
-        return p;
     }
     return geo_sum(e, b, en, v);
 }

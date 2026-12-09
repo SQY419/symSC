@@ -74,10 +74,21 @@ function step(n) { for (let i = 0; i < n && i < n; i++) vm.runtime._step(); }
   const dbg = printer && Object.values(printer.variables).find(v => v.name === 'restex_debug');
   const rec = dbg ? dbg.value.slice() : [];
   let piSize = 0, baseSize = 0;
-  for (let i = 0; i < rec.length; i++) {
-    if (rec[i] !== 'T') continue;
-    if (rec[i + 1] === 'pi') piSize = Number(rec[i + 4]);
-    if (rec[i + 1] === '2') baseSize = Number(rec[i + 4]);
+  for (let i = 0; i < rec.length; ) {
+    if (rec[i] === 'G') {
+      if (rec[i + 1] === 'pi') piSize = Number(rec[i + 6]);
+      i += 8;
+    } else if (rec[i] === 'T') {
+      if (rec[i + 1] === 'pi') piSize = Number(rec[i + 4]);
+      if (rec[i + 1] === '2') baseSize = Number(rec[i + 4]);
+      i += 6;
+    } else if (rec[i] === 'L') {
+      i += 6;
+    } else if (rec[i] === 'F') {
+      i += 8;
+    } else {
+      i += 1;
+    }
   }
   if (!(piSize > 0 && baseSize > piSize)) {
     fail('2^\\pi did not put pi in the exponent (base=' + baseSize + ' script=' + piSize + ')');

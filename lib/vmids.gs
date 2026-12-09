@@ -35,6 +35,7 @@ var K_DET = 32;
 var K_CMP = 33;
 var K_BOOL = 34;
 var K_NIL = 35;
+var K_I = 36;
 var NAT_NK = 1;
 var NAT_NA = 2;
 var NAT_NB = 3;
@@ -204,6 +205,12 @@ var NAT_INTEG_SQRT_QUAD = 166;
 var NAT_INTEG_ATAN_FORM = 167;
 var NAT_INTEG_X_OVER_SQRT = 168;
 var NAT_LSOLVE_LOAD = 169;
+var NAT_SGN = 170;
+var NAT_IS_FINITE = 171;
+var NAT_NUM_CMP_LT1 = 172;
+var NAT_IS_UNLIMITED = 173;
+var NAT_NT_LEN = 174;
+var NAT_SYS_CHECK_PARAM = 175;
 var OP_HALT = 0;
 var OP_PUSH_K = 1;
 var OP_PUSH_I = 2;
@@ -238,5 +245,5 @@ list vm_nat_argc = [
 0,1,0,1,2,0,1,0,0,0,2,3,1,2,2,1,0,1,0,1,1,2,0,1,2,1,2,1,3,1,2,0,0,0,0,0,0,1,0,2,
 0,0,0,0,4,4,3,3,5,0,2,1,2,1,1,2,0,1,2,1,2,2,3,1,3,1,3,2,1,4,2,4,1,1,1,1,1,1,1,2,
 2,2,2,2,2,2,2,1,1,3,3,3,0,1,1,2,1,2,0,0,2,0,2,1,1,1,2,2,2,2,2,3,2,0,1,0,0,0,2,1,
-1,1,0,1,2,2,2,2,1
+1,1,0,1,2,2,2,2,1,1,1,1,0,1,1
 ];

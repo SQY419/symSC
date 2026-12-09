@@ -9,6 +9,299 @@
 # representation the rest of the CAS sees as ordinary nodes.
 
 list cx_scan_stk;
+list cx_nr_stk;
+list cx_ev_node;
+list cx_ev_state;
+list cx_ev_val;
+list cx_ev_rad;
+
+func cx_bad_num(x) {
+    return $x == "NaN" or $x == "Infinity" or $x == "-Infinity" or ($x != 0 and abs($x) / 10 == abs($x));
+}
+
+func cx_is_const_real(root) {
+    if $root == 0 { return false; }
+    delete cx_nr_stk;
+    local sp = 1;
+    add $root to cx_nr_stk;
+    until sp == 0 {
+        local x = cx_nr_stk[sp];
+        sp--;
+        if x == 0 { return false; }
+        local k = nd_kind[x];
+        if k == K.Num or k == K.Float or k == K.Big or k == K.BigFloat or k == K.Pi or k == K.E {
+            # valid real constant atom
+        } elif k == K.Var and is_big(x) {
+            # valid big integer constant
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(cx_nr_stk) { add nd_b[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(cx_nr_stk) { add nd_a[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn {
+            sp++;
+            if sp > length(cx_nr_stk) { add nd_a[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_a[x]; }
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+func cx_real_sign(id) {
+    if $id == 0 { return 4; }
+    sign_of $id;
+    local s = sign_of;
+    if s != 4 { return s; }
+    if err != "" { return 4; }
+    if cx_is_const_real($id) == false { return 4; }
+    delete cx_ev_node;
+    delete cx_ev_state;
+    delete cx_ev_val;
+    delete cx_ev_rad;
+    local sp = 1;
+    local rp = 0;
+    add $id to cx_ev_node;
+    add 0 to cx_ev_state;
+    local ok = true;
+    local eps = 0.000000000001;
+    until sp == 0 or not ok {
+        local n = cx_ev_node[sp];
+        local st = cx_ev_state[sp];
+        sp--;
+        local k = nd_kind[n];
+        if st == 0 {
+            sp++;
+            if sp > length(cx_ev_node) { add n to cx_ev_node; add 1 to cx_ev_state; }
+            else { cx_ev_node[sp] = n; cx_ev_state[sp] = 1; }
+            if k == K.Add or k == K.Mul or k == K.PowE {
+                sp++;
+                if sp > length(cx_ev_node) { add nd_b[n] to cx_ev_node; add 0 to cx_ev_state; }
+                else { cx_ev_node[sp] = nd_b[n]; cx_ev_state[sp] = 0; }
+                sp++;
+                if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
+                else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn {
+                sp++;
+                if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
+                else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }
+            }
+        } else {
+            local v = 0;
+            local r = 0;
+            if k == K.Num {
+                v = nd_num[n] / nd_den[n];
+                if nd_den[n] == 1 { r = 0; } else { r = eps * abs(v); }
+            } elif k == K.Float {
+                v = nd_num[n];
+                if cx_bad_num(v) { ok = false; } else { r = eps * abs(v); }
+            } elif k == K.Big or (k == K.Var and is_big(n)) {
+                v = nd_txt[n] + 0;
+                if cx_bad_num(v) { ok = false; } else { r = eps * abs(v); }
+            } elif k == K.BigFloat {
+                v = nd_num[n] * antiln(nd_den[n] * ln(10));
+                if cx_bad_num(v) { ok = false; } else { r = eps * abs(v); }
+            } elif k == K.Pi {
+                v = 3.141592653589793;
+                r = 0.00000000000001;
+            } elif k == K.E {
+                v = 2.718281828459045;
+                r = 0.00000000000001;
+            } elif k == K.Add or k == K.Mul or k == K.PowE {
+                if rp < 2 { ok = false; }
+                else {
+                    local vb = cx_ev_val[rp];
+                    local rb = cx_ev_rad[rp];
+                    rp--;
+                    local va = cx_ev_val[rp];
+                    local ra = cx_ev_rad[rp];
+                    rp--;
+                    if k == K.Add {
+                        v = va + vb;
+                        r = ra + rb + eps * (abs(va) + abs(vb) + abs(v));
+                    } elif k == K.Mul {
+                        v = va * vb;
+                        r = abs(va) * rb + abs(vb) * ra + ra * rb + eps * abs(v);
+                    } elif k == K.PowE {
+                        local eb = nd_b[n];
+                        if nd_kind[eb] == K.Num and nd_den[eb] == 1 {
+                            local e = nd_num[eb];
+                            if e == 0 {
+                                v = 1;
+                                r = 0;
+                            } elif e < 0 and abs(va) <= ra {
+                                ok = false;
+                            } else {
+                                pow_value va, e;
+                                v = pow_value;
+                                if err != "" { err = ""; ok = false; }
+                                elif e > 0 {
+                                    pow_value (abs(va) + ra), e;
+                                    local up = pow_value;
+                                    local loa = abs(va) - ra;
+                                    if loa < 0 { loa = 0; }
+                                    pow_value loa, e;
+                                    local lo = pow_value;
+                                    r = (up - lo) + eps * abs(v);
+                                } else {
+                                    pow_value (abs(va) - ra), e;
+                                    local up = abs(pow_value);
+                                    pow_value (abs(va) + ra), e;
+                                    local lo = abs(pow_value);
+                                    r = (up - lo) + eps * abs(v);
+                                }
+                            }
+                        } elif va - ra <= 0 {
+                            ok = false;
+                        } else {
+                            pow_real_value va, vb;
+                            v = pow_real_value;
+                            if err != "" { err = ""; ok = false; }
+                            else {
+                                local lna = ln(va + ra);
+                                local lnb = ln(va - ra);
+                                local mln = abs(lna);
+                                if abs(lnb) > mln { mln = abs(lnb); }
+                                local dest = abs(vb) * (ra / (va - ra)) + rb * mln;
+                                if dest > 0.5 { ok = false; }
+                                else { r = abs(v) * (2 * dest + eps) + eps * abs(v); }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if rp < 1 { ok = false; }
+                else {
+                    local va = cx_ev_val[rp];
+                    local ra = cx_ev_rad[rp];
+                    rp--;
+                    if k == K.Pow {
+                        local e = nd_num[n];
+                        if e == 0 {
+                            v = 1;
+                            r = 0;
+                        } elif e < 0 and abs(va) <= ra {
+                            ok = false;
+                        } else {
+                            pow_value va, e;
+                            v = pow_value;
+                            if err != "" { err = ""; ok = false; }
+                            elif e > 0 {
+                                pow_value (abs(va) + ra), e;
+                                local up = pow_value;
+                                local loa = abs(va) - ra;
+                                if loa < 0 { loa = 0; }
+                                pow_value loa, e;
+                                local lo = pow_value;
+                                r = (up - lo) + eps * abs(v);
+                            } else {
+                                pow_value (abs(va) - ra), e;
+                                local up = abs(pow_value);
+                                pow_value (abs(va) + ra), e;
+                                local lo = abs(pow_value);
+                                r = (up - lo) + eps * abs(v);
+                            }
+                        }
+                    } elif k == K.Sgn {
+                        if abs(va) <= ra { ok = false; }
+                        elif va > 0 { v = 1; r = 0; }
+                        else { v = -1; r = 0; }
+                    } elif k == K.Sqrt {
+                        if va - ra < 0 { ok = false; }
+                        else {
+                            v = sqrt(va);
+                            r = sqrt(va + ra) - sqrt(va - ra) + eps * v;
+                        }
+                    } elif k == K.Abs {
+                        v = abs(va);
+                        r = ra + eps * v;
+                    } elif k == K.Exp {
+                        v = antiln(va);
+                        if ra > 0.5 { ok = false; }
+                        else { r = antiln(va + ra) - antiln(va - ra) + eps * v; }
+                    } elif k == K.Ln {
+                        if va - ra <= 0 { ok = false; }
+                        else {
+                            v = ln(va);
+                            r = ln(va + ra) - ln(va - ra) + eps * (abs(v) + 1);
+                        }
+                    } elif k == K.Log {
+                        if va - ra <= 0 { ok = false; }
+                        else {
+                            v = log(va);
+                            r = log(va + ra) - log(va - ra) + eps * (abs(v) + 1);
+                        }
+                    } elif k == K.Sin or k == K.Cos {
+                        eval_func k, va;
+                        v = eval_func;
+                        if err != "" { err = ""; ok = false; }
+                        else { r = ra + eps; }
+                    } elif k == K.Tan {
+                        eval_func k, va;
+                        v = eval_func;
+                        if err != "" or cx_bad_num(v) or abs(v) > 100000000 { err = ""; ok = false; }
+                        else {
+                            local d_est = (1 + (abs(v) + 1) * (abs(v) + 1)) * ra;
+                            if d_est > 0.5 { ok = false; }
+                            else { r = d_est + eps * (abs(v) + 1); }
+                        }
+                    } elif k == K.Asin or k == K.Acos {
+                        if abs(va) + ra >= 1 { ok = false; }
+                        else {
+                            eval_func k, va;
+                            v = eval_func;
+                            if err != "" { err = ""; ok = false; }
+                            else { r = ra / sqrt(1 - (abs(va) + ra) * (abs(va) + ra)) + eps; }
+                        }
+                    } elif k == K.Atan {
+                        eval_func k, va;
+                        v = eval_func;
+                        if err != "" { err = ""; ok = false; }
+                        else { r = ra + eps; }
+                    } else {
+                        ok = false;
+                    }
+                }
+            }
+            if ok and (cx_bad_num(v) or cx_bad_num(r)) {
+                ok = false;
+            }
+            if ok {
+                rp++;
+                if rp > length(cx_ev_val) { add v to cx_ev_val; add r to cx_ev_rad; }
+                else { cx_ev_val[rp] = v; cx_ev_rad[rp] = r; }
+            }
+        }
+    }
+    delete cx_ev_node;
+    delete cx_ev_state;
+    if ok and rp == 1 {
+        local fv = cx_ev_val[1];
+        local fr = cx_ev_rad[1];
+        delete cx_ev_val;
+        delete cx_ev_rad;
+        if fv + fr < 0 { return -1; }
+        if fv - fr > 0 { return 1; }
+        return 4;
+    }
+    delete cx_ev_val;
+    delete cx_ev_rad;
+    ap_bf_eval $id;
+    local bf = ap_bf_eval;
+    if err != "" {
+        err = "";
+        return 4;
+    }
+    if bf != 0 and nd_kind[bf] == K.BigFloat and not cx_bad_num(nd_num[bf]) {
+        if nd_num[bf] < 0 { return -1; }
+        if nd_num[bf] > 0 { return 1; }
+    }
+    return 4;
+}
+
+func cx_is_neg_real(id) {
+    return cx_real_sign($id) == -1;
+}
 
 func cx_is_special_unknown(id) {
     if $id == 0 or nd_kind[$id] != K.Unknown { return false; }
@@ -24,16 +317,20 @@ func cx_special_node(id) {
     if k == K.Unknown { return cx_is_special_unknown($id); }
     if k == K.Sqrt {
         local c = nd_a[$id];
-        return nd_kind[c] == K.Num and nd_num[c] < 0;
+        return cx_is_neg_real(c);
     }
     if k == K.Ln or k == K.Log {
         local c = nd_a[$id];
-        return nd_kind[c] == K.Num and nd_num[c] < 0;
+        return cx_is_neg_real(c);
     }
     if k == K.PowE {
         local b = nd_a[$id];
         local e = nd_b[$id];
-        return nd_kind[b] == K.Num and nd_num[b] < 0 and nd_kind[e] == K.Num and nd_den[e] != 1;
+        if cx_is_neg_real(b) == false { return false; }
+        if is_int_node(e) { return false; }
+        if nd_kind[e] == K.Float and nd_num[e] == round(nd_num[e]) { return false; }
+        if nd_kind[e] == K.Num and nd_den[e] != 1 { return true; }
+        return cx_is_const_real(e);
     }
     return false;
 }
@@ -207,11 +504,25 @@ proc cx_pair_pow ar, ai, e {
     }
 }
 
+func cx_neg_clean(x) {
+    mk_neg $x;
+    local r = mk_neg;
+    if nd_kind[$x] == K.Add and r != 0 and err == "" {
+        mk_num -1, 1;
+        local m1 = mk_num;
+        expand_mul m1, $x;
+        if err == "" and expand_mul != 0 {
+            return expand_mul;
+        }
+        err = "";
+    }
+    return r;
+}
+
 proc cx_pair_sqrt ar, ai {
     cx_pair_sqrt = false;
     if is_zero($ai) {
-        sign_of $ar;
-        local s = sign_of;
+        local s = cx_real_sign($ar);
         if s == 1 or s == 2 {
             mk_func K.Sqrt, $ar;
             cx_or = mk_func;
@@ -219,8 +530,7 @@ proc cx_pair_sqrt ar, ai {
             cx_pair_sqrt = true;
         } elif s == -1 or s == 3 {
             cx_or = cx_zero();
-            mk_neg $ar;
-            local na = mk_neg;
+            local na = cx_neg_clean($ar);
             mk_func K.Sqrt, na;
             cx_oi = mk_func;
             cx_pair_sqrt = true;
@@ -230,8 +540,7 @@ proc cx_pair_sqrt ar, ai {
             cx_pair_sqrt = true;
         }
     } else {
-        sign_of $ai;
-        local sb = sign_of;
+        local sb = cx_real_sign($ai);
         if sb == 1 or sb == 2 or sb == -1 or sb == 3 {
             mk_pow $ar, 2;
             local a2 = mk_pow;
@@ -314,10 +623,8 @@ var cx_arg_ok = false;
 
 func cx_arg(ar, ai) {
     cx_arg_ok = false;
-    sign_of $ar;
-    local sa = sign_of;
-    sign_of $ai;
-    local sb = sign_of;
+    local sa = cx_real_sign($ar);
+    local sb = cx_real_sign($ai);
     if is_zero($ai) {
         if is_zero($ar) {
             return 0;
@@ -370,14 +677,25 @@ func cx_arg(ar, ai) {
 }
 
 proc cx_pair_ln ar, ai {
-    mk_pow $ar, 2;
-    local a2 = mk_pow;
-    mk_pow $ai, 2;
-    local b2 = mk_pow;
-    mk_add a2, b2;
-    local r2 = mk_add;
-    mk_func K.Sqrt, r2;
-    local mod = mk_func;
+    local mod = 0;
+    if is_zero($ai) {
+        local sa = cx_real_sign($ar);
+        if sa == 1 or sa == 2 {
+            mod = $ar;
+        } elif sa == -1 or sa == 3 {
+            mod = cx_neg_clean($ar);
+        }
+    }
+    if mod == 0 {
+        mk_pow $ar, 2;
+        local a2 = mk_pow;
+        mk_pow $ai, 2;
+        local b2 = mk_pow;
+        mk_add a2, b2;
+        local r2 = mk_add;
+        mk_func K.Sqrt, r2;
+        mod = mk_func;
+    }
     mk_func K.Ln, mod;
     local re = mk_func;
     if nd_kind[re] == K.UN {

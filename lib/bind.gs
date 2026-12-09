@@ -12,10 +12,10 @@ proc bind_add name, node {
     local nm = norm_ident($name);
     local i = 1;
     local found = 0;
-    until i > bind_count {
+    until i > length(bind_name) {
         if bind_name[i] == nm {
             found = i;
-            i = bind_count + 1;
+            i = length(bind_name) + 1;
         } else {
             i++;
         }
@@ -23,16 +23,17 @@ proc bind_add name, node {
     if found > 0 {
         bind_node[found] = $node;
     } else {
-        bind_count++;
         add nm to bind_name;
         add $node to bind_node;
     }
+    bind_count = length(bind_name);
 }
 
 func bind_lookup(name) {
+    local nm = norm_ident($name);
     local i = 1;
-    until i > bind_count {
-        if bind_name[i] == $name {
+    until i > length(bind_name) {
+        if bind_name[i] == nm {
             return bind_node[i];
         }
         i++;

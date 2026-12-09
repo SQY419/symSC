@@ -721,7 +721,7 @@ proc upoly_exact_quot a, b {
             local shift = dr - db;
             up_set q, shift, f_n, f_d;
             local i = 0;
-            until i > db {
+            until i > db or ok == false {
                 local bi_n = up_n($b, i);
                 local bi_d = up_d($b, i);
                 rat_mul f_n, f_d, bi_n, bi_d;
@@ -855,7 +855,7 @@ proc upoly_to_poly id, base {
             local v = 1;
             until v > pv_count {
                 poly_mono_exp[v] = code % b;
-                code = code / b;
+                code = floor(code / b);
                 v++;
             }
             poly_add_mono out, up_n($id, i), up_d($id, i);
@@ -1050,7 +1050,7 @@ proc u_to_poly base {
             local v = 1;
             until v > pv_count {
                 poly_mono_exp[v] = code % $base;
-                code = code / $base;
+                code = floor(code / $base);
                 v++;
             }
             poly_add_mono out, u_an[i + 1], u_ad[i + 1];
@@ -1140,58 +1140,158 @@ proc poly_shift p, vi, c {
     poly_shift = out;
 }
 
+list poly_gcd_mexp;
+
 proc poly_gcd_via_kron p, q {
-    local d = poly_max_deg($p);
-    local d2 = poly_max_deg($q);
-    if d2 > d {
-        d = d2;
+    delete poly_gcd_mexp;
+    local v = 1;
+    until v > pv_count {
+        add 1000000 to poly_gcd_mexp;
+        v++;
     }
-    local base = d + 1;
-    if base < 2 {
-        base = 2;
-    }
-    local attempts = 0;
-    local result = 0;
-    until attempts >= 3 or result != 0 or poly_ok == false {
-        local c1 = poly_max_code($p, base);
-        local c2 = poly_max_code($q, base);
-        local maxcode = c1;
-        if c2 > maxcode {
-            maxcode = c2;
-        }
-        if maxcode > up_max_kron {
-            poly_ok = false;
-            result = 0;
-        } else {
-            u_reset maxcode + 1;
-            u_load_a $p, base;
-            u_load_b $q, base;
-            local gsteps = 0;
-            until u_db < 0 or gsteps > 200 or poly_ok == false {
-                u_rem;
-                u_copy_b_to_a;
-                u_copy_r_to_b;
-                gsteps++;
+    local t = 1;
+    until t > pt_count {
+        if pt_poly[t] == $p and pt_n[t] != 0 {
+            v = 1;
+            until v > pv_count {
+                local e = pt_exp[(t - 1) * pv_count + v];
+                if e < poly_gcd_mexp[v] { poly_gcd_mexp[v] = e; }
+                v++;
             }
-            u_normalize_a;
-            u_to_poly base;
-            local cand = u_to_poly;
-            poly_strip_monomial cand;
-            local stripped = poly_strip_monomial;
-            poly_monic stripped;
-            stripped = poly_monic;
-            if stripped != 0 and poly_divides_both($p, $q, stripped) {
-                result = stripped;
+        }
+        t++;
+    }
+    local qmin = 0;
+    v = 1;
+    until v > pv_count {
+        qmin = 1000000;
+        t = 1;
+        until t > pt_count {
+            if pt_poly[t] == $q and pt_n[t] != 0 {
+                local e = pt_exp[(t - 1) * pv_count + v];
+                if e < qmin { qmin = e; }
+            }
+            t++;
+        }
+        if qmin < poly_gcd_mexp[v] { poly_gcd_mexp[v] = qmin; }
+        v++;
+    }
+    local has_mono = false;
+    v = 1;
+    until v > pv_count {
+        if poly_gcd_mexp[v] == 1000000 { poly_gcd_mexp[v] = 0; }
+        if poly_gcd_mexp[v] > 0 { has_mono = true; }
+        v++;
+    }
+    local p2 = $p;
+    local q2 = $q;
+    if has_mono {
+        poly_new;
+        p2 = poly_new;
+        t = 1;
+        until t > pt_count {
+            if pt_poly[t] == $p and pt_n[t] != 0 {
+                v = 1;
+                until v > pv_count {
+                    poly_mono_exp[v] = pt_exp[(t - 1) * pv_count + v] - poly_gcd_mexp[v];
+                    v++;
+                }
+                poly_add_mono p2, pt_n[t], pt_d[t];
+            }
+            t++;
+        }
+        poly_new;
+        q2 = poly_new;
+        t = 1;
+        until t > pt_count {
+            if pt_poly[t] == $q and pt_n[t] != 0 {
+                v = 1;
+                until v > pv_count {
+                    poly_mono_exp[v] = pt_exp[(t - 1) * pv_count + v] - poly_gcd_mexp[v];
+                    v++;
+                }
+                poly_add_mono q2, pt_n[t], pt_d[t];
+            }
+            t++;
+        }
+    }
+    local result = 0;
+    if poly_max_deg(p2) == 0 or poly_max_deg(q2) == 0 {
+        poly_const 1, 1;
+        result = poly_const;
+    } else {
+        local d = poly_max_deg(p2);
+        local d2 = poly_max_deg(q2);
+        if d2 > d {
+            d = d2;
+        }
+        local base = d + 1;
+        if base < 2 {
+            base = 2;
+        }
+        local attempts = 0;
+        until attempts >= 3 or result != 0 or err != "" {
+            poly_ok = true;
+            local c1 = poly_max_code(p2, base);
+            local c2 = poly_max_code(q2, base);
+            local maxcode = c1;
+            if c2 > maxcode {
+                maxcode = c2;
+            }
+            if maxcode > up_max_kron {
+                poly_ok = false;
+                result = 0;
             } else {
-                poly_monic cand;
-                cand = poly_monic;
-                if poly_divides_both($p, $q, cand) {
-                    result = cand;
+                u_reset maxcode + 1;
+                u_load_a p2, base;
+                u_load_b q2, base;
+                local gsteps = 0;
+                until u_db < 0 or gsteps > 200 or poly_ok == false {
+                    u_rem;
+                    u_copy_b_to_a;
+                    u_copy_r_to_b;
+                    gsteps++;
+                }
+                u_normalize_a;
+                if poly_ok and err == "" {
+                    u_to_poly base;
+                    local cand = u_to_poly;
+                    poly_monic cand;
+                    cand = poly_monic;
+                    if poly_ok and poly_divides_both(p2, q2, cand) {
+                        result = cand;
+                    } else {
+                        poly_strip_monomial cand;
+                        local stripped = poly_strip_monomial;
+                        poly_monic stripped;
+                        stripped = poly_monic;
+                        if poly_ok and stripped != 0 and poly_divides_both(p2, q2, stripped) {
+                            result = stripped;
+                        }
+                    }
                 }
             }
+            base++;
+            attempts++;
         }
-        base++;
-        attempts++;
+    }
+    if result != 0 and has_mono {
+        poly_new;
+        local out = poly_new;
+        t = 1;
+        until t > pt_count {
+            if pt_poly[t] == result and pt_n[t] != 0 {
+                v = 1;
+                until v > pv_count {
+                    poly_mono_exp[v] = pt_exp[(t - 1) * pv_count + v] + poly_gcd_mexp[v];
+                    v++;
+                }
+                poly_add_mono out, pt_n[t], pt_d[t];
+            }
+            t++;
+        }
+        poly_monic out;
+        result = poly_monic;
     }
     poly_gcd_via_kron = result;
 }

@@ -46,12 +46,12 @@ fn lsolve(mat) {
         }
         if (p <= n) {
             if (p != r) {
-                let j = 1;
-                while (j <= m) {
-                    let tmp = sys_get(r, j);
-                    sys_set(r, j, sys_get(p, j));
-                    sys_set(p, j, tmp);
-                    j = j + 1;
+                let js = 1;
+                while (js <= m) {
+                    let tmp = sys_get(r, js);
+                    sys_set(r, js, sys_get(p, js));
+                    sys_set(p, js, tmp);
+                    js = js + 1;
                 }
                 let tr = sys_rhs(r);
                 sys_set_rhs(r, sys_rhs(p));
@@ -64,18 +64,18 @@ fn lsolve(mat) {
                 j = j + 1;
             }
             sys_set_rhs(r, ls_divq(sys_rhs(r), pivot));
-            let i = 1;
-            while (i <= n) {
-                if (i != r && !iszero(sys_get(i, c))) {
-                    let f = sys_get(i, c);
-                    let j = c;
-                    while (j <= m) {
-                        sys_set(i, j, solve_simp(mkadd(sys_get(i, j), mkneg(mkmul(f, sys_get(r, j))))));
-                        j = j + 1;
+            let ri = 1;
+            while (ri <= n) {
+                if (ri != r && !iszero(sys_get(ri, c))) {
+                    let f = sys_get(ri, c);
+                    let jc = c;
+                    while (jc <= m) {
+                        sys_set(ri, jc, solve_simp(mkadd(sys_get(ri, jc), mkneg(mkmul(f, sys_get(r, jc))))));
+                        jc = jc + 1;
                     }
-                    sys_set_rhs(i, solve_simp(mkadd(sys_rhs(i), mkneg(mkmul(f, sys_rhs(r))))));
+                    sys_set_rhs(ri, solve_simp(mkadd(sys_rhs(ri), mkneg(mkmul(f, sys_rhs(r))))));
                 }
-                i = i + 1;
+                ri = ri + 1;
             }
             r = r + 1;
             rank = rank + 1;
@@ -86,12 +86,12 @@ fn lsolve(mat) {
     let i = rank + 1;
     while (i <= n) {
         let nz = 0;
-        let j = 1;
-        while (j <= m) {
-            if (!iszero(sys_get(i, j))) {
+        let jz = 1;
+        while (jz <= m) {
+            if (!iszero(sys_get(i, jz))) {
                 nz = 1;
             }
-            j = j + 1;
+            jz = jz + 1;
         }
         if (nz == 0 && !iszero(sys_rhs(i))) {
             return ls_empty();

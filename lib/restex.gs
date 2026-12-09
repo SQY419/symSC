@@ -63,7 +63,12 @@ list rt_sz;
 list rt_children;
 list rt_child_row;
 list rt_child_id;
+list rt_last_child;
+list rt_row_off;
+list rt_row_cur;
+list rt_flat_children;
 list rt_cells;
+list rt_cells_row_tmp;
 list rt_colw;
 list rt_rowoff;
 list rt_meta;
@@ -118,6 +123,7 @@ proc rt_new kind, txt, a, b, c {
     add 0 to rt_mr;
     add 0 to rt_mc;
     add 0 to rt_cls;
+    add 0 to rt_last_child;
     rt_ret = length(rt_kind);
 }
 
@@ -146,20 +152,38 @@ proc rt_add_child row, child {
     add $row to rt_child_row;
     add $child to rt_child_id;
     rt_n[$row] += 1;
+    rt_last_child[$row] = $child;
     rt_estw[$row] += rt_estw[$child];
 }
 
-func rt_child(row, idx) {
-    local i = 1;
-    local n = 0;
-    until i > length(rt_child_row) {
-        if rt_child_row[i] == $row {
-            if n == $idx { return rt_child_id[i]; }
-            n += 1;
-        }
-        i += 1;
+proc rt_index_children {
+    delete rt_row_off;
+    delete rt_row_cur;
+    delete rt_flat_children;
+    local m = length(rt_kind);
+    local off = 1;
+    local r = 1;
+    until r > m {
+        add off to rt_row_off;
+        add off to rt_row_cur;
+        off += rt_n[r];
+        r += 1;
     }
-    return 0;
+    local e = length(rt_child_row);
+    repeat e { add 0 to rt_flat_children; }
+    local k = 1;
+    until k > e {
+        local row = rt_child_row[k];
+        local pos = rt_row_cur[row];
+        rt_flat_children[pos] = rt_child_id[k];
+        rt_row_cur[row] = pos + 1;
+        k += 1;
+    }
+}
+
+func rt_child(row, idx) {
+    if $idx < 0 or $idx >= rt_n[$row] { return 0; }
+    return rt_flat_children[rt_row_off[$row] + $idx];
 }
 
 proc rt_parse_group {
@@ -245,6 +269,12 @@ proc rt_parse_atom {
         if rt_starts("\\}") {
             rt_adv 2;
             rt_new RT_TEXT, "}", 0, 0, 0;
+            return 0;
+        }
+        if rt_starts("\\_") {
+            rt_adv 2;
+            rt_new RT_TEXT, "_", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
             return 0;
         }
         if rt_starts("\\int") {
@@ -366,24 +396,27 @@ proc rt_parse_frac_den num {
     rt_estw[rt_ret] = ew + 2;
 }
 
+func rt_row_done(stop) {
+    if rt_i > rt_len or rt_steps > 20000 or length(rt_err) > 0 { return true; }
+    if length(rt_pstop) > 0 and rt_i >= rt_pstop[length(rt_pstop)] { return true; }
+    if rt_at() == "}" and $stop == "brace" { return true; }
+    if rt_at() == "&" and $stop == "cell" { return true; }
+    if rt_at() == "\\" and $stop == "cell" and rt_starts("\\\\") { return true; }
+    if rt_at() == "\\" and $stop == "cell" and rt_starts("\\end{bmatrix}") { return true; }
+    if rt_at() == "\\" and $stop == "right" and rt_starts("\\right") { return true; }
+    if rt_at() == "\\" and $stop == "matrix" and rt_starts("\\end{bmatrix}") { return true; }
+    return false;
+}
+
 proc rt_parse_row stop, row {
-    if rt_i <= rt_len and rt_steps <= 20000 {
+    until rt_row_done($stop) {
         rt_steps += 1;
-        local done = false;
-        if length(rt_pstop) > 0 and rt_i >= rt_pstop[length(rt_pstop)] { done = true; }
-        elif rt_at() == "}" and $stop == "brace" { done = true; }
-        elif rt_at() == "&" and $stop == "cell" { done = true; }
-        elif rt_at() == "\\" and $stop == "cell" and rt_starts("\\\\") { done = true; }
-        elif rt_at() == "\\" and $stop == "cell" and rt_starts("\\end{bmatrix}") { done = true; }
-        elif rt_at() == "\\" and $stop == "right" and rt_starts("\\right") { done = true; }
-        elif rt_at() == "\\" and $stop == "matrix" and rt_starts("\\end{bmatrix}") { done = true; }
-        if not done {
-            rt_parse_atom;
-            local base = rt_ret;
-            if base != 0 {
-                rt_parse_scripts base, $row;
-                rt_parse_row $stop, $row;
-            }
+        rt_parse_atom;
+        local base = rt_ret;
+        if base != 0 {
+            rt_parse_scripts base, $row;
+        } else {
+            rt_err = "syntax";
         }
     }
 }
@@ -457,7 +490,7 @@ proc rt_add_spaced id, row {
     local cls = rt_node_class($id);
     local pcls = 0 - 1;
     if rt_n[$row] > 0 {
-        local prev = rt_child($row, rt_n[$row] - 1);
+        local prev = rt_last_child[$row];
         pcls = rt_cls[prev];
     }
     local eff = cls;
@@ -662,14 +695,14 @@ proc rt_parse_paren_group {
 }
 
 proc rt_parse_matrix {
-    # Frame on rt_pstack: base, rows, cols, done, then the current cell id. The
-    # cell id has to survive rt_parse_row, which may contain a nested matrix.
+    # Frame on rt_pstack: base, rows, cols, max_cols, done, then the current cell id.
     # base is the first rt_cells_tmp slot owned by this matrix.
     add length(rt_cells_tmp) + 1 to rt_pstack;
     add 1 to rt_pstack;
     add 0 to rt_pstack;
     add 0 to rt_pstack;
-    until rt_i > rt_len or rt_pstack[length(rt_pstack)] == 1 {
+    add 0 to rt_pstack;
+    until rt_i > rt_len or rt_pstack[length(rt_pstack)] == 1 or length(rt_err) > 0 {
         rt_new RT_ROW, 0, length(rt_children) + 1, 0, 0;
         add rt_ret to rt_pstack;
         rt_parse_row "cell", rt_pstack[length(rt_pstack)];
@@ -677,14 +710,18 @@ proc rt_parse_matrix {
         # cells to rt_cells while this cell is being parsed, so the cells of
         # one matrix can only be moved into rt_cells once they are complete.
         add rt_pstack[length(rt_pstack)] to rt_cells_tmp;
+        add rt_pstack[length(rt_pstack) - 4] to rt_cells_row_tmp;
         delete rt_pstack[length(rt_pstack)];
-        rt_pstack[length(rt_pstack) - 1] += 1;
+        rt_pstack[length(rt_pstack) - 2] += 1;
+        if rt_pstack[length(rt_pstack) - 2] > rt_pstack[length(rt_pstack) - 1] {
+            rt_pstack[length(rt_pstack) - 1] = rt_pstack[length(rt_pstack) - 2];
+        }
         if rt_at() == "&" {
             rt_adv 1;
         } elif rt_starts("\\\\") {
             rt_adv 2;
-            rt_pstack[length(rt_pstack) - 2] += 1;
-            rt_pstack[length(rt_pstack) - 1] = 0;
+            rt_pstack[length(rt_pstack) - 3] += 1;
+            rt_pstack[length(rt_pstack) - 2] = 0;
         } elif rt_starts("\\end{bmatrix}") {
             rt_adv 13;
             rt_pstack[length(rt_pstack)] = 1;
@@ -692,21 +729,35 @@ proc rt_parse_matrix {
             rt_pstack[length(rt_pstack)] = 1;
         }
     }
-    local base = rt_pstack[length(rt_pstack) - 3];
-    local rows = rt_pstack[length(rt_pstack) - 2];
-    local cols = rt_pstack[length(rt_pstack) - 1];
-    delete rt_pstack[length(rt_pstack)];
-    delete rt_pstack[length(rt_pstack)];
-    delete rt_pstack[length(rt_pstack)];
-    delete rt_pstack[length(rt_pstack)];
+    local fsp = length(rt_pstack);
+    local base = rt_pstack[fsp - 4];
+    local rows = rt_pstack[fsp - 3];
+    local max_cols = rt_pstack[fsp - 1];
+    repeat 5 { delete rt_pstack[length(rt_pstack)]; }
+    if max_cols < 1 { max_cols = 1; }
     local n = length(rt_cells_tmp) - base + 1;
-    local i = 0;
-    until i >= n {
-        add rt_cells_tmp[base + i] to rt_cells;
-        i += 1;
+    local start_cell = length(rt_cells) + 1;
+    local k = 0;
+    local r = 1;
+    until r > rows {
+        local c = 0;
+        until k >= n or rt_cells_row_tmp[base + k] != r {
+            add rt_cells_tmp[base + k] to rt_cells;
+            c += 1;
+            k += 1;
+        }
+        until c >= max_cols {
+            rt_new RT_ROW, 0, 0, 0, 0;
+            add rt_ret to rt_cells;
+            c += 1;
+        }
+        r += 1;
     }
-    repeat n { delete rt_cells_tmp[length(rt_cells_tmp)]; }
-    rt_new RT_MAT, 0, length(rt_cells) - n + 1, rows, cols;
+    repeat n {
+        delete rt_cells_tmp[length(rt_cells_tmp)];
+        delete rt_cells_row_tmp[length(rt_cells_row_tmp)];
+    }
+    rt_new RT_MAT, 0, start_cell, rows, max_cols;
 }
 
 proc rt_parse latex {
@@ -723,8 +774,13 @@ proc rt_parse latex {
     delete rt_children;
     delete rt_child_row;
     delete rt_child_id;
+    delete rt_last_child;
+    delete rt_row_off;
+    delete rt_row_cur;
+    delete rt_flat_children;
     delete rt_cells;
     delete rt_cells_tmp;
+    delete rt_cells_row_tmp;
     delete rt_colw;
     delete rt_rowoff;
     delete rt_meta;
@@ -742,6 +798,7 @@ proc rt_parse latex {
     rt_new RT_ROW, 0, 0, 0, 0;
     local root = rt_ret;
     rt_parse_row "matrix", root;
+    rt_index_children;
     rt_ret = root;
 }
 
@@ -1130,11 +1187,12 @@ proc rt_layout_row id, size, idx, w, up, dn {
         rt_dn[$id] = $dn;
     } else {
         rt_layout rt_child($id, $idx), $size;
-        local nw = $w + rt_w[rt_child($id, $idx)];
+        local ch = rt_child($id, $idx);
+        local nw = $w + rt_w[ch];
         local nu = $up;
         local nd = $dn;
-        if rt_up[rt_child($id, $idx)] > nu { nu = rt_up[rt_child($id, $idx)]; }
-        if rt_dn[rt_child($id, $idx)] > nd { nd = rt_dn[rt_child($id, $idx)]; }
+        if rt_up[ch] > nu { nu = rt_up[ch]; }
+        if rt_dn[ch] > nd { nd = rt_dn[ch]; }
         rt_layout_row $id, $size, $idx + 1, nw, nu, nd;
     }
 }
@@ -1246,7 +1304,7 @@ proc rt_line x1, y1, x2, y2, w {
     # completely outside and trim rules that run past the edge.
     local ax = $x1;
     local bx = $x2;
-    if rt_capture == 0 {
+    if rt_capture == 0 and print_clip_on == 1 {
         if $x1 < print_clip_lo and $x2 < print_clip_lo { return 0; }
         if $x1 > print_clip_hi and $x2 > print_clip_hi { return 0; }
         if $y1 == $y2 {
@@ -1371,10 +1429,12 @@ proc rt_draw id, x, base, style {
             if $x + rt_sz[$id] * 0.2 > rt_ext_max { rt_ext_max = $x + rt_sz[$id] * 0.2; }
         }
         if rt_ghost == 0 {
-            add "T" to restex_debug;
+            add "G" to restex_debug;
             add "pi" to restex_debug;
-            add $x to restex_debug;
-            add $base to restex_debug;
+            add $x + rt_sz[$id] * 0.1 to restex_debug;
+            add $base + rt_sz[$id] * 0.09 to restex_debug;
+            add rt_sz[$id] * 0.2 to restex_debug;
+            add rt_sz[$id] * 0.36 to restex_debug;
             add rt_sz[$id] to restex_debug;
             add $style to restex_debug;
         }
@@ -1395,10 +1455,12 @@ proc rt_draw id, x, base, style {
             if $x + rt_sz[$id] * 0.2 > rt_ext_max { rt_ext_max = $x + rt_sz[$id] * 0.2; }
         }
         if rt_ghost == 0 {
-            add "T" to restex_debug;
+            add "G" to restex_debug;
             add "infty" to restex_debug;
-            add $x to restex_debug;
-            add $base to restex_debug;
+            add $x + rt_sz[$id] * 0.1 to restex_debug;
+            add $base + rt_sz[$id] * 0.09 to restex_debug;
+            add rt_sz[$id] * 0.2 to restex_debug;
+            add rt_sz[$id] * 0.36 to restex_debug;
             add rt_sz[$id] to restex_debug;
             add $style to restex_debug;
         }
@@ -1450,12 +1512,14 @@ proc rt_draw id, x, base, style {
             if $x + rt_sz[$id] * 0.2 > rt_ext_max { rt_ext_max = $x + rt_sz[$id] * 0.2; }
         }
         if rt_ghost == 0 {
-        add "T" to restex_debug;
-        add "cdot" to restex_debug;
-        add $x to restex_debug;
-        add $base to restex_debug;
-        add rt_sz[$id] to restex_debug;
-        add $style to restex_debug;
+            add "G" to restex_debug;
+            add "cdot" to restex_debug;
+            add $x + rt_sz[$id] * 0.1 to restex_debug;
+            add $base + rt_axis(rt_sz[$id]) to restex_debug;
+            add rt_sz[$id] * 0.2 to restex_debug;
+            add rt_sz[$id] * 0.36 to restex_debug;
+            add rt_sz[$id] to restex_debug;
+            add $style to restex_debug;
         }
         if rt_ghost == 0 and rt_capture == 0 {
             if $x < 244 and $x + rt_sz[$id] * 0.2 > -244 {
@@ -1531,6 +1595,7 @@ proc rt_draw id, x, base, style {
         if pk >= 2 {
             rt_draw rt_a[$id], $x + rt_sz[$id] * 0.22, $base, $style;
             if rt_ghost == 0 {
+                pk = rt_paren_k(rt_up[rt_a[$id]] + rt_dn[rt_a[$id]], rt_sz[$id]);
                 local inkh = rt_up[$id] + rt_dn[$id];
                 local pp = inkh * 100 / (rt_paren_inkh * pk);
                 local cy = $base + (rt_up[$id] - rt_dn[$id]) / 2;
@@ -1720,7 +1785,7 @@ proc rt_draw_row id, idx, x, base, style {
 # ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------
-proc restex_measure latex, size {
+proc restex_measure_only latex, size {
     delete restex_debug;
     rt_size = $size;
     rt_track_depth = 0;
@@ -1742,7 +1807,13 @@ proc restex_measure latex, size {
         rt_ew[root] = rt_w[root];
         rt_height = rt_up[root] + rt_dn[root];
         rt_ret = root;
-        rt_cache_save $latex, $size, root, rt_ew[root], rt_height, rt_up[root];
+    }
+}
+
+proc restex_measure latex, size {
+    restex_measure_only $latex, $size;
+    if length(rt_err) == 0 {
+        rt_cache_save $latex, $size, rt_ret, rt_ew[rt_ret], rt_height, rt_up[rt_ret];
     }
 }
 
@@ -1782,12 +1853,18 @@ func rt_cache_find(tex, size) {
 # Record the draw list of a measured formula (called from restex_measure).
 proc rt_cache_save latex, size, root, wid, hgt, up {
     if length(rl_tex) >= 8 or rl_total + 12 * length(rt_kind) > 80000 { rt_cache_clear; }
+    local prev_clip_on = print_clip_on;
+    local prev_clip_lo = print_clip_lo;
+    local prev_clip_hi = print_clip_hi;
     rt_capture = 1;
     rt_cap_fence = 0;
     print_clip_on = 0;
     delete restex_debug;
     rt_draw $root, 0, 0, 2;
     rt_capture = 0;
+    print_clip_on = prev_clip_on;
+    print_clip_lo = prev_clip_lo;
+    print_clip_hi = prev_clip_hi;
     if length(rl_tex) > 0 {
         local dup = rt_cache_find($latex, $size);
         if dup > 0 { rt_cache_clear; }
@@ -1841,29 +1918,9 @@ func restex_replay(latex, size, x, top, style) {
                 if ax < term_clip_x - 8 and ax + tw > 0 - (term_clip_x - 8) {
                     rt_style $style;
                     set_style $style;
-                    if tx == "pi" {
-                        switch_costume "pi";
-                        set_size ts;
-                        pen_up;
-                        goto ax + ts * 0.1, ty + ts * 0.09;
-                        stamp;
-                    } elif tx == "infty" {
-                        switch_costume "infty";
-                        set_size ts;
-                        pen_up;
-                        goto ax + ts * 0.1, ty + ts * 0.09;
-                        stamp;
-                    } elif tx == "cdot" {
-                        switch_costume "cdot";
-                        set_size ts;
-                        pen_up;
-                        goto ax + ts * 0.1, ty + rt_axis(ts);
-                        stamp;
-                    } else {
-                        # print_text stamps every character itself; an extra
-                        # stamp here would duplicate the last glyph of each run.
-                        print_text tx, ts, ax, ty + ts * 0.25;
-                    }
+                    # print_text stamps every character itself; an extra
+                    # stamp here would duplicate the last glyph of each run.
+                    print_text tx, ts, ax, ty + ts * 0.25;
                 }
             }
             i += 6;

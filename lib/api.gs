@@ -34,15 +34,22 @@ func find_sub(s, sub) {
 }
 
 func find_close(s, open) {
-    local depth = 0;
+    local st = "";
     local i = $open;
     until i > length($s) {
         local c = $s[i];
-        if c == "(" or c == "[" or c == "{" {
-            depth++;
+        if c == "(" {
+            st &= ")";
+        } elif c == "[" {
+            st &= "]";
+        } elif c == "{" {
+            st &= "}";
         } elif c == ")" or c == "]" or c == "}" {
-            depth--;
-            if depth == 0 {
+            if length(st) == 0 or c != st[length(st)] {
+                return 0;
+            }
+            st = substr(st, 1, length(st) - 1);
+            if length(st) == 0 {
                 return i;
             }
         }
@@ -57,20 +64,35 @@ proc split_args inner {
     if is_blank(trim($inner)) {
         split_args = 0;
     } else {
-        local depth = 0;
+        local st = "";
         local start = 1;
         local i = 1;
-        until i > length($inner) + 1 {
+        local bad = false;
+        until i > length($inner) + 1 or bad {
             local at_end = false;
             if i > length($inner) {
-                at_end = true;
+                if length(st) > 0 {
+                    set_err "括号不匹配";
+                    bad = true;
+                } else {
+                    at_end = true;
+                }
             } else {
                 local c = $inner[i];
-                if c == "(" or c == "[" or c == "{" {
-                    depth++;
+                if c == "(" {
+                    st &= ")";
+                } elif c == "[" {
+                    st &= "]";
+                } elif c == "{" {
+                    st &= "}";
                 } elif c == ")" or c == "]" or c == "}" {
-                    depth--;
-                } elif c == "," and depth == 0 {
+                    if length(st) == 0 or c != st[length(st)] {
+                        set_err "括号不匹配";
+                        bad = true;
+                    } else {
+                        st = substr(st, 1, length(st) - 1);
+                    }
+                } elif c == "," and length(st) == 0 {
                     at_end = true;
                 }
             }
@@ -81,6 +103,10 @@ proc split_args inner {
             }
             i++;
         }
+        if bad {
+            delete args;
+            arg_count = 0;
+        }
         split_args = 0;
     }
 }
@@ -90,15 +116,23 @@ list help_usage = ["simplify(expr)", "expand(expr)", "diff(expr[, var[, n]]) or 
 list help_desc = ["Simplify: combine terms, cancel fractions, simplify trig/radicals.", "Expand brackets and polynomial products.", "Differentiate with respect to an optional variable; third argument is order, var=a evaluates at a.", "Indefinite integral with respect to an optional variable; 4 arguments give a definite integral. Rational functions use partial fractions.", "Solve an augmented linear system by Gaussian elimination.", "Substitute a variable with an expression.", "Exact evaluation with one argument; variables stay symbolic.", "Numerical approximation; big values use BigFloat. approx(integrate(...)) uses adaptive Gauss-Kronrod.", "Polynomial greatest common divisor.", "Polynomial least common multiple.", "Taylor/asymptotic expansion at a point.", "Limit at a finite point or infinity.", "Solve a factored polynomial equation (linear/quadratic/binomial radicals) or a linear system; real roots; no solution is {}.", "Solve a polynomial equation over the complex numbers (exact factors plus numeric degree 3-8 factors).", "Build a complex number a + b*i; re/im/conj/arg are one-argument functions.", "Factor a polynomial over Q; multivariate inputs use Kronecker/Zassenhaus.", "Primality test (Miller-Rabin + Pollard-Rho witness).", "Permutations P(n,k).", "Binomial coefficient C(n,k).", "Modular exponentiation a^b mod m.", "Integer factorization by Pollard-Rho; returns a product of prime powers.", "Expand trigonometric functions.", "Linearize trigonometric products.", "Collect trigonometric terms.", "Rewrite sin in terms of cos.", "Rewrite cos in terms of sin.", "Half-angle tangent substitution.", "Rewrite trigonometric functions via sin.", "Rewrite trigonometric functions via cos.", "Rewrite trigonometric functions via tan.", "Collect like terms by a variable.", "Build a list from begin to end.", "Number of elements in a container.", "Normalize a vector to unit length.", "Cross product of two 3D vectors.", "Dot product of two vectors.", "Transpose a matrix.", "Determinant of a square matrix (1x1/2x2/3x3).", "Remove a variable definition and return its value; missing names return empty.", "Sum a polynomial range (bounds may be symbolic) or a container.", "Product a range prod(expr,var,begin,end) or a container.", "Concatenate two containers.", "Show help; help(function) shows one entry.", "Return the inner expression text without simplification.", "Rewrite csc(x) as 1/sin(x).", "Rewrite sec(x) as 1/cos(x).", "Rewrite cot(x) as cos(x)/sin(x).", "Integer remainder; a%b is equivalent to mod(a,b).", "Lift node/term/order limits; returns True.", "Rewrite powers as exponentials: a^b -> e^(b*ln(a)).", "Partial fraction decomposition of a rational function over Q.", "Real part of a complex number.", "Imaginary part of a complex number.", "Complex conjugate.", "Argument (phase) of a complex number."];
 
 func find_top_eq(s) {
-    local depth = 0;
+    local st = "";
     local i = 1;
     until i > length($s) {
         local c = $s[i];
-        if c == "(" or c == "[" or c == "{" {
-            depth++;
+        if c == "(" {
+            st &= ")";
+        } elif c == "[" {
+            st &= "]";
+        } elif c == "{" {
+            st &= "}";
         } elif c == ")" or c == "]" or c == "}" {
-            depth--;
-        } elif c == "=" and depth == 0 {
+            if length(st) > 0 and c == st[length(st)] {
+                st = substr(st, 1, length(st) - 1);
+            } else {
+                return 0;
+            }
+        } elif c == "=" and length(st) == 0 {
             local prev = "";
             local next = "";
             if i > 1 { prev = $s[i - 1]; }
@@ -151,6 +185,9 @@ proc solve_parse_eq part {
     }
 }
 
+list solve_eq_buf;
+list solve_var_buf;
+
 proc solve_parse_equations text {
     delete solve_eqs;
     solve_neq = 0;
@@ -162,13 +199,21 @@ proc solve_parse_equations text {
             set_err "solve 方程格式错误";
         } else {
             split_args inner;
-            local count = arg_count;
-            local k = 1;
-            until k > count or err != "" {
-                solve_parse_eq args[k];
-                k++;
+            if err == "" {
+                delete solve_eq_buf;
+                local count = arg_count;
+                local k = 1;
+                until k > count {
+                    add args[k] to solve_eq_buf;
+                    k++;
+                }
+                k = 1;
+                until k > count or err != "" {
+                    solve_parse_eq solve_eq_buf[k];
+                    k++;
+                }
+                solve_mode = 2;
             }
-            solve_mode = 2;
         }
     } else {
         solve_parse_eq t;
@@ -189,34 +234,43 @@ proc solve_parse_var_list text {
         set_err "solve 的变量无效";
     } else {
         split_args inner;
-        local count = arg_count;
-        local k = 1;
-        until k > count or err != "" {
-            parse_text trim(args[k]);
-            if parse_ok == false or nd_kind[parse_root] != K.Var {
-                set_err "solve 的变量无效";
-            } else {
-                local nm = nd_txt[parse_root];
-                local j = 1;
-                until j > solve_nvars {
-                    if solve_vars[j] == nm {
-                        set_err "solve 的变量无效";
-                    }
-                    j++;
-                }
-                if err == "" {
-                    solve_add_var nm;
-                }
+        if err == "" {
+            delete solve_var_buf;
+            local count = arg_count;
+            local k = 1;
+            until k > count {
+                add args[k] to solve_var_buf;
+                k++;
             }
-            k++;
-        }
-        if err == "" and solve_nvars == 0 {
-            set_err "solve 的变量无效";
+            k = 1;
+            until k > count or err != "" {
+                parse_text trim(solve_var_buf[k]);
+                if parse_ok == false or nd_kind[parse_root] != K.Var {
+                    set_err "solve 的变量无效";
+                } else {
+                    local nm = nd_txt[parse_root];
+                    local j = 1;
+                    until j > solve_nvars {
+                        if solve_vars[j] == nm {
+                            set_err "solve 的变量无效";
+                        }
+                        j++;
+                    }
+                    if err == "" {
+                        solve_add_var nm;
+                    }
+                }
+                k++;
+            }
+            if err == "" and solve_nvars == 0 {
+                set_err "solve 的变量无效";
+            }
         }
     }
 }
 
 proc solve_build_node etext, vtext, allflag {
+    poly_reset;
     solve_reset;
     solve_all = $allflag;
     solve_parse_equations $etext;
@@ -344,36 +398,37 @@ proc do_csolve_args {
     }
 }
 
-proc do_complex_args {
+func cmd_complex_node() {
     if arg_count != 2 {
         set_err "complex 需要 2 个参数";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local re = parse_root;
+    parse_text args[2];
+    if parse_ok == false or err != "" { return 0; }
+    local im = parse_root;
+    mk_var "i";
+    local iv = mk_var;
+    mk_mul im, iv;
+    local term = mk_mul;
+    mk_add re, term;
+    local z = mk_add;
+    if err != "" or z == 0 { return 0; }
+    local cz = cx_normalize(z);
+    if err == "" and cz != 0 { z = cz; }
+    if err != "" { return 0; }
+    return z;
+}
+
+proc do_complex_args {
+    local z = cmd_complex_node();
+    if err != "" or z == 0 {
+        cas_result = "错误：" & err;
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local re = parse_root;
-            parse_text args[2];
-            if parse_ok == false {
-                cas_result = "错误：" & err;
-            } else {
-                local im = parse_root;
-                mk_var "i";
-                local iv = mk_var;
-                mk_mul im, iv;
-                local term = mk_mul;
-                mk_add re, term;
-                local z = mk_add;
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } else {
-                    local cz = cx_normalize(z);
-                    if err == "" and cz != 0 { z = cz; }
-                    pr_expr z;
-                    cas_result = pr_out;
-                }
-            }
-        }
+        pr_expr z;
+        cas_result = pr_out;
     }
 }
 
@@ -499,154 +554,154 @@ func has_unknown_container(root) {
     return false;
 }
 
-proc do_simplify text {
+func cmd_simplify_node(text) {
     simp_exact = false;
     frac_combined = false;
     surd_big = false;
     local cx_approx_done = false;
     parse_text $text;
-    if parse_ok == false {
+    if parse_ok == false or err != "" {
+        return 0;
+    }
+    if nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil {
+        return parse_root;
+    }
+    if has_unknown_container(parse_root) {
+        return parse_root;
+    }
+    if nd_kind[parse_root] == K.Approx and cx_needs(nd_a[parse_root]) {
+        local inner = nd_a[parse_root];
+        local cn = cx_normalize(inner);
+        if err == "" and cn != 0 { inner = cn; }
+        if err == "" and cx_has_i(inner) {
+            local capp = cx_approx_node(inner);
+            if err == "" and capp != 0 {
+                parse_root = capp;
+                cx_approx_done = true;
+            }
+        } elif err == "" {
+            nd_a[parse_root] = inner;
+        }
+    }
+    if cx_approx_done == false {
+        approx_pass parse_root;
+        if err == "" and approx_pass != 0 { parse_root = approx_pass; }
+    }
+    rules_simplify parse_root;
+    if err == "" {
+        combine_powers rules_simplify;
+        if err == "" and combine_powers != 0 { rules_simplify = combine_powers; }
+        combine_powers rules_simplify;
+        if err == "" and combine_powers != 0 { rules_simplify = combine_powers; }
+        combine_fractions rules_simplify;
+        if err == "" and combine_fractions != 0 { rules_simplify = combine_fractions; }
+        local fr = frac_ratio_norm(rules_simplify);
+        if err == "" and fr != 0 { rules_simplify = fr; }
+        normalize_big_fraction rules_simplify;
+        if err == "" and normalize_big_fraction != 0 { rules_simplify = normalize_big_fraction; }
+    }
+    if err != "" { return 0; }
+    if frac_combined == false {
+        ng_try_cancel_fraction rules_simplify;
+        if ng_try_cancel_fraction != 0 and err == "" {
+            rules_simplify ng_try_cancel_fraction;
+        }
+    }
+    if err != "" { return 0; }
+    local cur = rules_simplify;
+    if simp_exact == false and surd_big == false {
+        local rit = 0;
+        local rch = true;
+        until rit >= 6 or rch == false or err != "" {
+            local osig = nd_sig[cur];
+            rationalize_expr cur;
+            if err == "" and rationalize_expr != 0 and nd_sig[rationalize_expr] != osig {
+                rules_simplify rationalize_expr;
+                if err == "" { cur = rules_simplify; }
+                rch = true;
+            } else { rch = false; }
+            rit++;
+        }
+        poly_expandable cur;
+        if poly_expandable {
+            expand_expr cur;
+            if err == "" { cur = expand_expr; }
+            rules_simplify cur;
+            if err == "" { cur = rules_simplify; }
+        }
+    }
+    if err != "" { return 0; }
+    local cxr = cx_normalize(cur);
+    if err == "" and cxr != 0 { cur = cxr; }
+    if err != "" { return 0; }
+    return cur;
+}
+
+proc do_simplify text {
+    local r = cmd_simplify_node($text);
+    if err != "" {
         cas_result = "错误：" & err;
+    } elif r == 0 {
+        cas_result = "错误：无法解析表达式";
     } else {
-        if nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil {
-            # A bare True/False/nil is already fully simplified.
-            pr_expr parse_root;
-            cas_result = pr_out;
-        } elif has_unknown_container(parse_root) {
-            pr_expr parse_root;
-            cas_result = pr_out;
-        } else {
-        # approx() of a complex value cannot go through the scalar
-        # evaluator.  Normalise the argument first, then approximate the
-        # real and imaginary parts independently.
-        if nd_kind[parse_root] == K.Approx and cx_needs(nd_a[parse_root]) {
-            local inner = nd_a[parse_root];
-            local cn = cx_normalize(inner);
-            if err == "" and cn != 0 { inner = cn; }
-            if err == "" and cx_has_i(inner) {
-                local capp = cx_approx_node(inner);
-                if err == "" and capp != 0 {
-                    parse_root = capp;
-                    cx_approx_done = true;
-                }
-            } elif err == "" {
-                nd_a[parse_root] = inner;
-            }
-        }
-        if cx_approx_done == false {
-            approx_pass parse_root;
-            if err == "" and approx_pass != 0 { parse_root = approx_pass; }
-        }
-        rules_simplify parse_root;
-        if err == "" {
-            combine_powers rules_simplify;
-            if err == "" and combine_powers != 0 { rules_simplify = combine_powers; }
-            # A square-base rewrite (4^e -> 2^(2e)) can expose another
-            # equal-base pair; run the combiner once more.
-            combine_powers rules_simplify;
-            if err == "" and combine_powers != 0 { rules_simplify = combine_powers; }
-            combine_fractions rules_simplify;
-            if err == "" and combine_fractions != 0 { rules_simplify = combine_fractions; }
-            local fr = frac_ratio_norm(rules_simplify);
-            if err == "" and fr != 0 { rules_simplify = fr; }
-            normalize_big_fraction rules_simplify;
-            if err == "" and normalize_big_fraction != 0 { rules_simplify = normalize_big_fraction; }
-        }
-        if err != "" {
-            cas_result = "错误：" & err;
-        } else {
-            if frac_combined == false {
-                ng_try_cancel_fraction rules_simplify;
-                if ng_try_cancel_fraction != 0 and err == "" {
-                    rules_simplify ng_try_cancel_fraction;
-                }
-            }
-            if err != "" {
-                cas_result = "错误：" & err;
-            } else {
-                local cur = rules_simplify;
-                if simp_exact == false and surd_big == false {
-                local rit = 0;
-                local rch = true;
-                until rit >= 6 or rch == false or err != "" {
-                    local osig = nd_sig[cur];
-                    rationalize_expr cur;
-                    if err == "" and rationalize_expr != 0 and nd_sig[rationalize_expr] != osig {
-                        rules_simplify rationalize_expr;
-                        if err == "" { cur = rules_simplify; }
-                        rch = true;
-                    } else { rch = false; }
-                    rit++;
-                }
-                poly_expandable cur;
-                if poly_expandable {
-                    expand_expr cur;
-                    if err == "" { cur = expand_expr; }
-                    rules_simplify cur;
-                    if err == "" { cur = rules_simplify; }
-                }
-                }
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } else {
-                    local cxr = cx_normalize(cur);
-                    if err == "" and cxr != 0 { cur = cxr; }
-                }
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } else {
-                    pr_expr cur;
-                    cas_result = pr_out;
-                }
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
+}
+
+func cmd_expand_node(text) {
+    parse_text $text;
+    if parse_ok == false or err != "" { return 0; }
+    if nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil {
+        return parse_root;
     }
+    expand_expr parse_root;
+    if err != "" { return 0; }
+    rules_simplify expand_expr;
+    if err != "" { return 0; }
+    local exr = cx_normalize(rules_simplify);
+    if err == "" and exr != 0 { rules_simplify = exr; }
+    if err != "" { return 0; }
+    return rules_simplify;
 }
 
 proc do_expand text {
-    parse_text $text;
-    if parse_ok == false {
+    local r = cmd_expand_node($text);
+    if err != "" {
         cas_result = "错误：" & err;
-    } elif nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil {
-        pr_expr parse_root;
-        cas_result = pr_out;
+    } elif r == 0 {
+        cas_result = "错误：无法解析表达式";
     } else {
-        expand_expr parse_root;
-        if err != "" {
-            cas_result = "错误：" & err;
-        } else {
-            rules_simplify expand_expr;
-            if err != "" {
-                cas_result = "错误：" & err;
-            } else {
-                local exr = cx_normalize(rules_simplify);
-                if err == "" and exr != 0 { rules_simplify = exr; }
-                pr_expr rules_simplify;
-                cas_result = pr_out;
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
-proc do_pow2exp_args {
+func cmd_pow2exp_node() {
     if arg_count != 1 {
         set_err "pow2exp 需要 1 个参数";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local r = pow2exp_rewrite(parse_root);
+    if err != "" { return 0; }
+    if r == 0 {
+        set_err "pow2exp 无法重写该表达式";
+        return 0;
+    }
+    return r;
+}
+
+proc do_pow2exp_args {
+    local r = cmd_pow2exp_node();
+    if err != "" {
+        cas_result = "错误：" & err;
+    } elif r == 0 {
+        cas_result = "错误：pow2exp 无法重写该表达式";
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local r = pow2exp_rewrite(parse_root);
-            if err != "" {
-                cas_result = "错误：" & err;
-            } elif r == 0 {
-                cas_result = "错误：pow2exp 无法重写该表达式";
-            } else {
-                pr_expr r;
-                cas_result = pr_out;
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
@@ -817,104 +872,114 @@ func diff_exp_poly(root, v, n) {
     return mk_mul;
 }
 
-proc do_diff_args {
+func cmd_diff_node() {
     if arg_count < 1 or arg_count > 3 {
         set_err "diff 需要 1 到 3 个参数";
-    } else {
-        local vname = "x";
-        local point = 0;
-        local has_point = false;
-        local nth = 1;
-        local ok = true;
-        if arg_count >= 2 {
-            local sp = find_top_eq(args[2]);
-            if sp > 0 {
-                parse_text trim(substr(args[2], 1, sp - 1));
-                if parse_ok == false or nd_kind[parse_root] != K.Var {
-                    set_err "求导变量必须是变量名";
-                    ok = false;
-                } else {
-                    vname = nd_txt[parse_root];
-                    parse_text trim(substr(args[2], sp + 1, length(args[2])));
-                    if parse_ok == false {
-                        set_err "求导点表达式错误";
-                        ok = false;
-                    } else {
-                        point = parse_root;
-                        has_point = true;
-                    }
-                }
-            } else {
-                parse_text args[2];
-                if parse_ok == false or nd_kind[parse_root] != K.Var {
-                    set_err "求导变量必须是变量名";
-                    ok = false;
-                } else {
-                    vname = nd_txt[parse_root];
-                }
-            }
-        }
-        if ok and arg_count == 3 {
-            parse_text args[3];
-            if parse_ok == false or nd_kind[parse_root] != K.Num or nd_den[parse_root] != 1 or nd_num[parse_root] < 0 or nd_num[parse_root] > MAX_DIFF_ORDER {
-                set_err "求导阶数无效";
+        return 0;
+    }
+    local vname = "x";
+    local point = 0;
+    local has_point = false;
+    local nth = 1;
+    local ok = true;
+    if arg_count >= 2 {
+        local sp = find_top_eq(args[2]);
+        if sp > 0 {
+            parse_text trim(substr(args[2], 1, sp - 1));
+            if parse_ok == false or nd_kind[parse_root] != K.Var {
+                set_err "求导变量必须是变量名";
                 ok = false;
             } else {
-                nth = nd_num[parse_root];
-            }
-        }
-        if ok {
-            parse_text args[1];
-            if parse_ok == false {
-                set_err "无法解析表达式";
-            } else {
-                local r = parse_root;
-                local i = 1;
-                if nth > 0 {
-                    local dm = diff_monomial_nth(r, vname, nth);
-                    if dm != 0 {
-                        r = dm;
-                        nth = 0;
-                    }
-                }
-                if nth > 16 {
-                    local ep = diff_exp_poly(r, vname, nth);
-                    if ep != 0 {
-                        r = ep;
-                        nth = 0;
-                    }
-                }
-                until i > nth or err != "" {
-                    diff_expr r, vname;
-                    if err == "" {
-                        r = diff_expr;
-                        rules_simplify r;
-                        if err == "" { r = rules_simplify; }
-                    }
-                    i++;
-                }
-                if err == "" and has_point {
-                    subst_clear;
-                    subst_add vname, point;
-                    subst_expr r;
-                    if err == "" { r = subst_expr; }
-                }
-                if err == "" {
-                    rules_simplify r;
-                    if err == "" { r = rules_simplify; }
-                }
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } elif r == 0 {
-                    cas_result = "错误：diff 无法求导";
+                vname = nd_txt[parse_root];
+                parse_text trim(substr(args[2], sp + 1, length(args[2])));
+                if parse_ok == false {
+                    set_err "求导点表达式错误";
+                    ok = false;
                 } else {
-                    local cxr = cx_normalize(r);
-                    if err == "" and cxr != 0 { r = cxr; }
-                    pr_expr r;
-                    cas_result = pr_out;
+                    point = parse_root;
+                    has_point = true;
                 }
             }
+        } else {
+            parse_text args[2];
+            if parse_ok == false or nd_kind[parse_root] != K.Var {
+                set_err "求导变量必须是变量名";
+                ok = false;
+            } else {
+                vname = nd_txt[parse_root];
+            }
         }
+    }
+    if ok and arg_count == 3 {
+        parse_text args[3];
+        if parse_ok == false or nd_kind[parse_root] != K.Num or nd_den[parse_root] != 1 or nd_num[parse_root] < 0 or nd_num[parse_root] > MAX_DIFF_ORDER {
+            set_err "求导阶数无效";
+            ok = false;
+        } else {
+            nth = nd_num[parse_root];
+        }
+    }
+    if ok == false { return 0; }
+    parse_text args[1];
+    if parse_ok == false {
+        set_err "无法解析表达式";
+        return 0;
+    }
+    local r = parse_root;
+    local i = 1;
+    if nth > 0 {
+        local dm = diff_monomial_nth(r, vname, nth);
+        if dm != 0 {
+            r = dm;
+            nth = 0;
+        }
+    }
+    if nth > 16 {
+        local ep = diff_exp_poly(r, vname, nth);
+        if ep != 0 {
+            r = ep;
+            nth = 0;
+        }
+    }
+    until i > nth or err != "" {
+        diff_expr r, vname;
+        if err == "" {
+            r = diff_expr;
+            rules_simplify r;
+            if err == "" { r = rules_simplify; }
+        }
+        i++;
+    }
+    if err == "" and has_point {
+        subst_clear;
+        subst_add vname, point;
+        subst_expr r;
+        if err == "" { r = subst_expr; }
+    }
+    if err == "" {
+        rules_simplify r;
+        if err == "" { r = rules_simplify; }
+    }
+    if err != "" { return 0; }
+    if r == 0 {
+        set_err "diff 无法求导";
+        return 0;
+    }
+    local cxr = cx_normalize(r);
+    if err == "" and cxr != 0 { r = cxr; }
+    if err != "" { return 0; }
+    return r;
+}
+
+proc do_diff_args {
+    local r = cmd_diff_node();
+    if err != "" {
+        cas_result = "错误：" & err;
+    } elif r == 0 {
+        cas_result = "错误：diff 无法求导";
+    } else {
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
@@ -933,9 +998,7 @@ func defint_is_neginf(t) {
 }
 
 func defint_finite(x) {
-    if $x != $x { return false; }
-    if $x == 0 { return true; }
-    return abs($x) / 10 != abs($x);
+    return is_finite_num($x);
 }
 
 func defint_only_var(f, vname) {
@@ -957,10 +1020,13 @@ func defint_only_var(f, vname) {
             if k == K.Var and nd_txt[n] != $vname {
                 only = false;
             } elif k == K.Add or k == K.Mul or k == K.PowE {
-                sp++; add nd_b[n] to defint_scan;
-                sp++; add nd_a[n] to defint_scan;
+                sp++;
+                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
             } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
-                sp++; add nd_a[n] to defint_scan;
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
             }
         }
     }
@@ -1008,19 +1074,318 @@ func defint_endpoint_singular(f, vname, val, dir) {
     return true;
 }
 
-# Reject the FTC shortcut when a sampled interior point is undefined or
-# enormous.  This catches the common divergent cases such as 1/x on [-1,1]
-# or tan on [0,pi] instead of silently returning an endpoint difference.
-func defint_guard(f, vname, lo, hi) {
+list df_dens;
+list df_logs;
+list df_tans;
+list df_cos_dens;
+list df_sin_dens;
+list df_samples;
+var df_has_dep_sing = false;
+var df_soft_unsolved = false;
+
+func defint_strip_pos_pow(node) {
+    local x = $node;
+    local go = true;
+    until go == false or x == 0 {
+        if nd_kind[x] == K.Pow and nd_num[x] > 0 and nd_den[x] == 1 {
+            x = nd_a[x];
+        } else {
+            go = false;
+        }
+    }
+    return x;
+}
+
+func defint_has_var(node, vname) {
+    return not defint_only_var($node, $vname) or not is_const_node_in($node, $vname);
+}
+
+func is_const_node_in(node, vname) {
+    if $node == 0 { return true; }
+    delete defint_scan;
+    delete defint_visited;
+    local sp = 1;
+    add $node to defint_scan;
+    local only_const = true;
+    until sp == 0 or only_const == false {
+        local n = defint_scan[sp];
+        sp--;
+        if n > length(defint_visited) {
+            until length(defint_visited) >= n { add 0 to defint_visited; }
+        }
+        if defint_visited[n] == 0 {
+            defint_visited[n] = 1;
+            local k = nd_kind[n];
+            if k == K.Var and nd_txt[n] == $vname {
+                only_const = false;
+            } elif k == K.Add or k == K.Mul or k == K.PowE {
+                sp++;
+                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn {
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
+            }
+        }
+    }
+    return only_const;
+}
+
+list dc_scan;
+list dc_visited;
+
+proc defint_collect_singular f, vname {
+    delete df_dens;
+    delete df_logs;
+    delete df_tans;
+    delete df_cos_dens;
+    delete df_sin_dens;
+    df_has_dep_sing = false;
+    if $f == 0 { return 0; }
+    delete dc_scan;
+    delete dc_visited;
+    local sp = 1;
+    add $f to dc_scan;
+    until sp == 0 {
+        local n = dc_scan[sp];
+        sp--;
+        if n > length(dc_visited) {
+            until length(dc_visited) >= n { add 0 to dc_visited; }
+        }
+        if dc_visited[n] == 0 {
+            dc_visited[n] = 1;
+            local k = nd_kind[n];
+            if k == K.Pow and nd_num[n] < 0 {
+                local base = defint_strip_pos_pow(nd_a[n]);
+                if not is_const_node_in(base, $vname) {
+                    df_has_dep_sing = true;
+                    add base to df_dens;
+                    if nd_kind[base] == K.Cos { add nd_a[base] to df_cos_dens; }
+                    elif nd_kind[base] == K.Sin { add nd_a[base] to df_sin_dens; }
+                }
+            } elif k == K.PowE {
+                local base = nd_a[n];
+                local expo = nd_b[n];
+                if not is_const_node_in(base, $vname) {
+                    if is_const_node_in(expo, $vname) {
+                        sign_of expo;
+                        if sign_of == -1 {
+                            df_has_dep_sing = true;
+                            add base to df_dens;
+                        }
+                    }
+                }
+            } elif k == K.Ln or k == K.Log {
+                if not is_const_node_in(nd_a[n], $vname) {
+                    df_has_dep_sing = true;
+                    add nd_a[n] to df_logs;
+                }
+            } elif k == K.Tan {
+                if not is_const_node_in(nd_a[n], $vname) {
+                    df_has_dep_sing = true;
+                    add nd_a[n] to df_tans;
+                    add nd_a[n] to df_cos_dens;
+                }
+            }
+            if k == K.Add or k == K.Mul or k == K.PowE {
+                sp++;
+                if sp > length(dc_scan) { add nd_b[n] to dc_scan; } else { dc_scan[sp] = nd_b[n]; }
+                sp++;
+                if sp > length(dc_scan) { add nd_a[n] to dc_scan; } else { dc_scan[sp] = nd_a[n]; }
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn {
+                sp++;
+                if sp > length(dc_scan) { add nd_a[n] to dc_scan; } else { dc_scan[sp] = nd_a[n]; }
+            }
+        }
+    }
+}
+
+func defint_check_trig_poles(u, vname, lo, hi, is_sin) {
+    if not defint_eval_value_at($u, $vname, $lo) { return true; }
+    local u0 = defint_sample;
+    if not defint_eval_value_at($u, $vname, $hi) { return true; }
+    local u1 = defint_sample;
     local mid = ($lo + $hi) / 2;
-    env_clear;
-    env_set $vname, mid;
-    err = "";
-    eval_expr $f;
-    local good = err == "" and defint_finite(eval_expr) and abs(eval_expr) <= 1000000000000;
-    err = "";
-    env_clear;
-    return good;
+    if not defint_eval_value_at($u, $vname, mid) { return true; }
+    local um = defint_sample;
+    # Check if u is linear/monotonic across [lo, hi] via midpoint linearity
+    local umin = u0;
+    local umax = u1;
+    if u1 < u0 { umin = u1; umax = u0; }
+    local pi_v = 3.141592653589793;
+    if abs((u0 + u1) / 2 - um) < 0.0000001 * (1 + abs(um)) {
+        if $is_sin {
+            local k1 = floor(umin / pi_v) + 1;
+            if k1 * pi_v < umax - 0.0000000001 { return true; }
+        } else {
+            local k1 = floor(umin / pi_v - 0.5) + 1;
+            if (k1 + 0.5) * pi_v < umax - 0.0000000001 { return true; }
+        }
+    }
+    return false;
+}
+
+func defint_pole_diverges(f, F, vname, rv, lo_fin, hi_fin, lo, hi) {
+    local eps = 0.000001;
+    if $lo_fin and $rv - eps <= $lo { eps = ($rv - $lo) / 4; }
+    if $hi_fin and $rv + eps >= $hi { eps = ($hi - $rv) / 4; }
+    if eps <= 0 { return true; }
+    local l_ok = defint_eval_value_at($F, $vname, $rv - eps);
+    local fl = defint_sample;
+    local r_ok = defint_eval_value_at($F, $vname, $rv + eps);
+    local fr = defint_sample;
+    if not l_ok or not r_ok { return true; }
+    local l2_ok = defint_eval_value_at($F, $vname, $rv - eps / 100);
+    local fl2 = defint_sample;
+    local r2_ok = defint_eval_value_at($F, $vname, $rv + eps / 100);
+    local fr2 = defint_sample;
+    if not l2_ok or not r2_ok { return true; }
+    # If antiderivative jumps or diverges steeply as we approach the pole,
+    # or integrand is singular on both sides, reject FTC shortcut.
+    if abs(fl2 - fl) > 0.01 or abs(fr2 - fr) > 0.01 or abs(fl2 - fr2) > 0.01 {
+        return true;
+    }
+    if not defint_eval_value_at($f, $vname, $rv - eps / 100) or not defint_eval_value_at($f, $vname, $rv + eps / 100) {
+        return true;
+    }
+    return false;
+}
+
+func defint_check_interior_poles(f, F, vname, lo_fin, hi_fin, alo, ahi) {
+    local lo_v = $alo;
+    local hi_v = $ahi;
+    local lfin = $lo_fin;
+    local hfin = $hi_fin;
+    if lfin and hfin and lo_v > hi_v {
+        local tmp = lo_v;
+        lo_v = hi_v;
+        hi_v = tmp;
+    }
+    # 1. Algebraic root check for every denominator factor and ln/log argument
+    local total_c = length(df_dens) + length(df_logs);
+    local ci = 1;
+    until ci > total_c {
+        local target_n = 0;
+        if ci <= length(df_dens) { target_n = df_dens[ci]; }
+        else { target_n = df_logs[ci - length(df_dens)]; }
+        poly_reset;
+        solve_reset;
+        solve_add_eq target_n;
+        solve_add_var $vname;
+        local roots = vm_solve();
+        err = "";
+        if roots != 0 and nd_kind[roots] == K.List {
+            local ri = 1;
+            local rcnt = nd_den[roots];
+            until ri > rcnt {
+                local rnode = ct_elems[nd_num[roots] + ri - 1];
+                env_clear;
+                eval_expr rnode;
+                local rv = eval_expr;
+                local re = err;
+                err = "";
+                env_clear;
+                if re == "" and is_finite_num(rv) {
+                    if (not lfin or rv > lo_v + 0.00000000001) and (not hfin or rv < hi_v - 0.00000000001) {
+                        if not lfin or not hfin {
+                            return false;
+                        }
+                        if defint_pole_diverges($f, $F, $vname, rv, lfin, hfin, lo_v, hi_v) {
+                            return false;
+                        }
+                    }
+                }
+                ri++;
+            }
+        }
+        ci++;
+    }
+    # 2. Periodic pole checks for tan(U), 1/cos(U), 1/sin(U)
+    if (length(df_cos_dens) > 0 or length(df_sin_dens) > 0) and (not lfin or not hfin) {
+        return false;
+    }
+    if lfin and hfin {
+        local ti = 1;
+        until ti > length(df_cos_dens) {
+            if defint_check_trig_poles(df_cos_dens[ti], $vname, lo_v, hi_v, false) {
+                return false;
+            }
+            ti++;
+        }
+        ti = 1;
+        until ti > length(df_sin_dens) {
+            if defint_check_trig_poles(df_sin_dens[ti], $vname, lo_v, hi_v, true) {
+                return false;
+            }
+            ti++;
+        }
+    }
+    return true;
+}
+
+# Reject the FTC shortcut when any interior point is undefined, enormous,
+# or a denominator/log factor crosses zero between interior samples.
+func defint_guard(f, vname, lo, hi) {
+    delete df_samples;
+    add 0.0013 to df_samples;
+    add 0.0719 to df_samples;
+    add 0.1317 to df_samples;
+    add 0.271828 to df_samples;
+    add 0.381966 to df_samples;
+    add 0.5 to df_samples;
+    add 0.618034 to df_samples;
+    add 0.73205 to df_samples;
+    add 0.8683 to df_samples;
+    add 0.9281 to df_samples;
+    add 0.9987 to df_samples;
+    local npts = length(df_samples);
+    local span = $hi - $lo;
+    local si = 1;
+    until si > npts {
+        local pt = $lo + span * df_samples[si];
+        if not defint_eval_value_at($f, $vname, pt) {
+            return false;
+        }
+        si++;
+    }
+    # Sign-change and near-zero detection on each denominator factor
+    local di = 1;
+    until di > length(df_dens) {
+        local dn = df_dens[di];
+        local prev_ok = false;
+        local prev_v = 0;
+        si = 1;
+        until si > npts {
+            local pt = $lo + span * df_samples[si];
+            if not defint_eval_value_at(dn, $vname, pt) {
+                return false;
+            }
+            local dv = defint_sample;
+            if abs(dv) <= 0.000000001 { return false; }
+            if prev_ok and prev_v * dv <= 0 { return false; }
+            prev_v = dv;
+            prev_ok = true;
+            si++;
+        }
+        di++;
+    }
+    # Positivity check on ln/log arguments
+    local li = 1;
+    until li > length(df_logs) {
+        local ln_arg = df_logs[li];
+        si = 1;
+        until si > npts {
+            local pt = $lo + span * df_samples[si];
+            if not defint_eval_value_at(ln_arg, $vname, pt) {
+                return false;
+            }
+            if defint_sample <= 0.000000000001 { return false; }
+            si++;
+        }
+        li++;
+    }
+    return true;
 }
 
 list defint_scan;
@@ -1045,10 +1410,13 @@ func defint_bad_node(r) {
             if k == K.UN or k == K.Inf {
                 bad = true;
             } elif k == K.Add or k == K.Mul or k == K.PowE {
-                sp++; add nd_b[n] to defint_scan;
-                sp++; add nd_a[n] to defint_scan;
+                sp++;
+                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
             } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
-                sp++; add nd_a[n] to defint_scan;
+                sp++;
+                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
             }
         }
     }
@@ -1135,19 +1503,71 @@ func defint_node(f, vname, atext, btext) {
         return 0;
     }
     local bn = parse_root;
-    env_clear;
-    eval_expr an;
-    local alo = eval_expr;
-    local ale = err;
-    err = "";
-    eval_expr bn;
-    local ahi = eval_expr;
-    local ahe = err;
-    err = "";
-    if ale == "" and ahe == "" and defint_finite(alo) and defint_finite(ahi) and defint_is_inf($atext) == false and defint_is_neginf($atext) == false and defint_is_inf($btext) == false and defint_is_neginf($btext) == false and defint_only_var($f, $vname) {
-        if defint_guard($f, $vname, alo, ahi) == false {
+    local alo = 0;
+    local ahi = 0;
+    local ale = "";
+    local ahe = "";
+    local lo_inf = defint_is_inf($atext);
+    local lo_ninf = defint_is_neginf($atext);
+    local hi_inf = defint_is_inf($btext);
+    local hi_ninf = defint_is_neginf($btext);
+    local lo_is_inf = lo_inf or lo_ninf;
+    local hi_is_inf = hi_inf or hi_ninf;
+    if not lo_is_inf {
+        env_clear;
+        eval_expr an;
+        alo = eval_expr;
+        ale = err;
+        err = "";
+    }
+    if not hi_is_inf {
+        env_clear;
+        eval_expr bn;
+        ahi = eval_expr;
+        ahe = err;
+        err = "";
+    }
+    local lo_fin = (not lo_is_inf) and ale == "" and defint_finite(alo);
+    local hi_fin = (not hi_is_inf) and ahe == "" and defint_finite(ahi);
+    defint_collect_singular $f, $vname;
+    if df_has_dep_sing {
+        if not defint_only_var($f, $vname) {
             env_clear;
             return 0;
+        }
+        if (not lo_fin and not lo_is_inf) or (not hi_fin and not hi_is_inf) {
+            env_clear;
+            return 0;
+        }
+        local p_lo_fin = lo_fin;
+        local p_hi_fin = hi_fin;
+        local p_alo = alo;
+        local p_ahi = ahi;
+        if lo_ninf { p_lo_fin = false; }
+        if hi_ninf { p_hi_fin = false; }
+        if defint_check_interior_poles($f, F, $vname, p_lo_fin, p_hi_fin, p_alo, p_ahi) == false {
+            env_clear;
+            return 0;
+        }
+    }
+    if lo_fin and hi_fin and defint_only_var($f, $vname) {
+        if alo != ahi {
+            local glo = alo;
+            local ghi = ahi;
+            if glo > ghi { glo = ahi; ghi = alo; }
+            if defint_guard($f, $vname, glo, ghi) == false {
+                env_clear;
+                return 0;
+            }
+            local si = 1;
+            local span = ghi - glo;
+            until si > length(df_samples) {
+                if not defint_eval_value_at(F, $vname, glo + span * df_samples[si]) {
+                    env_clear;
+                    return 0;
+                }
+                si++;
+            }
         }
     }
     env_clear;
@@ -1169,54 +1589,55 @@ func defint_node(f, vname, atext, btext) {
 }
 
 proc do_integrate_def_args {
+    local expr_txt = args[1];
+    local var_txt = args[2];
+    local a_txt = args[3];
+    local b_txt = args[4];
     local vname = "x";
-    parse_text args[2];
+    parse_text var_txt;
     if parse_ok == false or nd_kind[parse_root] != K.Var {
         set_err "积分变量必须是变量名";
     } else {
         vname = nd_txt[parse_root];
     }
     if err == "" {
-        parse_text args[1];
+        parse_text expr_txt;
         if parse_ok == false {
             set_err "无法解析表达式";
         } else {
             local f = parse_root;
-            local r = defint_node(f, vname, args[3], args[4]);
+            local r = defint_node(f, vname, a_txt, b_txt);
             if defint_ok and r != 0 {
                 pr_expr r;
                 local raw = pr_out;
-                # Run the result through the normal simplifier so endpoint
-                # differences come out as one combined (and rationalized)
-                # expression instead of a sum of unsimplified fractions.
                 do_simplify raw;
             } else {
                 err = "";
-                cas_result = "integrate(" & args[1] & ", " & vname & ", " & args[3] & ", " & args[4] & ")";
+                cas_result = "integrate(" & expr_txt & ", " & vname & ", " & a_txt & ", " & b_txt & ")";
             }
         }
     }
 }
 
 proc do_integrate_args {
+    df_soft_unsolved = false;
     if arg_count == 4 {
         do_integrate_def_args;
     } elif arg_count < 1 or arg_count > 2 {
         set_err "integrate 需要 1、2 或 4 个参数";
     } else {
+        local expr_txt = args[1];
         local vname = "x";
         if arg_count == 2 {
             parse_text args[2];
-            if parse_ok == false {
-                set_err "积分变量必须是变量名";
-            } elif nd_kind[parse_root] != K.Var {
+            if parse_ok == false or nd_kind[parse_root] != K.Var {
                 set_err "积分变量必须是变量名";
             } else {
                 vname = nd_txt[parse_root];
             }
         }
         if err == "" {
-            parse_text args[1];
+            parse_text expr_txt;
             if parse_ok == false {
                 set_err "无法解析表达式";
             } else {
@@ -1224,6 +1645,8 @@ proc do_integrate_args {
                 if err != "" {
                     cas_result = "错误：" & err;
                 } elif r == 0 {
+                    df_soft_unsolved = true;
+                    set_err "integrate 暂不支持该表达式";
                     cas_result = "错误：integrate 暂不支持该表达式";
                 } else {
                     pr_expr r;
@@ -1235,28 +1658,51 @@ proc do_integrate_args {
 }
 
 proc do_approx_integral_args {
+    local expr_txt = args[1];
+    local var_txt = args[2];
+    local orig_a = args[3];
+    local orig_b = args[4];
     local vname = "x";
-    parse_text args[2];
+    parse_text var_txt;
     if parse_ok == false or nd_kind[parse_root] != K.Var {
         set_err "积分变量必须是变量名";
     } else {
         vname = nd_txt[parse_root];
     }
     if err == "" {
-        parse_text args[1];
+        parse_text expr_txt;
         if parse_ok == false {
             set_err "无法解析表达式";
         } else {
             local f = parse_root;
             local val = 0;
             local ok = false;
-            local ainf = defint_is_inf(args[3]) or defint_is_neginf(args[3]);
-            local binf = defint_is_inf(args[4]) or defint_is_neginf(args[4]);
-            if defint_is_neginf(args[3]) and defint_is_inf(args[4]) {
+            local flip_sign = 1;
+            local a_arg = orig_a;
+            local b_arg = orig_b;
+            local a_pinf = defint_is_inf(a_arg);
+            local a_ninf = defint_is_neginf(a_arg);
+            local b_pinf = defint_is_inf(b_arg);
+            local b_ninf = defint_is_neginf(b_arg);
+            local ainf = a_pinf or a_ninf;
+            local binf = b_pinf or b_ninf;
+            if (a_pinf and b_ninf) or (a_pinf and not binf) or (not ainf and b_ninf) {
+                local tmp_arg = a_arg;
+                a_arg = b_arg;
+                b_arg = tmp_arg;
+                flip_sign = -1;
+                a_pinf = defint_is_inf(a_arg);
+                a_ninf = defint_is_neginf(a_arg);
+                b_pinf = defint_is_inf(b_arg);
+                b_ninf = defint_is_neginf(b_arg);
+                ainf = a_pinf or a_ninf;
+                binf = b_pinf or b_ninf;
+            }
+            if a_ninf and b_pinf {
                 val = ig_gk_inf(f, vname, 3, 0, 0);
-                if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
-            } elif ainf == false and defint_is_inf(args[4]) {
-                parse_text args[3];
+                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+            } elif ainf == false and b_pinf {
+                parse_text a_arg;
                 local an = parse_root;
                 local le = err;
                 err = "";
@@ -1268,11 +1714,11 @@ proc do_approx_integral_args {
                     err = "";
                     if le2 == "" and defint_finite(lo) {
                         val = ig_gk_inf(f, vname, 1, lo, 0);
-                        if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                        if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                     }
                 }
-            } elif binf == false and defint_is_neginf(args[3]) {
-                parse_text args[4];
+            } elif binf == false and a_ninf {
+                parse_text b_arg;
                 local bn = parse_root;
                 local ue = err;
                 err = "";
@@ -1284,15 +1730,15 @@ proc do_approx_integral_args {
                     err = "";
                     if ue2 == "" and defint_finite(hi) {
                         val = ig_gk_inf(f, vname, 2, 0, hi);
-                        if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                        if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                     }
                 }
             } elif ainf == false and binf == false {
-                parse_text args[3];
+                parse_text a_arg;
                 local an = parse_root;
                 local le = err;
                 err = "";
-                parse_text args[4];
+                parse_text b_arg;
                 local bn = parse_root;
                 local ue = err;
                 err = "";
@@ -1307,32 +1753,47 @@ proc do_approx_integral_args {
                     local ue2 = err;
                     err = "";
                     if le2 == "" and ue2 == "" and defint_finite(lo) and defint_finite(hi) {
-                        local asing = defint_endpoint_singular(f, vname, lo, 1);
-                        local bsing = defint_endpoint_singular(f, vname, hi, -1);
-                        if asing and bsing {
-                            val = ig_gk_both(f, vname, lo, hi);
-                            if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 {
+                        if lo == hi {
+                            if defint_eval_ok_at(f, vname, lo) {
+                                val = 0;
                                 ok = true;
+                            }
+                        } else {
+                            if lo > hi {
+                                local tmp_v = lo;
+                                lo = hi;
+                                hi = tmp_v;
+                                flip_sign = -flip_sign;
+                            }
+                            local asing = defint_endpoint_singular(f, vname, lo, 1);
+                            local bsing = defint_endpoint_singular(f, vname, hi, -1);
+                            if asing and bsing {
+                                val = ig_gk_both(f, vname, lo, hi);
+                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 {
+                                    ok = true;
+                                } else {
+                                    val = ig_gk(f, vname, lo, hi);
+                                    if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                }
+                            } elif asing and bsing == false {
+                                val = ig_gk_endpoint(f, vname, lo, hi, 1);
+                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                            } elif bsing and asing == false {
+                                val = ig_gk_endpoint(f, vname, lo, hi, 2);
+                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                             } else {
                                 val = ig_gk(f, vname, lo, hi);
-                                if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                             }
-                        } elif asing and bsing == false {
-                            val = ig_gk_endpoint(f, vname, lo, hi, 1);
-                            if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
-                        } elif bsing and asing == false {
-                            val = ig_gk_endpoint(f, vname, lo, hi, 2);
-                            if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
-                        } else {
-                            val = ig_gk(f, vname, lo, hi);
-                            if ig_ok and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                         }
                     }
                 }
             }
-            if ok == false {
+            if ok {
+                val = val * flip_sign;
+            } else {
                 err = "";
-                local r = defint_node(f, vname, args[3], args[4]);
+                local r = defint_node(f, vname, orig_a, orig_b);
                 if defint_ok and r != 0 {
                     env_clear;
                     eval_expr r;
@@ -1354,34 +1815,41 @@ proc do_approx_integral_args {
                     cas_result = pr_out;
                 } else {
                     err = "";
-                    cas_result = "approx(integrate(" & args[1] & ", " & vname & ", " & args[3] & ", " & args[4] & "))";
+                    cas_result = "approx(integrate(" & expr_txt & ", " & vname & ", " & orig_a & ", " & orig_b & "))";
                 }
             } else {
                 err = "";
-                cas_result = "approx(integrate(" & args[1] & ", " & vname & ", " & args[3] & ", " & args[4] & "))";
+                cas_result = "approx(integrate(" & expr_txt & ", " & vname & ", " & orig_a & ", " & orig_b & "))";
             }
         }
     }
 }
 
-proc do_lsolve_args {
+func cmd_lsolve_node() {
     if arg_count != 1 {
         set_err "lsolve 需要 1 个参数";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local r = vm_lsolve(parse_root);
+    if err != "" { return 0; }
+    if r == 0 {
+        set_err "lsolve 无法求解";
+        return 0;
+    }
+    return r;
+}
+
+proc do_lsolve_args {
+    local r = cmd_lsolve_node();
+    if err != "" {
+        cas_result = "错误：" & err;
+    } elif r == 0 {
+        cas_result = "错误：lsolve 无法求解";
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local r = vm_lsolve(parse_root);
-            if err != "" {
-                cas_result = "错误：" & err;
-            } elif r == 0 {
-                cas_result = "错误：lsolve 无法求解";
-            } else {
-                pr_expr r;
-                cas_result = pr_out;
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
@@ -1413,50 +1881,45 @@ proc subst_parse_assignment part {
     }
 }
 
-proc do_subst_args {
+func cmd_subst_node() {
     if arg_count < 2 {
         set_err "subst 需要至少 2 个参数";
+        return 0;
+    }
+    local expr_txt = args[1];
+    parse_text expr_txt;
+    if parse_ok == false or err != "" { return 0; }
+    local main_root = parse_root;
+    subst_clear;
+    local i = 2;
+    until i > arg_count or err != "" {
+        subst_parse_assignment args[i];
+        i++;
+    }
+    if err != "" { return 0; }
+    local bad = subst_den_zero(expr_txt);
+    if bad == 1 {
+        mk_undef;
+        return mk_undef;
+    }
+    subst_expr main_root;
+    if err != "" { return 0; }
+    local sub_root = subst_expr;
+    rules_simplify sub_root;
+    if err != "" { return 0; }
+    local sbr = cx_normalize(rules_simplify);
+    if err == "" and sbr != 0 { rules_simplify = sbr; }
+    if err != "" { return 0; }
+    return rules_simplify;
+}
+
+proc do_subst_args {
+    local r = cmd_subst_node();
+    if err != "" or r == 0 {
+        cas_result = "错误：" & err;
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local main_root = parse_root;
-            subst_clear;
-            local i = 2;
-            until i > arg_count or err != "" {
-                subst_parse_assignment args[i];
-                i++;
-            }
-            if err == "" {
-                subst_expr main_root;
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } else {
-                    local sub_root = subst_expr;
-                    # The working domain is the complex field: ln(-1) and
-                    # sqrt(-1) are valid and the complex normalizer turns them
-                    # into i*pi / i.  A zero denominator is still undefined,
-                    # so keep the source-text check for it.
-                    local bad = subst_den_zero(args[1]);
-                    if bad == 1 {
-                        cas_result = "undef";
-                    } else {
-                        rules_simplify sub_root;
-                        if err != "" {
-                            cas_result = "错误：" & err;
-                        } else {
-                            local sbr = cx_normalize(rules_simplify);
-                            if err == "" and sbr != 0 { rules_simplify = sbr; }
-                            pr_expr rules_simplify;
-                            cas_result = pr_out;
-                        }
-                    }
-                }
-            } else {
-                cas_result = "错误：" & err;
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
@@ -1486,43 +1949,49 @@ func eval_exact_node(root) {
     return out;
 }
 
-proc do_eval_args {
+func cmd_eval_node() {
     if arg_count < 1 {
         set_err "eval 需要 1 个参数";
-    } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local root = parse_root;
-            if arg_count > 1 {
-                subst_clear;
-                local i = 2;
-                until i > arg_count or err != "" {
-                    if find_char(args[i], "=") == 0 {
-                        set_err "eval 需要 1 个参数";
-                    } else {
-                        subst_parse_assignment args[i];
-                    }
-                    i++;
-                }
-                if err == "" {
-                    subst_expr root;
-                    if err == "" { root = subst_expr; }
-                }
-            }
-            local out = eval_exact_node(root);
-            if err != "" or out == 0 {
-                cas_result = "错误：" & err;
-            } elif nd_kind[out] == K.UN {
-                cas_result = "undef";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local root = parse_root;
+    if arg_count > 1 {
+        subst_clear;
+        local i = 2;
+        until i > arg_count or err != "" {
+            if find_char(args[i], "=") == 0 {
+                set_err "eval 需要 1 个参数";
             } else {
-                local evr = cx_normalize(out);
-                if err == "" and evr != 0 { out = evr; }
-                pr_expr out;
-                cas_result = pr_out;
+                subst_parse_assignment args[i];
             }
+            i++;
         }
+        if err != "" { return 0; }
+        subst_expr root;
+        if err != "" { return 0; }
+        root = subst_expr;
+    }
+    local out = eval_exact_node(root);
+    if err != "" or out == 0 { return 0; }
+    if nd_kind[out] != K.UN {
+        local evr = cx_normalize(out);
+        if err == "" and evr != 0 { out = evr; }
+        if err != "" { return 0; }
+    }
+    return out;
+}
+
+proc do_eval_args {
+    local out = cmd_eval_node();
+    if err != "" or out == 0 {
+        cas_result = "错误：" & err;
+    } elif nd_kind[out] == K.UN {
+        cas_result = "undef";
+    } else {
+        pr_expr out;
+        cas_result = pr_out;
     }
 }
 
@@ -1550,119 +2019,219 @@ proc do_assignment part {
     }
 }
 
-proc gcd_zero_result a, b {
+func gcd_zero_result_node(a, b) {
     if is_zero($a) and is_zero($b) {
-        cas_result = "0";
-    } elif is_zero($a) {
-        pr_expr $b;
-        cas_result = pr_out;
-    } else {
-        pr_expr $a;
-        cas_result = pr_out;
+        mk_num 0, 1;
+        return mk_num;
     }
+    local nz = $a;
+    if is_zero($a) { nz = $b; }
+    if is_int_node(nz) {
+        local t = int_text(nz);
+        if length(t) > 0 and t[1] == "-" { t = substr(t, 2, length(t)); }
+        if length(t) <= 15 {
+            mk_num (t + 0), 1;
+            return mk_num;
+        }
+        mk_big t;
+        return mk_big;
+    }
+    if nd_kind[nz] == K.Num or nd_kind[nz] == K.Float or nd_kind[nz] == K.BigFloat {
+        mk_func K.Abs, nz;
+        return mk_func;
+    }
+    bp_begin nz, nz;
+    if bp_ok {
+        bp_dgy = bp_ay;
+        bp_gcd_q;
+        if bp_ok {
+            bp_matrix_to_ast 2;
+            rules_simplify bp_matrix_to_ast;
+            if err == "" and rules_simplify != 0 { return rules_simplify; }
+        }
+    }
+    err = "";
+    sign_of nz;
+    if sign_of == -1 {
+        mk_neg nz;
+        return mk_neg;
+    }
+    return nz;
 }
 
-proc lcm_zero_result a, b {
-    cas_result = "0";
+func int_str_node(s) {
+    local t = bi_norm($s);
+    if length(t) > 0 and t[1] == "-" {
+        local pos = substr(t, 2, length(t));
+        if length(pos) <= 15 {
+            local v = 0 - (pos + 0);
+            if abs(v) <= MAX_SAFE {
+                mk_num v, 1;
+                return mk_num;
+            }
+        }
+    } elif length(t) <= 15 {
+        local v = t + 0;
+        if v <= MAX_SAFE {
+            mk_num v, 1;
+            return mk_num;
+        }
+    }
+    mk_big t;
+    return mk_big;
 }
 
-proc do_gcd_args {
+func cmd_gcd_node() {
     if arg_count != 2 {
         set_err "gcd 需要 2 个参数";
-    } else {
-        parse_text args[1];
-        if parse_ok == false { cas_result = "错误：" & err; } else {
-        local r1 = parse_root;
-        parse_text args[2];
-        if parse_ok == false { cas_result = "错误：" & err; } else {
-        local r2 = parse_root;
-        if is_zero(r1) or is_zero(r2) {
-            gcd_zero_result r1, r2;
-        } elif is_int_node(r1) and is_int_node(r2) {
-            bi_gcd_str int_text(r1), int_text(r2);
-            mk_big bi_gcd_str;
-            pr_expr mk_big; cas_result = pr_out;
-        } else {
-        ng_setup r1, r2;
-        if ng_nv > 2 {
-            local gx = ng_gcd_exact_ast(r1, r2);
-            if err != "" or gx == 0 {
-                cas_result = "错误：n 元 gcd 规模超限";
-            } else {
-                pr_expr gx;
-                cas_result = pr_out;
-            }
-        } else {
-            bp_begin r1, r2;
-            if bp_ok == false { cas_result = "错误：gcd 只支持多项式"; } else {
-                bp_dgy = bp_ay;
-                if bp_by < bp_dgy { bp_dgy = bp_by; }
-                bp_gcd_q;
-                if bp_ok == false { cas_result = "错误：modular gcd 失败"; } else {
-                    bp_matrix_to_ast 2; rules_simplify bp_matrix_to_ast;
-                    pr_expr rules_simplify; cas_result = pr_out;
-                }
-            }
-        }
-        }
-        }
-        }
+        return 0;
     }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local r1 = parse_root;
+    parse_text args[2];
+    if parse_ok == false or err != "" { return 0; }
+    local r2 = parse_root;
+    if is_zero(r1) or is_zero(r2) {
+        return gcd_zero_result_node(r1, r2);
+    }
+    if is_int_node(r1) and is_int_node(r2) {
+        bi_gcd_str int_text(r1), int_text(r2);
+        return int_str_node(bi_gcd_str);
+    }
+    ng_setup r1, r2;
+    if ng_nv > 2 {
+        local gx = ng_gcd_exact_ast(r1, r2);
+        if err != "" or gx == 0 {
+            if err == "" { set_err "n 元 gcd 规模超限"; }
+            return 0;
+        }
+        return gx;
+    }
+    bp_begin r1, r2;
+    if bp_ok == false {
+        set_err "gcd 只支持多项式";
+        return 0;
+    }
+    bp_dgy = bp_ay;
+    if bp_by < bp_dgy { bp_dgy = bp_by; }
+    bp_gcd_q;
+    if bp_ok == false {
+        set_err "modular gcd 失败";
+        return 0;
+    }
+    bp_matrix_to_ast 2;
+    rules_simplify bp_matrix_to_ast;
+    if err != "" { return 0; }
+    return rules_simplify;
 }
 
-proc do_lcm_args {
+func cmd_lcm_node() {
     if arg_count != 2 {
         set_err "lcm 需要 2 个参数";
-    } else {
-        parse_text args[1];
-        if parse_ok == false { cas_result = "错误：" & err; } else {
-        local r1 = parse_root;
-        parse_text args[2];
-        if parse_ok == false { cas_result = "错误：" & err; } else {
-        local r2 = parse_root;
-        if is_zero(r1) or is_zero(r2) {
-            lcm_zero_result r1, r2;
-        } elif is_int_node(r1) and is_int_node(r2) {
-            bi_lcm_str int_text(r1), int_text(r2);
-            mk_big bi_lcm_str;
-            pr_expr mk_big; cas_result = pr_out;
-        } else {
-        ng_setup r1, r2;
-        if ng_nv > 2 {
-            ng_monomial_lcm r1, r2;
-            if ng_monomial_lcm != 0 {
-                rules_simplify ng_monomial_lcm;
-                pr_expr rules_simplify; cas_result = pr_out;
-            } elif ng_ok == false { cas_result = "错误：n 元 lcm 规模超限"; } else {
-                ng_run 2;
-                if ng_ok == false { cas_result = "错误：n 元 lcm 失败"; } else {
-                    ng_build_ast; rules_simplify ng_build_ast;
-                    pr_expr rules_simplify; cas_result = pr_out;
-                }
-            }
-        } else {
-            bp_begin r1, r2;
-            if bp_ok == false { cas_result = "错误：lcm 只支持多项式"; } else {
-                bp_dgy = bp_ay;
-                if bp_by < bp_dgy { bp_dgy = bp_by; }
-                bp_gcd_q;
-                if bp_ok == false { cas_result = "错误：modular gcd 失败"; } else {
-                    bp_q_mul;
-                    bp_h_to_a;
-                    bp_q_div 1;
-                    if bp_ok == false { cas_result = "错误：lcm 除法失败"; } else {
-                        bp_q_monic;
-                        bp_q_to_ast; rules_simplify bp_q_to_ast;
-                        pr_expr rules_simplify; cas_result = pr_out;
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local r1 = parse_root;
+    parse_text args[2];
+    if parse_ok == false or err != "" { return 0; }
+    local r2 = parse_root;
+    if is_zero(r1) or is_zero(r2) {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    if is_int_node(r1) and is_int_node(r2) {
+        bi_lcm_str int_text(r1), int_text(r2);
+        return int_str_node(bi_lcm_str);
+    }
+    ng_setup r1, r2;
+    if ng_nv > 2 {
+        ng_monomial_lcm r1, r2;
+        if ng_monomial_lcm != 0 {
+            rules_simplify ng_monomial_lcm;
+            if err != "" { return 0; }
+            return rules_simplify;
+        }
+        if ng_ok == false {
+            set_err "n 元 lcm 规模超限";
+            return 0;
+        }
+        local gx = ng_gcd_exact_ast(r1, r2);
+        if err == "" and gx != 0 {
+            mk_mul r1, r2;
+            expand_expr mk_mul;
+            if err == "" {
+                rules_simplify expand_expr;
+                if err == "" {
+                    local prod = rules_simplify;
+                    if is_one(gx) {
+                        return prod;
+                    }
+                    ng_div_roots prod, gx;
+                    if err == "" and ng_div_roots != 0 {
+                        rules_simplify ng_div_roots;
+                        if err == "" { return rules_simplify; }
                     }
                 }
             }
         }
+        err = "";
+        ng_setup r1, r2;
+        ng_run 2;
+        if ng_ok == false {
+            set_err "n 元 lcm 失败";
+            return 0;
         }
-        }
+        ng_build_ast;
+        rules_simplify ng_build_ast;
+        if err != "" { return 0; }
+        return rules_simplify;
+    }
+    bp_begin r1, r2;
+    if bp_ok == false {
+        set_err "lcm 只支持多项式";
+        return 0;
+    }
+    bp_dgy = bp_ay;
+    if bp_by < bp_dgy { bp_dgy = bp_by; }
+    bp_gcd_q;
+    if bp_ok == false {
+        set_err "modular gcd 失败";
+        return 0;
+    }
+    bp_q_mul;
+    bp_h_to_a;
+    bp_q_div 1;
+    if bp_ok == false {
+        set_err "lcm 除法失败";
+        return 0;
+    }
+    bp_q_monic;
+    bp_q_to_ast;
+    rules_simplify bp_q_to_ast;
+    if err != "" { return 0; }
+    return rules_simplify;
+}
+
+proc do_gcd_args {
+    local r = cmd_gcd_node();
+    if err != "" or r == 0 {
+        cas_result = "错误：" & err;
+    } else {
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
+proc do_lcm_args {
+    local r = cmd_lcm_node();
+    if err != "" or r == 0 {
+        cas_result = "错误：" & err;
+    } else {
+        pr_expr r;
+        cas_result = pr_out;
+    }
 }
 
 func series_build_node(etext, vtext, otext) {
@@ -1774,10 +2343,11 @@ func limit_build_node(etext, vtext, ptext) {
         subst_clear;
         subst_add vname, nx;
         subst_expr e;
-        if err == "" {
-            e = subst_expr;
-            ptxt = "oo";
+        if err != "" {
+            return 0;
         }
+        e = subst_expr;
+        ptxt = "oo";
     }
     if ptxt == "oo" or ptxt == "∞" or ptxt == "inf" or ptxt == "infinity" or ptxt == "+oo" or ptxt == "+infinity" {
         limit_inf_expr e, vname;
@@ -1832,128 +2402,125 @@ proc do_limit_args {
         }
     }
 }
-proc do_trigtrans_args mode {
+func cmd_trigtrans_node(mode) {
     if arg_count != 1 {
         set_err "三角变换需要 1 个参数";
-    } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            tt_apply parse_root, $mode;
-            if err != "" or tt_apply == 0 {
-                cas_result = "错误：" & err;
-            } else {
-                local tr = tt_apply;
-                trig_simplify tr;
-                if err == "" and trig_simplify != 0 { tr = trig_simplify; }
-                if $mode == 1 or $mode == 7 {
-                    expand_expr tr;
-                    if err == "" and expand_expr != 0 { tr = expand_expr; }
-                    combine_fractions tr;
-                    if err == "" and combine_fractions != 0 { tr = combine_fractions; }
-                }
-                rules_simplify tr;
-                if err == "" and rules_simplify != 0 { tr = rules_simplify; }
-                pr_expr tr;
-                cas_result = pr_out;
-            }
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    tt_apply parse_root, $mode;
+    if err != "" or tt_apply == 0 { return 0; }
+    local tr = tt_apply;
+    if $mode == 7 and tt_fast_even {
+        if err != "" { return 0; }
+        return tr;
+    }
+    trig_simplify tr;
+    if err == "" and trig_simplify != 0 { tr = trig_simplify; }
+    if $mode == 1 or $mode == 7 {
+        expand_expr tr;
+        if err == "" and expand_expr != 0 { tr = expand_expr; }
+        if $mode == 1 or tt_has_sym_den(tr) {
+            combine_fractions tr;
+            if err == "" and combine_fractions != 0 { tr = combine_fractions; }
         }
     }
+    rules_simplify tr;
+    if err == "" and rules_simplify != 0 { tr = rules_simplify; }
+    if err != "" { return 0; }
+    return tr;
+}
+
+proc do_trigtrans_args mode {
+    local tr = cmd_trigtrans_node($mode);
+    if err != "" or tr == 0 {
+        cas_result = "错误：" & err;
+    } else {
+        pr_expr tr;
+        cas_result = pr_out;
+    }
+}
+
+func cmd_collect_node() {
+    if arg_count != 2 {
+        set_err "collect 需要 2 个参数";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false or err != "" { return 0; }
+    local e = parse_root;
+    parse_text args[2];
+    if parse_ok == false or nd_kind[parse_root] != K.Var {
+        set_err "collect 的变量无效";
+        return 0;
+    }
+    local vn = nd_txt[parse_root];
+    collect_expr e, vn;
+    if err != "" or collect_expr == 0 { return 0; }
+    rules_simplify collect_expr;
+    if err != "" { return 0; }
+    return rules_simplify;
 }
 
 proc do_collect_args {
-    if arg_count != 2 {
-        set_err "collect 需要 2 个参数";
+    local r = cmd_collect_node();
+    if err != "" or r == 0 {
+        cas_result = "错误：" & err;
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            cas_result = "错误：" & err;
-        } else {
-            local e = parse_root;
-            parse_text args[2];
-            if parse_ok == false or nd_kind[parse_root] != K.Var {
-                cas_result = "错误：collect 的变量无效";
-            } else {
-                local vn = nd_txt[parse_root];
-                collect_expr e, vn;
-                if err != "" or collect_expr == 0 {
-                    cas_result = "错误：" & err;
-                } else {
-                    rules_simplify collect_expr;
-                    pr_expr rules_simplify;
-                    cas_result = pr_out;
-                }
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
-proc do_number_args op, nargs {
+func cmd_number_node(op, nargs) {
     if arg_count != $nargs {
         set_err "数论函数参数个数错误";
+        return 0;
+    }
+    parse_text args[1];
+    if parse_ok == false {
+        if err == "" { set_err "无法解析表达式"; }
+        return 0;
+    }
+    local a = parse_root;
+    local b = 0;
+    local c = 0;
+    if $nargs >= 2 {
+        parse_text args[2];
+        if parse_ok == false { return 0; }
+        b = parse_root;
+    }
+    if $nargs >= 3 {
+        parse_text args[3];
+        if parse_ok == false { return 0; }
+        c = parse_root;
+    }
+    local r = vm_number($op, a, b, c);
+    if err != "" { return 0; }
+    if r == 0 {
+        set_err "数论函数参数无效";
+        return 0;
+    }
+    return r;
+}
+
+proc do_number_args op, nargs {
+    local r = cmd_number_node($op, $nargs);
+    if err != "" {
+        cas_result = "错误：" & err;
+    } elif r == 0 {
+        cas_result = "错误：数论函数参数无效";
+    } elif $op == 4 and nt_factor_has_open() == 1 {
+        cas_result = nt_factor_text();
     } else {
-        parse_text args[1];
-        if parse_ok == false {
-            set_err "无法解析表达式";
-        } else {
-            local a = parse_root;
-            local b = 0;
-            local c = 0;
-            local ok = true;
-            if $nargs >= 2 {
-                parse_text args[2];
-                if parse_ok == false { ok = false; } else { b = parse_root; }
-            }
-            if ok and $nargs >= 3 {
-                parse_text args[3];
-                if parse_ok == false { ok = false; } else { c = parse_root; }
-            }
-            if ok {
-                local r = vm_number($op, a, b, c);
-                if err != "" {
-                    cas_result = "错误：" & err;
-                } elif r == 0 {
-                    cas_result = "错误：数论函数参数无效";
-                } elif $op == 4 and nt_factor_has_open() == 1 {
-                    # Unresolved factors are shown in parentheses so a partial
-                    # factorization is distinguishable from a complete one.
-                    cas_result = nt_factor_text();
-                } else {
-                    pr_expr r;
-                    cas_result = pr_out;
-                }
-            }
-        }
+        pr_expr r;
+        cas_result = pr_out;
     }
 }
 
 proc number_nested op, nargs {
-    number_nested = 0;
-    if arg_count != $nargs {
-        set_err "数论函数参数个数错误";
-    } else {
-        parse_text args[1];
-        if parse_ok == false {
-            number_nested = 0;
-        } else {
-            local a = parse_root;
-            local b = 0;
-            local c = 0;
-            local ok = true;
-            if $nargs >= 2 {
-                parse_text args[2];
-                if parse_ok == false { ok = false; } else { b = parse_root; }
-            }
-            if ok and $nargs >= 3 {
-                parse_text args[3];
-                if parse_ok == false { ok = false; } else { c = parse_root; }
-            }
-            if ok {
-                number_nested = vm_number($op, a, b, c);
-            }
-        }
-    }
+    number_nested = cmd_number_node($op, $nargs);
 }
 
 proc dispatch_function cmd {
@@ -2068,8 +2635,12 @@ var fc_open = 0;
 var fc_close = 0;
 var fc_name = 0;
 
+func is_builtin_cmd_name(name) {
+    return $name == "simplify" or $name == "expand" or $name == "diff" or $name == "integrate" or $name == "lsolve" or $name == "积分" or $name == "subst" or $name == "eval" or $name == "gcd" or $name == "lcm" or $name == "series" or $name == "limit" or $name == "solve" or $name == "csolve" or $name == "complex" or $name == "factor" or $name == "isprime" or $name == "perm" or $name == "comb" or $name == "powmod" or $name == "ifactor" or $name == "texpand" or $name == "tlinear" or $name == "tcollect" or $name == "sin2cos" or $name == "cos2sin" or $name == "halftan" or $name == "trigsin" or $name == "trigcos" or $name == "trigtan" or $name == "collect" or $name == "purge" or $name == "最大公因式" or $name == "最小公倍式" or $name == "apart" or $name == "部分分式" or $name == "unlimit" or $name == "help" or $name == "化简" or $name == "展开" or $name == "求导" or $name == "代入" or $name == "求值" or $name == "求解" or $name == "因式分解" or $name == "帮助" or $name == "pow2exp";
+}
+
 func is_cmd_name(name) {
-    return $name == "simplify" or $name == "expand" or $name == "diff" or $name == "integrate" or $name == "lsolve" or $name == "积分" or $name == "subst" or $name == "eval" or $name == "gcd" or $name == "lcm" or $name == "series" or $name == "limit" or $name == "solve" or $name == "csolve" or $name == "complex" or $name == "factor" or $name == "isprime" or $name == "perm" or $name == "comb" or $name == "powmod" or $name == "ifactor" or $name == "texpand" or $name == "tlinear" or $name == "tcollect" or $name == "sin2cos" or $name == "cos2sin" or $name == "halftan" or $name == "trigsin" or $name == "trigcos" or $name == "trigtan" or $name == "collect" or $name == "purge" or $name == "最大公因式" or $name == "最小公倍式" or $name == "apart" or $name == "部分分式" or $name == "unlimit" or $name == "help" or $name == "化简" or $name == "展开" or $name == "求导" or $name == "代入" or $name == "求值" or $name == "求解" or $name == "因式分解" or $name == "帮助" or $name == "pow2exp" or fn_lookup($name) > 0;
+    return is_builtin_cmd_name($name) or fn_lookup($name) > 0;
 }
 
 func skip_spaces(s, i) {
@@ -2145,243 +2716,41 @@ func find_innermost_call(s) {
 
 proc nested_command_node name, argstr {
     split_args $argstr;
-    if fn_lookup($name) > 0 {
+    if err != "" {
+        nested_command_node = 0;
+    } elif fn_lookup($name) > 0 {
         fn_apply_text $name, $argstr;
         if err == "" {
-            parse_text fn_call_text;
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                rules_simplify parse_root;
-                if err == "" { nested_command_node = rules_simplify; }
-                else { nested_command_node = 0; }
-            }
+            nested_command_node = cmd_simplify_node(fn_call_text);
         } else { nested_command_node = 0; }
     } elif $name == "simplify" or $name == "化简" {
         if arg_count != 1 {
             set_err "simplify 需要 1 个参数";
             nested_command_node = 0;
         } else {
-            parse_text args[1];
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                rules_simplify parse_root;
-                if err == "" {
-                    local fr2 = frac_ratio_norm(rules_simplify);
-                    if err == "" and fr2 != 0 { rules_simplify = fr2; }
-                    ng_try_cancel_fraction rules_simplify;
-                    if ng_try_cancel_fraction != 0 and err == "" {
-                        rules_simplify ng_try_cancel_fraction;
-                    }
-                }
-                if err == "" {
-                    local cur = rules_simplify;
-                    local rit = 0;
-                    local rch = true;
-                    until rit >= 6 or rch == false or err != "" {
-                        local osig = nd_sig[cur];
-                        rationalize_expr cur;
-                        if err == "" and rationalize_expr != 0 and nd_sig[rationalize_expr] != osig {
-                            rules_simplify rationalize_expr;
-                            if err == "" { cur = rules_simplify; }
-                            rch = true;
-                        } else { rch = false; }
-                        rit++;
-                    }
-                    poly_expandable cur;
-                    if poly_expandable {
-                        expand_expr cur;
-                        if err == "" { cur = expand_expr; }
-                        rules_simplify cur;
-                        if err == "" { cur = rules_simplify; }
-                    }
-                    if err == "" {
-                        local ncx = cx_normalize(cur);
-                        if err == "" and ncx != 0 { cur = ncx; }
-                    }
-                    if err == "" {
-                        nested_command_node = cur;
-                    } else {
-                        nested_command_node = 0;
-                    }
-                } else {
-                    nested_command_node = 0;
-                }
-            }
+            nested_command_node = cmd_simplify_node(args[1]);
         }
     } elif $name == "expand" or $name == "展开" {
         if arg_count != 1 {
             set_err "expand 需要 1 个参数";
             nested_command_node = 0;
         } else {
-            parse_text args[1];
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                expand_expr parse_root;
-                if err == "" {
-                    rules_simplify expand_expr;
-                    if err == "" {
-                        local ncx = cx_normalize(rules_simplify);
-                        if err == "" and ncx != 0 { nested_command_node = ncx; }
-                        else { nested_command_node = rules_simplify; }
-                    } else {
-                        nested_command_node = 0;
-                    }
-                } else {
-                    nested_command_node = 0;
-                }
-            }
+            nested_command_node = cmd_expand_node(args[1]);
         }
+    } elif $name == "pow2exp" {
+        nested_command_node = cmd_pow2exp_node();
     } elif $name == "diff" or $name == "求导" {
-        if arg_count < 1 or arg_count > 2 {
-            set_err "diff 需要 1 或 2 个参数";
-            nested_command_node = 0;
-        } else {
-            local vname = "x";
-            if arg_count == 2 {
-                parse_text args[2];
-                if parse_ok == false or nd_kind[parse_root] != K.Var {
-                    set_err "求导变量必须是变量名";
-                } else {
-                    vname = nd_txt[parse_root];
-                }
-            }
-            if err == "" {
-                parse_text args[1];
-                if parse_ok == false {
-                    nested_command_node = 0;
-                } else {
-                    diff_expr parse_root, vname;
-                    if err == "" {
-                        rules_simplify diff_expr;
-                        if err == "" {
-                            nested_command_node = rules_simplify;
-                        } else {
-                            nested_command_node = 0;
-                        }
-                    } else {
-                        nested_command_node = 0;
-                    }
-                }
-            } else {
-                nested_command_node = 0;
-            }
-        }
+        nested_command_node = cmd_diff_node();
+    } elif $name == "lsolve" {
+        nested_command_node = cmd_lsolve_node();
     } elif $name == "subst" or $name == "代入" {
-        if arg_count < 2 {
-            set_err "subst 需要至少 2 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                local main_root = parse_root;
-                subst_clear;
-                local i = 2;
-                until i > arg_count or err != "" {
-                    subst_parse_assignment args[i];
-                    i++;
-                }
-                if err == "" and subst_den_zero(args[1]) == 1 {
-                    mk_undef;
-                    nested_command_node = mk_undef;
-                } elif err == "" {
-                    subst_expr main_root;
-                    if err == "" {
-                        rules_simplify subst_expr;
-                        if err == "" {
-                            nested_command_node = rules_simplify;
-                        } else {
-                            nested_command_node = 0;
-                        }
-                    } else {
-                        nested_command_node = 0;
-                    }
-                } else {
-                    nested_command_node = 0;
-                }
-            }
-        }
-    } elif $name == "gcd" or $name == "lcm" or $name == "最大公因式" or $name == "最小公倍式" {
-        if arg_count != 2 {
-            set_err "gcd/lcm 需要 2 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false { nested_command_node = 0; } else {
-            local r1 = parse_root;
-            parse_text args[2];
-            if parse_ok == false { nested_command_node = 0; } else {
-            local r2 = parse_root;
-            if is_zero(r1) or is_zero(r2) {
-                if is_zero(r1) and is_zero(r2) {
-                    mk_num 0, 1;
-                    nested_command_node = mk_num;
-                } elif is_zero(r1) {
-                    nested_command_node = r2;
-                } else {
-                    nested_command_node = r1;
-                }
-            } else {
-            bp_begin r1, r2;
-            if bp_ok == false { nested_command_node = 0; } else {
-                bp_dgy = bp_ay;
-                if bp_by < bp_dgy { bp_dgy = bp_by; }
-                bp_gcd_q;
-                if bp_ok == false { nested_command_node = 0; } else {
-                    if $name == "gcd" or $name == "最大公因式" {
-                        bp_matrix_to_ast 2;
-                        nested_command_node = bp_matrix_to_ast;
-                    } else {
-                        bp_q_mul;
-                        bp_h_to_a;
-                        bp_q_div 1;
-                        if bp_ok == false { nested_command_node = 0; } else {
-                            bp_q_monic;
-                            bp_q_to_ast;
-                            nested_command_node = bp_q_to_ast;
-                        }
-                    }
-                }
-            }
-            }
-            }
-            }
-        }
+        nested_command_node = cmd_subst_node();
+    } elif $name == "gcd" or $name == "最大公因式" {
+        nested_command_node = cmd_gcd_node();
+    } elif $name == "lcm" or $name == "最小公倍式" {
+        nested_command_node = cmd_lcm_node();
     } elif $name == "complex" {
-        if arg_count != 2 {
-            set_err "complex 需要 2 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                local re = parse_root;
-                parse_text args[2];
-                if parse_ok == false {
-                    nested_command_node = 0;
-                } else {
-                    local im = parse_root;
-                    mk_var "i";
-                    local iv = mk_var;
-                    mk_mul im, iv;
-                    local term = mk_mul;
-                    mk_add re, term;
-                    local z = mk_add;
-                    if err != "" {
-                        nested_command_node = 0;
-                    } else {
-                        local cz = cx_normalize(z);
-                        if err == "" and cz != 0 { nested_command_node = cz; }
-                        else { nested_command_node = z; }
-                    }
-                }
-            }
-        }
+        nested_command_node = cmd_complex_node();
     } elif $name == "csolve" {
         if arg_count < 1 or arg_count > 2 {
             set_err "csolve 需要 1 或 2 个参数";
@@ -2429,88 +2798,37 @@ proc nested_command_node name, argstr {
             nested_command_node = factor_build_node;
         }
     } elif $name == "isprime" {
-        number_nested 0, 1;
-        nested_command_node = number_nested;
+        nested_command_node = cmd_number_node(0, 1);
     } elif $name == "perm" {
-        number_nested 1, 2;
-        nested_command_node = number_nested;
+        nested_command_node = cmd_number_node(1, 2);
     } elif $name == "comb" {
-        number_nested 2, 2;
-        nested_command_node = number_nested;
+        nested_command_node = cmd_number_node(2, 2);
     } elif $name == "powmod" {
-        number_nested 3, 3;
-        nested_command_node = number_nested;
+        nested_command_node = cmd_number_node(3, 3);
     } elif $name == "ifactor" {
-        number_nested 4, 1;
-        nested_command_node = number_nested;
-    } elif $name == "texpand" or $name == "tlinear" or $name == "tcollect" or $name == "sin2cos" or $name == "cos2sin" or $name == "halftan" or $name == "trigsin" or $name == "trigcos" or $name == "trigtan" {
-        if arg_count != 1 {
-            set_err "三角变换需要 1 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false { nested_command_node = 0; } else {
-                local md = 1;
-                if $name == "tlinear" { md = 2; }
-                elif $name == "sin2cos" { md = 3; }
-                elif $name == "cos2sin" { md = 4; }
-                elif $name == "halftan" { md = 5; }
-                elif $name == "tcollect" { md = 6; }
-                elif $name == "trigcos" { md = 7; }
-                elif $name == "trigsin" { md = 8; }
-                elif $name == "trigtan" { md = 9; }
-                tt_apply parse_root, md;
-                if err != "" or tt_apply == 0 { nested_command_node = 0; } else {
-                    local tr = tt_apply;
-                    trig_simplify tr;
-                    if err == "" and trig_simplify != 0 { tr = trig_simplify; }
-                    if md == 1 or md == 7 {
-                        expand_expr tr;
-                        if err == "" and expand_expr != 0 { tr = expand_expr; }
-                        combine_fractions tr;
-                        if err == "" and combine_fractions != 0 { tr = combine_fractions; }
-                    }
-                    rules_simplify tr;
-                    if err == "" and rules_simplify != 0 { tr = rules_simplify; }
-                    nested_command_node = tr;
-                }
-            }
-        }
+        nested_command_node = cmd_number_node(4, 1);
+    } elif $name == "texpand" {
+        nested_command_node = cmd_trigtrans_node(1);
+    } elif $name == "tlinear" {
+        nested_command_node = cmd_trigtrans_node(2);
+    } elif $name == "sin2cos" {
+        nested_command_node = cmd_trigtrans_node(3);
+    } elif $name == "cos2sin" {
+        nested_command_node = cmd_trigtrans_node(4);
+    } elif $name == "halftan" {
+        nested_command_node = cmd_trigtrans_node(5);
+    } elif $name == "tcollect" {
+        nested_command_node = cmd_trigtrans_node(6);
+    } elif $name == "trigcos" {
+        nested_command_node = cmd_trigtrans_node(7);
+    } elif $name == "trigsin" {
+        nested_command_node = cmd_trigtrans_node(8);
+    } elif $name == "trigtan" {
+        nested_command_node = cmd_trigtrans_node(9);
     } elif $name == "collect" {
-        if arg_count != 2 {
-            set_err "collect 需要 2 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false { nested_command_node = 0; } else {
-                local e = parse_root;
-                parse_text args[2];
-                if parse_ok == false or nd_kind[parse_root] != K.Var { nested_command_node = 0; } else {
-                    collect_expr e, nd_txt[parse_root];
-                    if err != "" or collect_expr == 0 { nested_command_node = 0; } else {
-                        rules_simplify collect_expr;
-                        nested_command_node = rules_simplify;
-                    }
-                }
-            }
-        }
+        nested_command_node = cmd_collect_node();
     } elif $name == "eval" or $name == "求值" {
-        if arg_count != 1 {
-            set_err "eval 需要 1 个参数";
-            nested_command_node = 0;
-        } else {
-            parse_text args[1];
-            if parse_ok == false {
-                nested_command_node = 0;
-            } else {
-                nested_command_node = eval_exact_node(parse_root);
-                if err != "" { nested_command_node = 0; }
-                elif nested_command_node != 0 {
-                    local ncx = cx_normalize(nested_command_node);
-                    if err == "" and ncx != 0 { nested_command_node = ncx; }
-                }
-            }
-        }
+        nested_command_node = cmd_eval_node();
     } elif $name == "series" {
         if arg_count != 3 {
             set_err "series 需要 3 个参数";
@@ -2528,8 +2846,6 @@ proc nested_command_node name, argstr {
             if err != "" { nested_command_node = 0; }
         }
     } elif $name == "purge" {
-        # purge(name) also works inside an expression: it drops the binding and
-        # yields the old value (nil when the name was not bound).
         if arg_count != 1 {
             set_err "purge 需要 1 个参数";
             nested_command_node = 0;
@@ -2576,8 +2892,6 @@ proc nested_command_node name, argstr {
         set_err "help 不能嵌套";
         nested_command_node = 0;
     } else {
-        # Generic fallback: run the command, then parse its printed result
-        # back into an AST so the outer expression can keep composing.
         dispatch_function $name;
         if err != "" {
             nested_command_node = 0;
@@ -2595,26 +2909,43 @@ proc nested_command_node name, argstr {
     }
 }
 
+list exp_end_stk;
+var rc_raw_input = "";
+
 proc expand_nested_text s {
+    local saved_fn_depth = fn_depth;
+    delete exp_end_stk;
     local work = $s;
     local all_done = false;
     local guard = 0;
-    until all_done or guard >= 64 or err != "" {
+    until all_done or guard >= 256 or err != "" {
         local st = find_innermost_call(work);
         if st == 0 {
             all_done = true;
         } else {
+            until length(exp_end_stk) == 0 or st <= exp_end_stk[length(exp_end_stk)] {
+                delete exp_end_stk[length(exp_end_stk)];
+                if fn_depth > saved_fn_depth { fn_depth--; }
+            }
             local name = fc_name;
             local open = fc_open;
             local close = fc_close;
             local inner = substr(work, open + 1, close - 1);
-            if fn_lookup(name) > 0 {
-                fn_apply_text name, inner;
-                if err == "" {
-                    work = substr(work, 1, st - 1) & fn_call_text & substr(work, close + 1, length(work));
-                    guard++;
-                } else {
+            local rep = "";
+            local rep_ok = false;
+            local is_user_fn = fn_lookup(name) > 0;
+            if is_user_fn {
+                if fn_depth >= 64 {
+                    set_err "函数递归过深";
                     all_done = true;
+                } else {
+                    fn_apply_text name, inner;
+                    if err == "" {
+                        rep = fn_call_text;
+                        rep_ok = true;
+                    } else {
+                        all_done = true;
+                    }
                 }
             } else {
                 nested_command_node name, inner;
@@ -2622,15 +2953,42 @@ proc expand_nested_text s {
                 if err != "" or node == 0 {
                     all_done = true;
                 } else {
-                    bind_count++;
-                    local ph = "__c" & bind_count;
+                    local seq = length(bind_name) + 1;
+                    local ph = "__c" & seq;
+                    until bind_lookup(ph) == 0 and find_sub(norm_ident(rc_raw_input), ph) == 0 and find_sub(norm_ident(work), ph) == 0 {
+                        seq++;
+                        ph = "__c" & seq;
+                    }
                     bind_add ph, node;
-                    work = substr(work, 1, st - 1) & ph & substr(work, close + 1, length(work));
+                    rep = ph;
+                    rep_ok = true;
+                }
+            }
+            if rep_ok {
+                local old_span = close - st + 1;
+                local new_len = length(work) - old_span + length(rep);
+                if new_len > 4096 {
+                    set_err "表达式过大";
+                    all_done = true;
+                } else {
+                    local delta = length(rep) - old_span;
+                    local si = 1;
+                    until si > length(exp_end_stk) {
+                        exp_end_stk[si] = exp_end_stk[si] + delta;
+                        si++;
+                    }
+                    work = substr(work, 1, st - 1) & rep & substr(work, close + 1, length(work));
+                    if is_user_fn {
+                        add (st + length(rep) - 1) to exp_end_stk;
+                        fn_depth++;
+                    }
                     guard++;
                 }
             }
         }
     }
+    fn_depth = saved_fn_depth;
+    delete exp_end_stk;
     if err == "" and all_done == false {
         set_err "嵌套过深";
     }
@@ -2642,7 +3000,7 @@ proc expand_nested_text s {
 }
 
 func is_reserved_ident(n) {
-    return $n == "sin" or $n == "cos" or $n == "tan" or $n == "csc" or $n == "sec" or $n == "cot" or $n == "exp" or $n == "ln" or $n == "log" or $n == "sqrt" or $n == "abs" or $n == "asin" or $n == "acos" or $n == "atan" or $n == "sgn" or $n == "makelist" or $n == "cross" or $n == "dot" or $n == "transpose" or $n == "det" or $n == "mod" or $n == "length" or $n == "unitv" or $n == "approx" or $n == "purge" or $n == "sum" or $n == "prod" or $n == "cat" or $n == "nil" or $n == "pi" or $n == "e" or $n == "oo" or $n == "inf" or $n == "undef" or $n == "help";
+    return is_builtin_cmd_name($n) or $n == "sin" or $n == "cos" or $n == "tan" or $n == "csc" or $n == "sec" or $n == "cot" or $n == "exp" or $n == "ln" or $n == "log" or $n == "sqrt" or $n == "abs" or $n == "asin" or $n == "acos" or $n == "atan" or $n == "arctan" or $n == "sgn" or $n == "re" or $n == "im" or $n == "conj" or $n == "arg" or $n == "makelist" or $n == "cross" or $n == "dot" or $n == "transpose" or $n == "det" or $n == "mod" or $n == "length" or $n == "unitv" or $n == "approx" or $n == "purge" or $n == "sum" or $n == "prod" or $n == "cat" or $n == "hold" or $n == "nil" or $n == "pi" or $n == "e" or $n == "i" or $n == "oo" or $n == "inf" or $n == "infinity" or $n == "undef" or $n == "true" or $n == "false" or $n == "help";
 }
 
 func fn_lookup(n) {
@@ -2684,9 +3042,11 @@ proc fn_purge n {
 var fn_def_name = "0";
 var fn_def_params = "0";
 var fn_def_ok = false;
+var fn_def_err = false;
 
 proc fn_parse_lhs lhs {
     fn_def_ok = false;
+    fn_def_err = false;
     local s = trim($lhs);
     local po = find_char(s, "(");
     if po > 0 {
@@ -2695,25 +3055,49 @@ proc fn_parse_lhs lhs {
             local nm = norm_ident(trim(substr(s, 1, po - 1)));
             local ps = trim(substr(s, po + 1, pc - 1));
             if is_simple_ident(nm) {
-                local good = true;
-                local ptxt = "";
-                if ps != "" {
-                    split_args ps;
-                    local i = 1;
-                    until i > arg_count or good == false {
-                        if is_simple_ident(trim(args[i])) == false {
+                if is_reserved_ident(nm) {
+                    set_err "定义格式错误";
+                    fn_def_err = true;
+                } else {
+                    local good = true;
+                    local saw_bad = false;
+                    local ptxt = "";
+                    if ps != "" {
+                        split_args ps;
+                        if err != "" {
+                            saw_bad = true;
                             good = false;
                         } else {
-                            if ptxt != "" { ptxt &= ","; }
-                            ptxt &= norm_ident(trim(args[i]));
+                            local i = 1;
+                            until i > arg_count or good == false {
+                                local raw_p = trim(args[i]);
+                                if is_simple_ident(raw_p) == false {
+                                    good = false;
+                                } else {
+                                    local np = norm_ident(raw_p);
+                                    if is_reserved_ident(np) and np != "i" {
+                                        saw_bad = true;
+                                        good = false;
+                                    } elif ptxt != "" and find_sub("," & ptxt & ",", "," & np & ",") > 0 {
+                                        saw_bad = true;
+                                        good = false;
+                                    } else {
+                                        if ptxt != "" { ptxt &= ","; }
+                                        ptxt &= np;
+                                    }
+                                }
+                                i++;
+                            }
                         }
-                        i++;
                     }
-                }
-                if good {
-                    fn_def_name = nm;
-                    fn_def_params = ptxt;
-                    fn_def_ok = true;
+                    if good {
+                        fn_def_name = nm;
+                        fn_def_params = ptxt;
+                        fn_def_ok = true;
+                    } elif saw_bad {
+                        set_err "定义格式错误";
+                        fn_def_err = true;
+                    }
                 }
             }
         }
@@ -2748,6 +3132,7 @@ proc fn_apply_text name, argstr {
         }
         if $argstr == "" { arg_count = 0; }
         else { split_args $argstr; }
+        if err != "" { return 0; }
         local nargs = arg_count;
         local i = 1;
         until i > nargs {
@@ -2757,26 +3142,70 @@ proc fn_apply_text name, argstr {
         if nargs != length(fn_pnames) {
             set_err "函数参数个数不匹配";
         } else {
+            # Single-pass lexical token parallel substitution (zero placeholder capture).
             local body = fn_body[id];
-            # Parallel substitution: first replace every formal with a unique
-            # placeholder, then replace placeholders with actual arguments.
-            # Serial replacement would let an earlier argument be captured by
-            # a later parameter name (g(x,y)=x+y; g(y,1) -> 2 instead of y+1).
-            i = 1;
-            until i > nargs or err != "" {
-                body = replace_ident(body, fn_pnames[i], "__fp" & i);
-                i++;
+            local out = "";
+            local pos = 1;
+            local blen = length(body);
+            until pos > blen or err != "" {
+                local c = body[pos];
+                if is_alpha_char(c) or c == "_" {
+                    local st = pos;
+                    until pos > blen or not is_ident_char(body[pos]) {
+                        pos++;
+                    }
+                    local tok = substr(body, st, pos - 1);
+                    local ntok = norm_ident(tok);
+                    local matched = 0;
+                    local k = 1;
+                    until k > nargs or matched > 0 {
+                        if ntok == fn_pnames[k] {
+                            matched = k;
+                        } else {
+                            k++;
+                        }
+                    }
+                    if matched > 0 {
+                        local val = fn_avals[matched];
+                        if val == "" { val = "0"; }
+                        out &= "(" & val & ")";
+                    } else {
+                        out &= tok;
+                    }
+                } elif is_digit_char(c) {
+                    local st = pos;
+                    local dot = false;
+                    until pos > blen or (not is_digit_char(body[pos]) and (body[pos] != "." or dot)) {
+                        if body[pos] == "." { dot = true; }
+                        pos++;
+                    }
+                    if pos <= blen and (body[pos] == "e" or body[pos] == "E") {
+                        local ej = pos + 1;
+                        if ej <= blen and (body[ej] == "+" or body[ej] == "-") { ej++; }
+                        local ed = 0;
+                        until ej > blen or not is_digit_char(body[ej]) {
+                            ed++;
+                            ej++;
+                        }
+                        if ed > 0 { pos = ej; }
+                    }
+                    out &= substr(body, st, pos - 1);
+                } else {
+                    out &= c;
+                    pos++;
+                }
+                if length(out) > 4096 {
+                    set_err "表达式过大";
+                }
             }
             if err == "" {
-                i = 1;
-                until i > nargs {
-                    local val = fn_avals[i];
-                    if val == "" { val = "0"; }
-                    body = replace_ident(body, "__fp" & i, "(" & val & ")");
-                    i++;
+                out = apply_defs_scoped(out, "");
+                if err == "" and length(out) > 4096 {
+                    set_err "表达式过大";
                 }
-                body = apply_defs(body);
-                fn_call_text = body;
+                if err == "" {
+                    fn_call_text = out;
+                }
             }
         }
     }
@@ -2794,10 +3223,16 @@ proc fn_apply_args name {
 }
 
 proc do_user_fn_args cmd {
-    fn_apply_args $cmd;
-    if err == "" {
-        expand_nested_text fn_call_text;
-        if err == "" { do_simplify expand_nested_text; }
+    if fn_depth >= 64 {
+        set_err "函数递归过深";
+    } else {
+        fn_depth++;
+        fn_apply_args $cmd;
+        if err == "" {
+            expand_nested_text fn_call_text;
+            if err == "" { do_simplify expand_nested_text; }
+        }
+        if fn_depth > 0 { fn_depth--; }
     }
 }
 
@@ -2868,30 +3303,287 @@ func replace_ident(s, name, repl) {
     return out;
 }
 
-func apply_defs(s) {
-    local out = $s;
-    local po = find_char(out, "(");
-    if po > 0 and norm_ident(trim(substr(out, 1, po - 1))) == "purge" {
-        return out;
+list ad_args;
+list ad_stk_txt;
+list ad_stk_skip;
+list ad_stk_mode;
+
+proc split_args_to_ad inner {
+    delete ad_args;
+    if is_blank(trim($inner)) {
+        return 0;
     }
+    local st = "";
+    local start = 1;
     local i = 1;
-    until i > length(def_name) {
-        if fn_lookup(def_name[i]) == 0 {
-            out = replace_ident(out, def_name[i], "(" & def_text[i] & ")");
+    until i > length($inner) + 1 {
+        local at_end = false;
+        if i > length($inner) {
+            at_end = true;
+        } else {
+            local c = $inner[i];
+            if c == "(" { st &= ")"; }
+            elif c == "[" { st &= "]"; }
+            elif c == "{" { st &= "}"; }
+            elif c == ")" or c == "]" or c == "}" {
+                if length(st) > 0 and c == st[length(st)] {
+                    st = substr(st, 1, length(st) - 1);
+                }
+            } elif c == "," and length(st) == 0 {
+                at_end = true;
+            }
+        }
+        if at_end {
+            add trim(substr($inner, start, i - 1)) to ad_args;
+            start = i + 1;
         }
         i++;
     }
+}
+
+func is_binding_cmd(nm) {
+    return $nm == "diff" or $nm == "求导" or $nm == "integrate" or $nm == "积分" or $nm == "limit" or $nm == "series" or $nm == "solve" or $nm == "求解" or $nm == "csolve" or $nm == "factor" or $nm == "因式分解" or $nm == "apart" or $nm == "部分分式" or $nm == "collect" or $nm == "makelist" or $nm == "sum" or $nm == "prod" or $nm == "subst" or $nm == "代入" or $nm == "eval" or $nm == "求值";
+}
+
+func skip_csv_has(csv, nm) {
+    if $csv == "" { return false; }
+    return find_sub("," & $csv & ",", "," & $nm & ",") > 0;
+}
+
+func merge_skip_csv(a, b) {
+    if $a == "" { return $b; }
+    if $b == "" { return $a; }
+    return $a & "," & $b;
+}
+
+func extract_bvars_from_ad(nm) {
+    local bv = "";
+    local nac = length(ad_args);
+    if nac < 2 { return ""; }
+    if $nm == "subst" or $nm == "代入" or $nm == "eval" or $nm == "求值" {
+        local ai = 2;
+        until ai > nac {
+            local eq = find_top_eq(ad_args[ai]);
+            if eq > 1 {
+                local vn = trim(substr(ad_args[ai], 1, eq - 1));
+                if is_simple_ident(vn) {
+                    bv = merge_skip_csv(bv, norm_ident(vn));
+                }
+            }
+            ai++;
+        }
+        return bv;
+    }
+    local a2 = trim(ad_args[2]);
+    if $nm == "solve" or $nm == "求解" or $nm == "csolve" {
+        local alen = length(a2);
+        if alen >= 2 and ((a2[1] == "{" and a2[alen] == "}") or (a2[1] == "[" and a2[alen] == "]")) {
+            local vs = substr(a2, 2, alen - 1);
+            local vst = 1;
+            local vi = 1;
+            until vi > length(vs) + 1 {
+                if vi > length(vs) or vs[vi] == "," {
+                    local part = trim(substr(vs, vst, vi - 1));
+                    if is_simple_ident(part) {
+                        bv = merge_skip_csv(bv, norm_ident(part));
+                    }
+                    vst = vi + 1;
+                }
+                vi++;
+            }
+            return bv;
+        }
+        if is_simple_ident(a2) { return norm_ident(a2); }
+        return "";
+    }
+    local eq = find_top_eq(a2);
+    if eq > 1 {
+        local vn = trim(substr(a2, 1, eq - 1));
+        if is_simple_ident(vn) { return norm_ident(vn); }
+        return "";
+    }
+    if is_simple_ident(a2) { return norm_ident(a2); }
+    return "";
+}
+
+func apply_defs_scoped(s, base_skip) {
+    if length(def_name) == 0 { return $s; }
+    delete ad_stk_txt;
+    delete ad_stk_skip;
+    delete ad_stk_mode;
+    add $s to ad_stk_txt;
+    add $base_skip to ad_stk_skip;
+    add 0 to ad_stk_mode;
+    local out = "";
+    until length(ad_stk_txt) == 0 or err != "" {
+        local top = length(ad_stk_txt);
+        local cur_t = ad_stk_txt[top];
+        local cur_skip = ad_stk_skip[top];
+        local cur_mode = ad_stk_mode[top];
+        delete ad_stk_txt[top];
+        delete ad_stk_skip[top];
+        delete ad_stk_mode[top];
+        if cur_mode == 1 {
+            out &= cur_t;
+            if length(out) > 4096 { set_err "表达式过大"; }
+        } else {
+            local i = 1;
+            local tlen = length(cur_t);
+            local broke = false;
+            until i > tlen or broke or err != "" {
+                local c = cur_t[i];
+                if is_alpha_char(c) or c == "_" {
+                    local st = i;
+                    until i > tlen or not is_ident_char(cur_t[i]) {
+                        i++;
+                    }
+                    local tok = substr(cur_t, st, i - 1);
+                    local nm = norm_ident(tok);
+                    local j = skip_spaces(cur_t, i);
+                    if j <= tlen and cur_t[j] == "(" and (nm == "hold" or nm == "purge") {
+                        local cl = find_close(cur_t, j);
+                        if cl > 0 {
+                            out &= substr(cur_t, st, cl);
+                            i = cl + 1;
+                        } else {
+                            out &= tok;
+                        }
+                    } elif j <= tlen and cur_t[j] == "(" and is_binding_cmd(nm) {
+                        local cl = find_close(cur_t, j);
+                        if cl > 0 {
+                            out &= substr(cur_t, st, j);
+                            local inner = substr(cur_t, j + 1, cl - 1);
+                            local rest = substr(cur_t, cl + 1, tlen);
+                            split_args_to_ad inner;
+                            local bvars = extract_bvars_from_ad(nm);
+                            local new_skip = merge_skip_csv(cur_skip, bvars);
+                            local nac = length(ad_args);
+                            if rest != "" {
+                                add rest to ad_stk_txt;
+                                add cur_skip to ad_stk_skip;
+                                add 0 to ad_stk_mode;
+                            }
+                            add ")" to ad_stk_txt;
+                            add "" to ad_stk_skip;
+                            add 1 to ad_stk_mode;
+                            local ai = nac;
+                            until ai < 1 {
+                                local arg_s = ad_args[ai];
+                                if ai == 1 {
+                                    add arg_s to ad_stk_txt;
+                                    add new_skip to ad_stk_skip;
+                                    add 0 to ad_stk_mode;
+                                } elif ai == 2 and nm != "subst" and nm != "代入" and nm != "eval" and nm != "求值" {
+                                    local eq2 = find_top_eq(arg_s);
+                                    if eq2 > 0 {
+                                        add substr(arg_s, eq2 + 1, length(arg_s)) to ad_stk_txt;
+                                        add cur_skip to ad_stk_skip;
+                                        add 0 to ad_stk_mode;
+                                        add substr(arg_s, 1, eq2) to ad_stk_txt;
+                                        add "" to ad_stk_skip;
+                                        add 1 to ad_stk_mode;
+                                    } else {
+                                        add arg_s to ad_stk_txt;
+                                        add "" to ad_stk_skip;
+                                        add 1 to ad_stk_mode;
+                                    }
+                                } elif (nm == "subst" or nm == "代入" or nm == "eval" or nm == "求值") and find_top_eq(arg_s) > 0 {
+                                    local eq2 = find_top_eq(arg_s);
+                                    add substr(arg_s, eq2 + 1, length(arg_s)) to ad_stk_txt;
+                                    add cur_skip to ad_stk_skip;
+                                    add 0 to ad_stk_mode;
+                                    add substr(arg_s, 1, eq2) to ad_stk_txt;
+                                    add "" to ad_stk_skip;
+                                    add 1 to ad_stk_mode;
+                                } else {
+                                    add arg_s to ad_stk_txt;
+                                    add cur_skip to ad_stk_skip;
+                                    add 0 to ad_stk_mode;
+                                }
+                                if ai > 1 {
+                                    add ", " to ad_stk_txt;
+                                    add "" to ad_stk_skip;
+                                    add 1 to ad_stk_mode;
+                                }
+                                ai--;
+                            }
+                            broke = true;
+                        } else {
+                            out &= tok;
+                        }
+                    } else {
+                        local dv = 0;
+                        if not skip_csv_has(cur_skip, nm) and fn_lookup(nm) == 0 {
+                            dv = def_lookup(nm);
+                        }
+                        if dv != 0 {
+                            out &= "(" & dv & ")";
+                        } else {
+                            out &= tok;
+                        }
+                    }
+                } elif is_digit_char(c) {
+                    local st = i;
+                    local dot = false;
+                    until i > tlen or (not is_digit_char(cur_t[i]) and (cur_t[i] != "." or dot)) {
+                        if cur_t[i] == "." { dot = true; }
+                        i++;
+                    }
+                    if i <= tlen and (cur_t[i] == "e" or cur_t[i] == "E") {
+                        local ej = i + 1;
+                        if ej <= tlen and (cur_t[ej] == "+" or cur_t[ej] == "-") { ej++; }
+                        local ed = 0;
+                        until ej > tlen or not is_digit_char(cur_t[ej]) {
+                            ed++;
+                            ej++;
+                        }
+                        if ed > 0 { i = ej; }
+                    }
+                    out &= substr(cur_t, st, i - 1);
+                } else {
+                    out &= c;
+                    i++;
+                }
+                if length(out) > 4096 {
+                    set_err "表达式过大";
+                }
+            }
+        }
+    }
+    delete ad_stk_txt;
+    delete ad_stk_skip;
+    delete ad_stk_mode;
+    if err != "" { return ""; }
     return out;
 }
 
+func apply_defs(s) {
+    return apply_defs_scoped($s, "");
+}
+
 func find_top_assign(s) {
-    local dep = 0;
+    local st = "";
     local i = 1;
     until i > length($s) {
         local c = $s[i];
-        if c == "(" or c == "[" or c == "{" { dep++; }
-        elif c == ")" or c == "]" or c == "}" { dep--; }
-        elif c == "=" and dep == 0 { return i; }
+        if c == "(" { st &= ")"; }
+        elif c == "[" { st &= "]"; }
+        elif c == "{" { st &= "}"; }
+        elif c == ")" or c == "]" or c == "}" {
+            if length(st) > 0 and c == st[length(st)] {
+                st = substr(st, 1, length(st) - 1);
+            } else {
+                return 0;
+            }
+        } elif c == "=" and length(st) == 0 {
+            local prev = "";
+            local next = "";
+            if i > 1 { prev = $s[i - 1]; }
+            if i < length($s) { next = $s[i + 1]; }
+            if prev != "=" and prev != "<" and prev != ">" and prev != "!" and next != "=" {
+                return i;
+            }
+        }
         i++;
     }
     return 0;
@@ -2919,13 +3611,109 @@ func hold_inner(s) {
     return 0;
 }
 
-func soft_eval_input(s) {
-    local t = trim($s);
-    if substr(t, 1, 4) == "sum(" or substr(t, 1, 5) == "prod(" or substr(t, 1, 10) == "integrate(" {
-        return true;
+func check_balanced_text(s) {
+    local st = "";
+    local i = 1;
+    until i > length($s) {
+        local c = $s[i];
+        if c == "(" { st &= ")"; }
+        elif c == "[" { st &= "]"; }
+        elif c == "{" { st &= "}"; }
+        elif c == ")" or c == "]" or c == "}" {
+            if length(st) == 0 or c != st[length(st)] {
+                set_err "括号不匹配";
+                return false;
+            }
+            st = substr(st, 1, length(st) - 1);
+        }
+        i++;
     }
-    if substr(t, 1, 6) == "积分(" {
-        return true;
+    if length(st) > 0 {
+        set_err "括号或函数未闭合";
+        return false;
+    }
+    return true;
+}
+
+func is_parse_multi_fn(nm) {
+    return $nm == "makelist" or $nm == "sum" or $nm == "prod" or $nm == "dot" or $nm == "cross" or $nm == "cat" or $nm == "mod";
+}
+
+func text_uses_ident_except(txt, params_csv, skip_csv) {
+    if $params_csv == "" { return false; }
+    local i = 1;
+    local n = length($txt);
+    until i > n {
+        local c = $txt[i];
+        if is_alpha_char(c) or c == "_" {
+            local st = i;
+            until i > n or not is_ident_char($txt[i]) {
+                i++;
+            }
+            local nm = norm_ident(substr($txt, st, i - 1));
+            if skip_csv_has($params_csv, nm) and not skip_csv_has($skip_csv, nm) {
+                return true;
+            }
+        } else {
+            i++;
+        }
+    }
+    return false;
+}
+
+func fn_rhs_needs_defer(rhs, fname, params_csv) {
+    local i = 1;
+    local n = length($rhs);
+    until i > n {
+        local c = $rhs[i];
+        if is_alpha_char(c) or c == "_" {
+            local st = i;
+            until i > n or not is_ident_char($rhs[i]) {
+                i++;
+            }
+            local nm = norm_ident(substr($rhs, st, i - 1));
+            local j = skip_spaces($rhs, i);
+            if j <= n and $rhs[j] == "(" {
+                local cl = find_close($rhs, j);
+                if cl == 0 { return false; }
+                local inner = substr($rhs, j + 1, cl - 1);
+                if is_builtin_cmd_name(nm) or is_parse_multi_fn(nm) {
+                    if nm == "hold" or nm == "purge" {
+                        return true;
+                    }
+                    split_args_to_ad inner;
+                    local bvars = extract_bvars_from_ad(nm);
+                    local nac = length(ad_args);
+                    local ai = 1;
+                    until ai > nac {
+                        if ai == 1 {
+                            if text_uses_ident_except(ad_args[1], $params_csv, bvars) {
+                                return true;
+                            }
+                        } elif ai == 2 and is_binding_cmd(nm) and nm != "subst" and nm != "代入" and nm != "eval" and nm != "求值" {
+                            local eq2 = find_top_eq(ad_args[2]);
+                            if eq2 > 0 {
+                                if text_uses_ident_except(substr(ad_args[2], eq2 + 1, length(ad_args[2])), $params_csv, "") {
+                                    return true;
+                                }
+                            }
+                        } else {
+                            if text_uses_ident_except(ad_args[ai], $params_csv, "") {
+                                return true;
+                            }
+                        }
+                        ai++;
+                    }
+                    i = cl + 1;
+                } elif func_kind(nm) < 0 and nm != "complex" and nm != "re" and nm != "im" and nm != "conj" and nm != "arg" and nm != "approx" and nm != "length" and nm != "unitv" and nm != "transpose" and nm != "det" {
+                    if fn_lookup(nm) == 0 or nm == $fname {
+                        return true;
+                    }
+                }
+            }
+        } else {
+            i++;
+        }
     }
     return false;
 }
@@ -2950,10 +3738,15 @@ func approx_integral_inner(s) {
 }
 
 nowarp proc run_command s {
+    local my_epoch = cas_epoch;
     err = "";
     cas_result = "";
     cas_help = false;
     cas_empty = false;
+    integ_depth = 0;
+    fn_depth = 0;
+    df_soft_unsolved = false;
+    soft_unsolved_sum = false;
     reset_nodes;
     poly_reset;
     solve_reset;
@@ -2963,6 +3756,7 @@ nowarp proc run_command s {
     env_clear;
     bind_clear;
     local raw_input = trim($s);
+    rc_raw_input = raw_input;
     local input = raw_input;
     local assign_at = find_top_assign(input);
     local assign_ok = false;
@@ -2973,56 +3767,94 @@ nowarp proc run_command s {
         lhs = trim(substr(input, 1, assign_at - 1));
         rhs = trim(substr(input, assign_at + 1, length(input)));
         if is_simple_ident(lhs) and rhs != "" and substr(rhs, 1, 1) != "=" {
-            assign_ok = true;
+            if is_reserved_ident(norm_ident(lhs)) {
+                set_err "定义格式错误";
+                fn_ok = true;
+            } else {
+                assign_ok = true;
+            }
         }
-        if rhs != "" {
+        if fn_ok == false and rhs != "" and substr(rhs, 1, 1) != "=" {
             fn_parse_lhs lhs;
-            if fn_def_ok {
-                parse_text rhs;
-                if parse_ok == false {
-                    # The body may be a command such as diff(f(x),x) or
-                    # integrate(...), which is not an expression.  Evaluate
-                    # nested commands with the current definitions, then
-                    # store the resulting expression.
-                    err = "";
-                    expand_nested_text rhs;
-                    if err != "" {
-                        cas_result = "错误：" & err;
-                        fn_ok = true;
+            if fn_def_err {
+                fn_ok = true;
+            } elif fn_def_ok {
+                local bcnt = 0;
+                if fn_def_params != "" {
+                    split_args fn_def_params;
+                    local bi = 1;
+                    until bi > arg_count {
+                        bound_push args[bi];
+                        bcnt++;
+                        bi++;
+                    }
+                }
+                local defer = fn_rhs_needs_defer(rhs, fn_def_name, fn_def_params);
+                if defer {
+                    if check_balanced_text(rhs) {
+                        lex rhs;
+                        if lex_ok == false {
+                            cas_result = "错误：" & err;
+                        } else {
+                            local fb = trim(rhs);
+                            fn_set fn_def_name, fn_def_params, fb;
+                            cas_result = fn_def_name & "(" & fn_def_params & ") = " & fb;
+                        }
                     } else {
-                        parse_text expand_nested_text;
-                        if parse_ok == false {
+                        cas_result = "错误：" & err;
+                    }
+                    fn_ok = true;
+                } else {
+                    parse_text rhs;
+                    if parse_ok == false {
+                        err = "";
+                        expand_nested_text rhs;
+                        if err != "" {
                             cas_result = "错误：" & err;
                             fn_ok = true;
                         } else {
-                            pr_expr parse_root;
-                            local fb = pr_out;
-                            fn_set fn_def_name, fn_def_params, fb;
-                            cas_result = fn_def_name & "(" & fn_def_params & ") = " & fb;
-                            fn_ok = true;
+                            parse_text expand_nested_text;
+                            if parse_ok == false {
+                                cas_result = "错误：" & err;
+                                fn_ok = true;
+                            } else {
+                                pr_expr parse_root;
+                                local fb = pr_out;
+                                fn_set fn_def_name, fn_def_params, fb;
+                                cas_result = fn_def_name & "(" & fn_def_params & ") = " & fb;
+                                fn_ok = true;
+                            }
                         }
+                    } else {
+                        pr_expr parse_root;
+                        local fb = pr_out;
+                        fn_set fn_def_name, fn_def_params, fb;
+                        cas_result = fn_def_name & "(" & fn_def_params & ") = " & fb;
+                        fn_ok = true;
                     }
-                } else {
-                    pr_expr parse_root;
-                    local fb = pr_out;
-                    fn_set fn_def_name, fn_def_params, fb;
-                    cas_result = fn_def_name & "(" & fn_def_params & ") = " & fb;
-                    fn_ok = true;
+                }
+                until bcnt < 1 {
+                    bound_pop;
+                    bcnt--;
                 }
             }
         }
     }
     if fn_ok {
-        # function definition handled
+        # function definition or definition error handled
     } elif assign_ok {
-        local rexp = apply_defs(rhs);
-        parse_text rexp;
-        if parse_ok == false {
+        local rexp = apply_defs_scoped(rhs, "");
+        if err != "" {
             cas_result = "错误：" & err;
         } else {
-            pr_expr parse_root;
-            def_set lhs, pr_out;
-            cas_result = lhs & " = " & pr_out;
+            parse_text rexp;
+            if parse_ok == false {
+                cas_result = "错误：" & err;
+            } else {
+                pr_expr parse_root;
+                def_set norm_ident(lhs), pr_out;
+                cas_result = lhs & " = " & pr_out;
+            }
         }
     } elif length(input) > MAX_INPUT {
         set_err "输入过长";
@@ -3033,18 +3865,29 @@ nowarp proc run_command s {
         if hi != 0 {
             cas_result = hi;
         } else {
-        input = apply_defs(input);
+        local is_top_sum_prod = false;
+        local ro = find_char(raw_input, "(");
+        if ro > 1 {
+            local rc = find_close(raw_input, ro);
+            if rc == length(raw_input) {
+                local rcmd = norm_ident(trim(substr(raw_input, 1, ro - 1)));
+                if rcmd == "sum" or rcmd == "prod" {
+                    is_top_sum_prod = true;
+                }
+            }
+        }
+        input = apply_defs_scoped(input, "");
         local open = find_char(input, "(");
         local handled = false;
         local apint = approx_integral_inner(input);
-        if apint != 0 {
+        if apint != 0 and err == "" {
             split_args apint;
             if arg_count == 4 {
                 do_approx_integral_args;
                 handled = true;
             }
         }
-        if handled == false and open > 0 {
+        if err == "" and handled == false and open > 0 {
             local close = find_close(input, open);
             if close == 0 {
                 set_err "括号不匹配";
@@ -3055,38 +3898,44 @@ nowarp proc run_command s {
                     local cmd = norm_ident(trim(substr(input, 1, open - 1)));
                     if is_cmd_name(cmd) {
                         split_args substr(input, open + 1, close - 1);
-                        local top_count = arg_count;
-                        delete top_args;
-                        local ti = 1;
-                        until ti > top_count {
-                            add args[ti] to top_args;
-                            ti++;
-                        }
-                        ti = 1;
-                        until ti > top_count or err != "" {
-                            expand_nested_text top_args[ti];
-                            if err == "" {
-                                top_args[ti] = expand_nested_text;
-                            }
-                            ti++;
-                        }
                         if err == "" {
-                            delete args;
-                            arg_count = 0;
-                            ti = 1;
+                            local top_count = arg_count;
+                            delete top_args;
+                            local ti = 1;
                             until ti > top_count {
-                                add top_args[ti] to args;
-                                arg_count++;
+                                add args[ti] to top_args;
                                 ti++;
                             }
-                            dispatch_function cmd;
+                            ti = 1;
+                            until ti > top_count or err != "" {
+                                expand_nested_text top_args[ti];
+                                if err == "" {
+                                    top_args[ti] = expand_nested_text;
+                                }
+                                ti++;
+                            }
+                            if err == "" {
+                                delete args;
+                                arg_count = 0;
+                                ti = 1;
+                                until ti > top_count {
+                                    add top_args[ti] to args;
+                                    arg_count++;
+                                    ti++;
+                                }
+                                dispatch_function cmd;
+                                if (cmd == "integrate" or cmd == "积分") and df_soft_unsolved and err == "integrate 暂不支持该表达式" {
+                                    err = "";
+                                    cas_result = raw_input;
+                                }
+                            }
                         }
                         handled = true;
                     }
                 }
             }
         }
-        if handled == false {
+        if err == "" and handled == false {
             if norm_ident(input) == "help" {
                 show_help;
             } else {
@@ -3094,21 +3943,24 @@ nowarp proc run_command s {
                 if err == "" {
                     do_simplify expand_nested_text;
                 }
+                if is_top_sum_prod and soft_unsolved_sum and (err == "sum 范围必须是整数" or err == "符号求和只支持多项式") {
+                    err = "";
+                    cas_result = raw_input;
+                }
             }
         }
         }
     }
+    if my_epoch != cas_epoch {
+        err = "";
+        cas_result = "";
+        cas_help = false;
+        cas_empty = false;
+        run_command = 0;
+        return 0;
+    }
     if err != "" {
         cas_result = "错误：" & err;
-    }
-    local soft = soft_eval_input(raw_input);
-    local iserr = false;
-    if length(cas_result) >= 3 and substr(cas_result, 1, 3) == "错误：" {
-        iserr = true;
-    }
-    if soft and iserr {
-        cas_result = raw_input;
-        err = "";
     }
     run_command = 0;
 }

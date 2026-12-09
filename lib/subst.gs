@@ -80,7 +80,7 @@ proc subst_expr root {
             if st == 0 {
                 if sb_done[n] == 0 {
                     sb_push n, 1;
-                    if nd_kind[n] == K.Add or nd_kind[n] == K.Mul {
+                    if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.Cmp {
                         sb_push nd_b[n], 0;
                         sb_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Pow {
@@ -115,6 +115,9 @@ proc subst_expr root {
                     } elif k == K.PowE {
                         mk_pow_expr sb_val[nd_a[n]], sb_val[nd_b[n]];
                         d = mk_pow_expr;
+                    } elif k == K.Cmp {
+                        mk_cmp sb_val[nd_a[n]], sb_val[nd_b[n]], nd_num[n];
+                        d = mk_cmp;
                     } elif k >= K.Sin and k <= K.Atan {
                         mk_func k, sb_val[nd_a[n]];
                         d = mk_func;
@@ -158,98 +161,182 @@ proc subst_expr root {
 
 # ---------------------------------------------------------- domain checking
 # A substitution of numbers must respect the domain of the expression *as
-# written*.  The parser cancels x/x to 1 before subst ever sees it, so the
-# division has to be recovered from the source text: every "/" is followed by
-# its denominator term, which is evaluated at the substituted values.
+# written*.  The parser cancels x/x to 1 before subst ever sees it, so we
+# re-parse in raw (non-cancelling) AST mode, substitute each denominator and
+# negative-power base subtree, and test zero via exact simplification +
+# BigFloat evaluation (preventing IEEE-754 double underflow false positives).
 
-# Extract one denominator term starting at position i of s; returns "" when
-# the text ends.  Sets sdt_next to the position after the term.
-var sdt_next = 0;
-
-func subst_den_term(s, i) {
-    local n = length($s);
-    local p = $i;
-    until p > n or $s[p] != " " {
-        p++;
+func subst_node_is_zero(dnode) {
+    if $dnode == 0 { return false; }
+    local saved_err = err;
+    err = "";
+    subst_expr $dnode;
+    if err != "" {
+        err = saved_err;
+        return false;
     }
-    subst_den_term = "";
-    sdt_next = p;
-    if p > n { return ""; }
-    local c = $s[p];
-    local st = p;
-    local en = p;
-    if c == "(" or c == "[" or c == "{" {
-        en = find_close($s, p);
-        if en == 0 { return ""; }
+    local sd = subst_expr;
+    rules_simplify sd;
+    if err == "" and rules_simplify != 0 {
+        sd = rules_simplify;
     } else {
-        until en > n or (is_ident_char($s[en]) == false and $s[en] != ".") {
-            en++;
-        }
-        en--;
-        if en < st { return ""; }
+        err = "";
     }
-    local t = substr($s, st, en);
-    # include a ^exponent
-    local q = en + 1;
-    until q > n or $s[q] != " " {
-        q++;
+    local cx = cx_normalize(sd);
+    if err == "" and cx != 0 {
+        sd = cx;
+    } else {
+        err = "";
     }
-    if q <= n and $s[q] == "^" {
-        local e = q + 1;
-        until e > n or $s[e] != " " {
-            e++;
-        }
-        if e <= n and ($s[e] == "(" or $s[e] == "[" or $s[e] == "{") {
-            local ce = find_close($s, e);
-            if ce != 0 { t = t & substr($s, q, ce); en = ce; }
-        } else {
-            local ee = e;
-            until ee > n or (is_ident_char($s[ee]) == false and $s[ee] != ".") {
-                ee++;
+    if sd == 0 or is_zero(sd) {
+        err = saved_err;
+        return true;
+    }
+    ap_bf_eval sd;
+    local bfv = ap_bf_eval;
+    if err == "" and bfv != 0 {
+        if nd_kind[bfv] == K.BigFloat {
+            bf_parts bfv, 1;
+            if is_finite_num(bf_m1) and bf_m1 == 0 {
+                err = saved_err;
+                return true;
             }
-            ee--;
-            if ee >= e { t = t & substr($s, q, ee); en = ee; }
+        } elif is_zero(bfv) {
+            err = saved_err;
+            return true;
         }
     }
-    sdt_next = en + 1;
-    return t;
+    err = saved_err;
+    return false;
 }
 
-# 1 when some "/" denominator of the text is zero at the substituted values.
+func subst_node_is_neg(enode) {
+    if $enode == 0 { return false; }
+    local saved_err = err;
+    err = "";
+    subst_expr $enode;
+    if err != "" {
+        err = saved_err;
+        return false;
+    }
+    local se = subst_expr;
+    rules_simplify se;
+    if err == "" and rules_simplify != 0 { se = rules_simplify; } else { err = ""; }
+    local cx = cx_normalize(se);
+    if err == "" and cx != 0 { se = cx; } else { err = ""; }
+    if se != 0 {
+        if nd_kind[se] == K.Num and nd_num[se] < 0 {
+            err = saved_err;
+            return true;
+        }
+        sign_of se;
+        if sign_of == -1 {
+            err = saved_err;
+            return true;
+        }
+        ap_bf_eval se;
+        local bfv = ap_bf_eval;
+        if err == "" and bfv != 0 {
+            if nd_kind[bfv] == K.BigFloat {
+                bf_parts bfv, 1;
+                if is_finite_num(bf_m1) and bf_m1 < 0 {
+                    err = saved_err;
+                    return true;
+                }
+            } elif nd_kind[bfv] == K.Float and nd_num[bfv] < 0 {
+                err = saved_err;
+                return true;
+            }
+        }
+    }
+    err = saved_err;
+    return false;
+}
+
+list sd_raw_dens;
+list sd_raw_powe;
+
+# 1 when some "/" denominator or 0^(negative) in the uncancelled AST is zero
+# at the substituted values.
 func subst_den_zero(text) {
-    local t = $text;
-    local n = length(t);
+    local saved_err = err;
+    local saved_pok = parse_ok;
+    local saved_lok = lex_ok;
+    local saved_pr = parse_root;
+    err = "";
+    parse_raw_mode = true;
+    parse_text $text;
+    parse_raw_mode = false;
+    local ok = parse_ok and err == "";
+    local rroot = parse_root;
+    parse_ok = saved_pok;
+    lex_ok = saved_lok;
+    parse_root = saved_pr;
+    err = "";
+    if ok == false or rroot == 0 {
+        err = saved_err;
+        return 0;
+    }
+    delete sd_raw_dens;
     local i = 1;
+    until i > length(raw_dens) {
+        add raw_dens[i] to sd_raw_dens;
+        i++;
+    }
     local bad = 0;
-    until i > n {
-        local c = t[i];
-        if c == "/" {
-            local term = subst_den_term(t, i + 1);
-            i = sdt_next;
-            if term != "" and term != "0" {
-                parse_text term;
-                if parse_ok and err == "" {
-                    subst_expr parse_root;
-                    if err == "" {
-                        eval_expr subst_expr;
-                        local v = eval_expr;
-                        local ve = err;
-                        err = "";
-                        if ve == "" and v == 0 {
-                            bad = 1;
-                            i = n + 1;
-                        }
-                    } else {
-                        err = "";
+    i = 1;
+    until i > length(sd_raw_dens) or bad == 1 {
+        if subst_node_is_zero(sd_raw_dens[i]) {
+            bad = 1;
+        }
+        i++;
+    }
+    if bad == 0 {
+        # Also inspect uncancelled PowE nodes for 0^(negative) such as x^(-1)*x at x=0.
+        delete sd_raw_powe;
+        delete sd_stk;
+        local sp = 1;
+        add rroot to sd_stk;
+        until sp == 0 {
+            local x = sd_stk[sp];
+            sp--;
+            if x != 0 {
+                local k = nd_kind[x];
+                if k == K.PowE {
+                    add x to sd_raw_powe;
+                    sp++;
+                    if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif k == K.Add or k == K.Mul {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx or k == K.Sgn {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif is_container(x) {
+                    local ci = nd_den[x];
+                    until ci < 1 {
+                        sp++;
+                        if sp > length(sd_stk) { add ct_elems[nd_num[x] + ci - 1] to sd_stk; }
+                        else { sd_stk[sp] = ct_elems[nd_num[x] + ci - 1]; }
+                        ci--;
                     }
-                } else {
-                    err = "";
                 }
             }
-        } else {
+        }
+        i = 1;
+        until i > length(sd_raw_powe) or bad == 1 {
+            local pn = sd_raw_powe[i];
+            if subst_node_is_zero(nd_a[pn]) and subst_node_is_neg(nd_b[pn]) {
+                bad = 1;
+            }
             i++;
         }
     }
+    err = saved_err;
     return bad;
 }
 

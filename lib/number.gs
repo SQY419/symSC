@@ -123,7 +123,28 @@ func nt_sub(a, b) {
 }
 
 func nt_mul(a, b) {
-    bi_mul_str bi_norm($a), bi_norm($b);
+    local aa = bi_norm($a);
+    local bb = bi_norm($b);
+    if not unlimited_mode and aa != "0" and bb != "0" {
+        local la = length(aa);
+        if aa[1] == "-" { la--; }
+        local lb = length(bb);
+        if bb[1] == "-" { lb--; }
+        if la + lb - 1 > MAX_OUTPUT {
+            set_err "表达式过大";
+            return "0";
+        }
+    }
+    bi_mul_str aa, bb;
+    if not unlimited_mode {
+        local r = bi_mul_str;
+        local lr = length(r);
+        if lr > 0 and r[1] == "-" { lr--; }
+        if lr > MAX_OUTPUT {
+            set_err "表达式过大";
+            return "0";
+        }
+    }
     return bi_mul_str;
 }
 
@@ -146,15 +167,40 @@ func nt_mod(a, b) {
         local bv = bb + 0;
         local av = nt_small_value($a);
         if nt_small_ok {
-            local r = av % bv;
-            if r < 0 { r = r + bv; }
+            local mb = abs(bv);
+            local r = av % mb;
+            if r < 0 { r = r + mb; }
             return r & "";
         }
     }
-    bi_mod_str bi_norm($a), bb;
+    local aa = bi_norm($a);
+    if aa == "0" {
+        return "0";
+    }
+    local babs = bb;
+    if length(babs) > 0 and babs[1] == "-" {
+        babs = substr(babs, 2, length(babs));
+    }
+    if babs == "1" {
+        return "0";
+    }
+    if aa[1] != "-" {
+        local la = length(aa);
+        local lb = length(babs);
+        if la < lb {
+            return aa;
+        }
+        if la == lb {
+            bi_cmp_abs_str aa, babs;
+            if bi_cmp_abs_str < 0 {
+                return aa;
+            }
+        }
+    }
+    bi_mod_str aa, bb;
     local r = bi_mod_str;
     if length(r) > 0 and r[1] == "-" {
-        bi_add_str r, nt_abs(bb);
+        bi_add_str r, babs;
         r = bi_add_str;
     }
     return r;
@@ -273,6 +319,15 @@ func nt_modmul(a, b, m) {
     }
     local x = nt_mod($a, mm);
     local y = nt_mod($b, mm);
+    if x == "0" or y == "0" {
+        return "0";
+    }
+    if x == "1" {
+        return y;
+    }
+    if y == "1" {
+        return x;
+    }
     bi_mul_str x, y;
     local p = bi_mul_str;
     bi_mod_str p, mm;

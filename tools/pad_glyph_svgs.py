@@ -8,12 +8,14 @@ It can patch the source SVGs and an already-built .sb3 directly (no compile).
 """
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
-PAD = 12.0
+PAD = 24.0
 SVG_DIR = Path("assets/glyphs")
 
 
@@ -30,8 +32,9 @@ def parse_size(svg):
 
 def pad_svg(svg, pad=PAD):
     w, h = parse_size(svg)
-    if 'viewBox="-12 ' in svg:
-        # already padded by this script
+    vm = re.search(r'\bviewBox="([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)"', svg)
+    if vm and float(vm.group(1)) < 0:
+        # already padded with negative origin
         return svg
     nw, nh = w + 2 * pad, h + 2 * pad
     svg = re.sub(r'\bwidth="[\d.]+"\s+height="[\d.]+"',
@@ -101,9 +104,16 @@ def patch_sb3(path, out_path=None):
         info.compress_type = zipfile.ZIP_DEFLATED
         out.append((info, data))
     target = out_path or path
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for info, data in out:
-            zf.writestr(info, data)
+    fd, tmp = tempfile.mkstemp(suffix=".sb3", dir=os.path.dirname(os.path.abspath(target)) or ".")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for info, data in out:
+                zf.writestr(info, data)
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     print("patched sb3:", target, "costumes:", len(new_assets))
 
 

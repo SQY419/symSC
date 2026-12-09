@@ -9,9 +9,9 @@ const { spawn } = require('child_process');
 const sb3 = process.argv[2];
 const casesFile = process.argv[3];
 const expectedFile = process.argv[4];
-const cases = fs.readFileSync(casesFile, 'utf8').split(/\r?\n/).filter((x, i, a) => !(i === a.length - 1 && x === ''));
+const cases = fs.readFileSync(casesFile, 'utf8').split(/\r?\n/).filter(x => x !== '');
 const expected = fs.existsSync(expectedFile)
-  ? fs.readFileSync(expectedFile, 'utf8').split(/\r?\n/).filter((x, i, a) => !(i === a.length - 1 && x === ''))
+  ? fs.readFileSync(expectedFile, 'utf8').split(/\r?\n/).filter(x => x !== '')
   : null;
 const jobs = Math.max(1, Math.min(parseInt(process.env.JOBS || '4', 10) || 4, cases.length));
 const worker = path.join(__dirname, 'run_vm_worker.js');

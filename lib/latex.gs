@@ -290,20 +290,88 @@ proc latex_expr id {
 # printer until it is fully table-aware.
 var lmx_out = 0;
 
+func ltx_is_valid_matrix(s) {
+    local n = length($s);
+    local i = 1;
+    until i > n or $s[i] != " " { i += 1; }
+    if i > n or $s[i] != "[" { return false; }
+    local j = n;
+    until j < 1 or $s[j] != " " { j -= 1; }
+    if j <= i or $s[j] != "]" { return false; }
+    i += 1;
+    until i >= j or $s[i] != " " { i += 1; }
+    if i >= j or $s[i] != "[" { return false; }
+    local expected_cols = -1;
+    local row_count = 0;
+    until i >= j {
+        until i >= j or $s[i] != " " { i += 1; }
+        if i >= j or $s[i] != "[" { return false; }
+        i += 1;
+        local d = 0;
+        local cols = 0;
+        local cell = "";
+        local row_closed = false;
+        until i >= j or row_closed {
+            local c = $s[i];
+            if c == "(" or c == "[" or c == "{" {
+                d += 1;
+                cell &= c;
+            } elif c == ")" or c == "}" {
+                if d <= 0 { return false; }
+                d -= 1;
+                cell &= c;
+            } elif c == "]" {
+                if d == 0 {
+                    row_closed = true;
+                } else {
+                    d -= 1;
+                    cell &= c;
+                }
+            } elif c == "," and d == 0 {
+                local tc = trim(cell);
+                if length(tc) == 0 or tc[1] == "[" { return false; }
+                cols += 1;
+                cell = "";
+            } else {
+                cell &= c;
+            }
+            i += 1;
+        }
+        if not row_closed or d != 0 { return false; }
+        local tc = trim(cell);
+        if length(tc) == 0 or tc[1] == "[" { return false; }
+        cols += 1;
+        row_count += 1;
+        if expected_cols < 0 { expected_cols = cols; }
+        elif cols != expected_cols { return false; }
+        until i >= j or $s[i] != " " { i += 1; }
+        if i < j {
+            if $s[i] != "," { return false; }
+            i += 1;
+        }
+    }
+    return row_count >= 1 and expected_cols >= 1;
+}
+
 proc latex_matrix_text s {
     local n = length($s);
-    local i = 3;
+    local i = 1;
+    until i > n or $s[i] != " " { i += 1; }
+    if i <= n and $s[i] == "[" { i += 1; }
+    until i > n or $s[i] != " " { i += 1; }
+    if i <= n and $s[i] == "[" { i += 1; }
     local depth = 0;
     local cell = "";
     local rowdone = false;
     lmx_out = "\\begin{bmatrix}";
     until i > n {
         local c = $s[i];
-        if c == "[" {
+        if c == "(" or c == "[" or c == "{" {
             depth += 1;
-            if depth > 1 { cell &= c; }
+            cell &= c;
             i += 1;
-        } elif c == "(" or c == ")" or c == "{" or c == "}" {
+        } elif c == ")" or c == "}" {
+            if depth > 0 { depth -= 1; }
             cell &= c;
             i += 1;
         } elif c == "]" {
@@ -317,11 +385,17 @@ proc latex_matrix_text s {
                     }
                 }
                 i += 1;
+                until i > n or $s[i] != " " { i += 1; }
                 if i <= n and $s[i] == "," { i += 1; }
-                # skip spaces and the next row's '['
-                until i > n or not ($s[i] == " " or $s[i] == "[") { i += 1; }
-                if i <= n and $s[i] == "]" { i = n + 1; }
-                else { lmx_out &= "\\\\"; }
+                until i > n or $s[i] != " " { i += 1; }
+                if i <= n and $s[i] == "]" {
+                    i = n + 1;
+                } elif i <= n and $s[i] == "[" {
+                    lmx_out &= "\\\\";
+                    i += 1;
+                } else {
+                    i = n + 1;
+                }
                 rowdone = false;
                 cell = "";
             } else {
@@ -448,7 +522,7 @@ proc ltx_take_operand s, i {
         }
     }
     lf_right = substr($s, st, p - 1);
-    if length(lf_right) >= 6 and substr(lf_right, 1, 5) == "sqrt(" and substr(lf_right, length(lf_right), 1) == ")" {
+    if length(lf_right) >= 6 and substr(lf_right, 1, 5) == "sqrt(" and lf_right[length(lf_right)] == ")" {
         lf_right = "\\sqrt{" & substr(lf_right, 6, length(lf_right) - 1) & "}";
     }
     lf_next = p;
@@ -479,6 +553,25 @@ list pf_ops;
 # ltx_ prefix: lib/factor.gs already owns a global named pf_vals.
 list ltx_pf_vals;
 
+# Is the "+" or "-" at index i the exponent sign of a scientific-notation literal?
+func ltx_is_sci_sign(s, i) {
+    if $i < 3 { return false; }
+    local pv = $s[$i - 1];
+    if pv != "e" and pv != "E" { return false; }
+    local j = $i - 2;
+    local digits = 0;
+    local dots = 0;
+    until j < 1 or not ($s[j] in "0123456789.") {
+        if $s[j] == "." { dots += 1; }
+        else { digits += 1; }
+        j -= 1;
+    }
+    if digits == 0 or dots > 1 { return false; }
+    if j >= 1 and ($s[j] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") { return false; }
+    if $i + 1 > length($s) or not ($s[$i + 1] in "0123456789") { return false; }
+    return true;
+}
+
 # split at top level "+"/"-" (the sign stays with the following term)
 proc pf_split_terms s {
     delete pf_terms;
@@ -490,7 +583,7 @@ proc pf_split_terms s {
         local ch = $s[i];
         if ch == "(" or ch == "{" or ch == "[" { d += 1; cur &= ch; }
         elif ch == ")" or ch == "}" or ch == "]" { d -= 1; cur &= ch; }
-        elif d == 0 and (ch == "+" or ch == "-") and cur != "" and not (prev in "+-*/^(,") {
+        elif d == 0 and (ch == "+" or ch == "-") and cur != "" and not (prev in "+-*/^(,") and not ltx_is_sci_sign($s, i) {
             add cur to pf_terms;
             cur = ch;
         } else { cur &= ch; }
@@ -532,7 +625,7 @@ func ltx_has_top_add(s) {
         local ch = $s[i];
         if ch == "(" or ch == "[" or ch == "{" { d += 1; }
         elif ch == ")" or ch == "]" or ch == "}" { d -= 1; }
-        elif d == 0 and i > 1 and (ch == "+" or ch == "-") { return true; }
+        elif d == 0 and i > 1 and (ch == "+" or ch == "-") and not ltx_is_sci_sign($s, i) { return true; }
         i += 1;
     }
     return false;
@@ -599,6 +692,64 @@ func latex_prefrac(s) {
     return out;
 }
 
+func latex_prefrac_multi(s) {
+    local n = length($s);
+    if n == 0 { return ""; }
+    local d = 0;
+    local i = 1;
+    local cur = "";
+    local out = "";
+    local has_sep = false;
+    until i > n {
+        local c = $s[i];
+        if c == "\\" {
+            cur &= c;
+            i += 1;
+            if i <= n {
+                cur &= $s[i];
+                i += 1;
+            }
+        } elif c == "(" or c == "[" or c == "{" {
+            d += 1;
+            cur &= c;
+            i += 1;
+        } elif c == ")" or c == "]" or c == "}" {
+            d -= 1;
+            cur &= c;
+            i += 1;
+        } elif d == 0 and c == "," {
+            has_sep = true;
+            local tc = trim(cur);
+            if length(tc) > 0 { out &= latex_prefrac(tc); }
+            out &= ", ";
+            cur = "";
+            i += 1;
+        } elif d == 0 and (ltx_match($s, i, "==") or ltx_match($s, i, "<=") or ltx_match($s, i, ">=") or ltx_match($s, i, "!=")) {
+            has_sep = true;
+            local op = substr($s, i, i + 1);
+            local tc = trim(cur);
+            if length(tc) > 0 { out &= latex_prefrac(tc) & " "; }
+            out &= op & " ";
+            cur = "";
+            i += 2;
+        } elif d == 0 and (c == "<" or c == ">" or c == "=") {
+            has_sep = true;
+            local tc = trim(cur);
+            if length(tc) > 0 { out &= latex_prefrac(tc) & " "; }
+            out &= c & " ";
+            cur = "";
+            i += 1;
+        } else {
+            cur &= c;
+            i += 1;
+        }
+    }
+    if not has_sep { return latex_prefrac($s); }
+    local tc = trim(cur);
+    if length(tc) > 0 { out &= latex_prefrac(tc); }
+    return out;
+}
+
 # Lightweight formatter from CAS's linear output to a LaTeX subset.
 # It deliberately does not build an AST: GoboScript's task-stack codegen is
 # fragile for deeply nested mutable lists, and the linear result already
@@ -606,6 +757,11 @@ func latex_prefrac(s) {
 var ltx_out = 0;
 var ltx_steps = 0;
 list ltx_closers;
+list ltx_stk_txt;
+list ltx_stk_i;
+list ltx_stk_out;
+list ltx_stk_open;
+list ltx_stk_close;
 
 # Index of the last "sqrt(" in s, or 0 when there is none.
 func ltx_last_sqrt_call(s) {
@@ -613,7 +769,7 @@ func ltx_last_sqrt_call(s) {
     local n = length($s);
     local found = 0;
     until i > n {
-        if ltx_match($s, i, "sqrt(") { found = i; }
+        if ltx_match($s, i, "sqrt(") and ltx_word_start($s, i) { found = i; }
         i += 1;
     }
     return found;
@@ -735,7 +891,7 @@ func latex_imag_unit(s) {
                 if after <= n and is_alpha_char($s[after]) { out &= " "; }
                 i = after;
             }
-        } elif $s[i] == "i" and (i == 1 or is_ident_char($s[i - 1]) == false or (i >= 6 and ltx_match($s, i - 5, "\\cdot"))) and (i + 1 > n or is_ident_char($s[i + 1]) == false) {
+        } elif $s[i] == "i" and (i == 1 or is_ident_char($s[i - 1]) == false or (i >= 6 and ltx_match($s, i - 5, "\\cdot"))) and (i + 1 > n or is_ident_char($s[i + 1]) == false) and not (i >= 3 and $s[i - 1] == "{" and $s[i - 2] == "_") {
             out &= "\\complexi";
             local nextp = i + 1;
             if nextp <= n and ltx_match($s, nextp, "\\cdot") {
@@ -784,10 +940,59 @@ func latex_escape_braces(s) {
     local i = 1;
     local n = length($s);
     until i > n {
-        if $s[i] == "{" { out &= "\\{"; }
-        elif $s[i] == "}" { out &= "\\}"; }
+        if $s[i] == "{" and (i == 1 or $s[i - 1] != "\\") { out &= "\\{"; }
+        elif $s[i] == "}" and (i == 1 or $s[i - 1] != "\\") { out &= "\\}"; }
         else { out &= $s[i]; }
         i += 1;
+    }
+    return out;
+}
+
+# Normalize identifier underscores before bigop expansion:
+# leading/consecutive/trailing underscores become "\_", while subscripted
+# identifiers like x_12 become "x_{12}" (with any further "_" escaped).
+func latex_underscores(s) {
+    local out = "";
+    local i = 1;
+    local n = length($s);
+    local alnum = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    until i > n {
+        local c = $s[i];
+        if c == "\\" {
+            out &= c;
+            i += 1;
+            if i <= n {
+                if $s[i] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+                    until i > n or not ($s[i] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+                        out &= $s[i];
+                        i += 1;
+                    }
+                } else {
+                    out &= $s[i];
+                    i += 1;
+                }
+            }
+        } elif c == "_" {
+            local prev_ok = i > 1 and ($s[i - 1] in alnum);
+            local next_ok = i < n and ($s[i + 1] in alnum);
+            if prev_ok and next_ok {
+                local j = i + 1;
+                local sub = "";
+                until j > n or not ($s[j] in alnum or $s[j] == "_") {
+                    if $s[j] == "_" { sub &= "\\_"; }
+                    else { sub &= $s[j]; }
+                    j += 1;
+                }
+                out &= "_{" & sub & "}";
+                i = j;
+            } else {
+                out &= "\\_";
+                i += 1;
+            }
+        } else {
+            out &= c;
+            i += 1;
+        }
     }
     return out;
 }
@@ -852,10 +1057,12 @@ func latex_bigops(s) {
     local i = 1;
     until i > n {
         local hit = "";
-        if ltx_match($s, i, "integrate(") { hit = "integrate"; }
-        elif ltx_match($s, i, "积分(") { hit = "积分"; }
-        elif ltx_match($s, i, "sum(") { hit = "sum"; }
-        elif ltx_match($s, i, "prod(") { hit = "prod"; }
+        if ltx_word_start($s, i) {
+            if ltx_match($s, i, "integrate(") { hit = "integrate"; }
+            elif ltx_match($s, i, "积分(") { hit = "积分"; }
+            elif ltx_match($s, i, "sum(") { hit = "sum"; }
+            elif ltx_match($s, i, "prod(") { hit = "prod"; }
+        }
         if hit == "" {
             out &= $s[i];
             i += 1;
@@ -920,7 +1127,7 @@ func latex_bigops(s) {
 # Convert a fragment that was already cut out of the expression (the inside of
 # an absolute value, ...): the normal pipeline minus the token scan.
 func latex_inner(s) {
-    local t = latex_prefrac(latex_bigops(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s)))));
+    local t = latex_prefrac_multi(latex_bigops(latex_underscores(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s))))));
     t = latex_sqrt_calls(t);
     t = latex_mul_calls(t);
     t = latex_exp_frac(t);
@@ -932,11 +1139,11 @@ func latex_inner(s) {
 # never reach the "|" rewriting there, so they stayed literal "abs".  Rewrite
 # them on the finished LaTeX text instead, innermost call first.
 
-# Is the "abs(" starting at i a call rather than the tail of an identifier?
+# Is the call starting at i a standalone word rather than the tail of an identifier?
 # A run of letters directly after "\" is a control sequence (\cdot, \sqrt,
 # \frac, ...), so "abs(" right after one of those is a call: "\cdotabs(a)"
 # used to be skipped because the preceding "t" looked like a name character.
-func ltx_abs_ok(s, i) {
+func ltx_word_start(s, i) {
     if $i <= 1 { return true; }
     local pv = $s[$i - 1];
     if not (pv in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") { return true; }
@@ -947,12 +1154,16 @@ func ltx_abs_ok(s, i) {
     return false;
 }
 
+func ltx_abs_ok(s, i) {
+    return ltx_word_start($s, $i);
+}
+
 func ltx_has_abs(s) {
     local i = 1;
     local n = length($s);
     until i + 3 > n {
         if substr($s, i, i + 3) == "abs(" {
-            if ltx_abs_ok($s, i) { return i; }
+            if ltx_word_start($s, i) { return i; }
         }
         i += 1;
     }
@@ -966,7 +1177,7 @@ func ltx_abs_pass(s) {
     until i > n {
         local hit = 0;
         if i + 3 <= n and substr($s, i, i + 3) == "abs(" {
-            if ltx_abs_ok($s, i) { hit = 1; }
+            if ltx_word_start($s, i) { hit = 1; }
         }
         if hit == 1 {
             local d = 0;
@@ -1089,15 +1300,22 @@ proc latex_matrix_split s {
     local i = 1;
     local cur = "";
     until i > n {
-        if $s[i] == "[" and i + 1 <= n and $s[i + 1] == "[" {
+        local mat_cand = false;
+        if $s[i] == "[" {
+            local k = i + 1;
+            until k > n or $s[k] != " " { k += 1; }
+            if k <= n and $s[k] == "[" { mat_cand = true; }
+        }
+        if mat_cand {
             local d = 0;
             local j = i;
             local close = 0;
             until j > n or close > 0 {
-                if $s[j] == "[" { d += 1; }
-                elif $s[j] == "]" {
+                local ch = $s[j];
+                if ch == "(" or ch == "[" or ch == "{" { d += 1; }
+                elif ch == ")" or ch == "]" or ch == "}" {
                     d -= 1;
-                    if d == 0 { close = j; }
+                    if d == 0 and ch == "]" { close = j; }
                 }
                 j += 1;
             }
@@ -1105,13 +1323,18 @@ proc latex_matrix_split s {
                 cur &= $s[i];
                 i += 1;
             } else {
-                if length(cur) > 0 {
-                    add cur to lmx_parts;
-                    add 0 to lmx_is_mat;
+                local cand = substr($s, i, close);
+                if ltx_is_valid_matrix(cand) {
+                    if length(cur) > 0 {
+                        add cur to lmx_parts;
+                        add 0 to lmx_is_mat;
+                    }
+                    add cand to lmx_parts;
+                    add 1 to lmx_is_mat;
+                    cur = "";
+                } else {
+                    cur &= cand;
                 }
-                add substr($s, i, close) to lmx_parts;
-                add 1 to lmx_is_mat;
-                cur = "";
                 i = close + 1;
             }
         } else {
@@ -1150,15 +1373,20 @@ proc latex_result s {
     lmx_tex = latex_tidy(trim(out));
 }
 
-# First top-level "=" (outside (), [] and {}), or 0.
+# First top-level "=" (outside (), [] and {}), skipping ==, <=, >=, !=, or 0.
 func ltx_find_eq(s) {
     local d = 0;
     local i = 1;
-    until i > length($s) {
+    local n = length($s);
+    until i > n {
         local ch = $s[i];
         if ch == "(" or ch == "[" or ch == "{" { d += 1; }
         elif ch == ")" or ch == "]" or ch == "}" { d -= 1; }
-        elif ch == "=" and d == 0 { return i; }
+        elif ch == "=" and d == 0 {
+            local prev_rel = i > 1 and ($s[i - 1] in "=<>!");
+            local next_eq = i < n and $s[i + 1] == "=";
+            if not prev_rel and not next_eq { return i; }
+        }
         i += 1;
     }
     return 0;
@@ -1211,84 +1439,190 @@ proc latex_text s {
     ltx_out = lhs & " = " & ltx_out;
 }
 
-proc latex_text_side s {
-    local txt = latex_prefrac(latex_bigops(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s)))));
-    delete ltx_closers;
-    ltx_out = "";
-    local i = 1;
-    local n = length(txt);
-    ltx_steps = 0;
-    until i > n or ltx_steps > 200000 {
-        ltx_steps += 1;
-        local c = txt[i];
-        if ltx_match(txt, i, "sqrt(") {
-            local d = 0;
-            local q = i + 4;
-            local done = false;
-            until q > n or done {
-                if txt[q] == "(" { d += 1; }
-                if txt[q] == ")" { d -= 1; }
-                q += 1;
-                if d == 0 { done = true; }
-            }
-            ltx_out &= "\\sqrt{" & latex_prefrac(substr(txt, i + 5, q - 2)) & "}";
-            i = q;
-        } elif ltx_match(txt, i, "abs(") {
-            local aend = ltx_paren_end(txt, i + 3);
-            local ain = substr(txt, i + 4, aend - 2);
-            ltx_out &= "\\left|" & latex_inner(ain) & "\\right|";
-            i = aend;
-        } elif ltx_match(txt, i, "atan(") {
-            ltx_out &= "atan("; add ")" to ltx_closers; i += 5;
-        } elif ltx_match(txt, i, "asin(") {
-            ltx_out &= "asin("; add ")" to ltx_closers; i += 5;
-        } elif ltx_match(txt, i, "acos(") {
-            ltx_out &= "acos("; add ")" to ltx_closers; i += 5;
-        } elif ltx_match(txt, i, "ln(") {
-            ltx_out &= "ln("; i += 3;
-        } elif ltx_match(txt, i, "log(") {
-            ltx_out &= "log("; i += 4;
-        } elif ltx_match(txt, i, "sin(") {
-            ltx_out &= "sin("; i += 4;
-        } elif ltx_match(txt, i, "cos(") {
-            ltx_out &= "cos("; i += 4;
-        } elif ltx_match(txt, i, "tan(") {
-            ltx_out &= "tan("; i += 4;
-        } elif c == "/" {
-            ltx_split_left;
-            ltx_take_operand txt, i + 1;
-            if ltx_match(lf_right, 1, "sqrt(") {
-                lf_right = "\\sqrt{" & substr(lf_right, 6, length(lf_right) - 1) & "}";
-            }
-            lf_left = latex_strip_parens(lf_left);
-            lf_right = latex_strip_parens(lf_right);
-            ltx_out = lf_prefix & "\\frac{" & lf_left & "}{" & lf_right & "}";
-            i = lf_next;
-        } elif c == "(" {
-            ltx_out &= "("; i += 1;
-        } elif c == ")" {
-            if length(ltx_closers) > 0 {
-                ltx_out &= ltx_closers[length(ltx_closers)];
-                delete ltx_closers[length(ltx_closers)];
-            } else {
-                ltx_out &= ")";
-            }
-            i += 1;
-        } elif c == "{" {
-            ltx_out &= "{"; i += 1;
-        } elif c == "}" {
-            ltx_out &= "}"; i += 1;
-        } elif c == "*" {
-            ltx_out &= "\\cdot"; i += 1;
-        } elif c == "," {
-            # A comma that is part of the "\," glue must not grow a space of
-            # its own: "\," already is the space.
-            ltx_out &= ",";
-            if i == 1 or txt[i - 1] != "\\" { ltx_out &= " "; }
-            i += 1;
+func ltx_find_close(s, p, open_ch, close_ch) {
+    local n = length($s);
+    local q = $p;
+    local d = 0;
+    until q > n {
+        if $s[q] == "\\" {
+            q += 2;
         } else {
-            ltx_out &= c; i += 1;
+            if $s[q] == $open_ch { d += 1; }
+            elif $s[q] == $close_ch { d -= 1; }
+            if d == 0 { return q; }
+            q += 1;
         }
+    }
+    return 0;
+}
+
+func ltx_find_esc_brace_close(s, p) {
+    local n = length($s);
+    local q = $p;
+    local d = 0;
+    until q > n {
+        if $s[q] == "\\" and q + 1 <= n {
+            if $s[q + 1] == "{" { d += 1; }
+            elif $s[q + 1] == "}" {
+                d -= 1;
+                if d == 0 { return q; }
+            }
+            q += 2;
+        } else {
+            q += 1;
+        }
+    }
+    return 0;
+}
+
+proc latex_text_side s {
+    local root_txt = latex_prefrac_multi(latex_bigops(latex_underscores(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s))))));
+    delete ltx_closers;
+    delete ltx_stk_txt;
+    delete ltx_stk_i;
+    delete ltx_stk_out;
+    delete ltx_stk_open;
+    delete ltx_stk_close;
+    add root_txt to ltx_stk_txt;
+    add 1 to ltx_stk_i;
+    add "" to ltx_stk_out;
+    add "" to ltx_stk_open;
+    add "" to ltx_stk_close;
+    ltx_out = "";
+    ltx_steps = 0;
+    until length(ltx_stk_txt) == 0 or ltx_steps > 200000 {
+        ltx_steps += 1;
+        local sp = length(ltx_stk_txt);
+        local txt = ltx_stk_txt[sp];
+        local i = ltx_stk_i[sp];
+        local n = length(txt);
+        if i > n {
+            local done_out = ltx_stk_open[sp] & ltx_stk_out[sp] & ltx_stk_close[sp];
+            delete ltx_stk_txt[sp];
+            delete ltx_stk_i[sp];
+            delete ltx_stk_out[sp];
+            delete ltx_stk_open[sp];
+            delete ltx_stk_close[sp];
+            if sp == 1 {
+                ltx_out = done_out;
+            } else {
+                ltx_stk_out[sp - 1] &= done_out;
+            }
+        } else {
+            local c = txt[i];
+            if sp < 40 and ltx_match(txt, i, "sqrt(") and ltx_word_start(txt, i) {
+                local q = ltx_find_close(txt, i + 4, "(", ")");
+                if q > 0 {
+                    local inner = substr(txt, i + 5, q - 1);
+                    ltx_stk_i[sp] = q + 1;
+                    add latex_prefrac_multi(inner) to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    add "\\sqrt{" to ltx_stk_open;
+                    add "}" to ltx_stk_close;
+                } else {
+                    ltx_stk_out[sp] &= c;
+                    ltx_stk_i[sp] = i + 1;
+                }
+            } elif sp < 40 and ltx_match(txt, i, "abs(") and ltx_word_start(txt, i) {
+                local q = ltx_find_close(txt, i + 3, "(", ")");
+                if q > 0 {
+                    local inner = substr(txt, i + 4, q - 1);
+                    ltx_stk_i[sp] = q + 1;
+                    add latex_prefrac_multi(inner) to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    add "\\left|" to ltx_stk_open;
+                    add "\\right|" to ltx_stk_close;
+                } else {
+                    ltx_stk_out[sp] &= c;
+                    ltx_stk_i[sp] = i + 1;
+                }
+            } elif sp < 40 and c == "(" {
+                local q = ltx_find_close(txt, i, "(", ")");
+                if q > 0 {
+                    local inner = substr(txt, i + 1, q - 1);
+                    local conv = latex_prefrac_multi(inner);
+                    local is_exp_frac = i > 1 and txt[i - 1] == "^" and latex_has_slash(inner) == 1;
+                    ltx_stk_i[sp] = q + 1;
+                    add conv to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    if is_exp_frac {
+                        add "{" to ltx_stk_open;
+                        add "}" to ltx_stk_close;
+                    } else {
+                        add "(" to ltx_stk_open;
+                        add ")" to ltx_stk_close;
+                    }
+                } else {
+                    ltx_stk_out[sp] &= "(";
+                    ltx_stk_i[sp] = i + 1;
+                }
+            } elif sp < 40 and c == "[" {
+                local q = ltx_find_close(txt, i, "[", "]");
+                if q > 0 {
+                    local inner = substr(txt, i + 1, q - 1);
+                    ltx_stk_i[sp] = q + 1;
+                    add latex_prefrac_multi(inner) to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    add "[" to ltx_stk_open;
+                    add "]" to ltx_stk_close;
+                } else {
+                    ltx_stk_out[sp] &= "[";
+                    ltx_stk_i[sp] = i + 1;
+                }
+            } elif sp < 40 and ltx_match(txt, i, "\\{") {
+                local q = ltx_find_esc_brace_close(txt, i);
+                if q > 0 {
+                    local inner = substr(txt, i + 2, q - 1);
+                    ltx_stk_i[sp] = q + 2;
+                    add latex_prefrac_multi(inner) to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    add "\\{" to ltx_stk_open;
+                    add "\\}" to ltx_stk_close;
+                } else {
+                    ltx_stk_out[sp] &= "\\{";
+                    ltx_stk_i[sp] = i + 2;
+                }
+            } elif c == "\\" {
+                ltx_stk_out[sp] &= c;
+                if i + 1 <= n {
+                    ltx_stk_out[sp] &= txt[i + 1];
+                    ltx_stk_i[sp] = i + 2;
+                } else {
+                    ltx_stk_i[sp] = i + 1;
+                }
+            } elif c == "/" {
+                ltx_out = ltx_stk_out[sp];
+                ltx_split_left;
+                ltx_take_operand txt, i + 1;
+                if ltx_match(lf_right, 1, "sqrt(") and length(lf_right) >= 6 and lf_right[length(lf_right)] == ")" {
+                    lf_right = "\\sqrt{" & latex_prefrac_multi(substr(lf_right, 6, length(lf_right) - 1)) & "}";
+                }
+                lf_left = latex_strip_parens(lf_left);
+                lf_right = latex_strip_parens(lf_right);
+                ltx_stk_out[sp] = lf_prefix & "\\frac{" & lf_left & "}{" & lf_right & "}";
+                ltx_stk_i[sp] = lf_next;
+            } elif c == "*" {
+                ltx_stk_out[sp] &= "\\cdot";
+                ltx_stk_i[sp] = i + 1;
+            } elif c == "," {
+                # A comma that is part of the "\," glue must not grow a space of
+                # its own: "\," already is the space.
+                ltx_stk_out[sp] &= ",";
+                if i == 1 or txt[i - 1] != "\\" { ltx_stk_out[sp] &= " "; }
+                ltx_stk_i[sp] = i + 1;
+            } else {
+                ltx_stk_out[sp] &= c;
+                ltx_stk_i[sp] = i + 1;
+            }
+        }
+    }
+    if length(ltx_stk_txt) > 0 {
+        ltx_out = ltx_stk_out[1];
     }
     ltx_out = latex_sqrt_calls(ltx_out);
     ltx_out = latex_mul_calls(ltx_out);

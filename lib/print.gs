@@ -238,6 +238,12 @@ proc pr_pow_operand id {
         parens = true;
     } elif k == K.Float and nd_num[$id] < 0 {
         parens = true;
+    } elif k == K.Big and length(nd_txt[$id]) > 0 and nd_txt[$id][1] == "-" {
+        parens = true;
+    } elif k == K.BigFloat {
+        parens = true;
+    } elif k == K.Inf and nd_num[$id] < 0 {
+        parens = true;
     }
     if parens {
         pr_text ")";
@@ -268,11 +274,11 @@ proc pr_handle id {
     } elif nd_kind[$id] == K.Bool {
         pr_emit nd_txt[$id];
     } elif nd_kind[$id] == K.Cmp {
-        pr_node nd_a[$id], 2;
+        pr_node nd_b[$id], 2;
         if nd_num[$id] == 0 { pr_text " < "; }
         elif nd_num[$id] == 1 { pr_text " > "; }
         else { pr_text " == "; }
-        pr_node nd_b[$id], 2;
+        pr_node nd_a[$id], 2;
     } elif nd_kind[$id] == K.UN {
         pr_emit "undef";
     } elif nd_kind[$id] == K.Big {
@@ -289,8 +295,12 @@ proc pr_handle id {
         pr_text ")";
         pr_node nd_a[$id], 0;
         pr_text "sgn(";
+    } elif nd_kind[$id] == K.Approx {
+        pr_text ")";
+        pr_node nd_a[$id], 0;
+        pr_text "approx(";
     } elif nd_kind[$id] == K.Exp {
-        pr_node nd_a[$id], 4;
+        pr_pow_operand nd_a[$id];
         pr_text "e^";
     } elif nd_kind[$id] >= K.Sin and nd_kind[$id] <= K.Atan {
         pr_text ")";
@@ -301,16 +311,16 @@ proc pr_handle id {
         if e < 0 {
             pr_emit "1/";
             if abs(e) == 1 {
-                pr_node nd_a[$id], 4;
+                pr_pow_operand nd_a[$id];
             } else {
                 pr_text int_str(abs(e));
                 pr_text "^";
-                pr_node nd_a[$id], 4;
+                pr_pow_operand nd_a[$id];
             }
         } else {
             pr_text int_str(e);
             pr_text "^";
-            pr_node nd_a[$id], 4;
+            pr_pow_operand nd_a[$id];
         }
     } elif nd_kind[$id] == K.PowE {
         pr_pow_operand nd_b[$id];

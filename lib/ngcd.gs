@@ -17,6 +17,10 @@ list ng_vals_n;
 list ng_vals_d;
 list ng_result_n;
 list ng_result_d;
+list ng_pts;
+list ng_pts_off;
+var ng_p_lcy = 0;
+var ng_q_lcy = 0;
 
 proc ng_reset {
     ng_nv = 0;
@@ -107,6 +111,28 @@ proc ng_setup p, q {
             add c to ng_cmins;
             v++;
         }
+        ng_p_lcy = 0;
+        local ti = 1;
+        until ti > pt_count {
+            if pt_poly[ti] == pp and pt_n[ti] != 0 {
+                if pt_exp[(ti - 1) * ng_nv + 1] == ng_dp[1] {
+                    local ey = pt_exp[(ti - 1) * ng_nv + 2];
+                    if ey > ng_p_lcy { ng_p_lcy = ey; }
+                }
+            }
+            ti++;
+        }
+        ng_q_lcy = 0;
+        ti = 1;
+        until ti > pt_count {
+            if pt_poly[ti] == qq and pt_n[ti] != 0 {
+                if pt_exp[(ti - 1) * ng_nv + 1] == ng_dq[1] {
+                    local ey = pt_exp[(ti - 1) * ng_nv + 2];
+                    if ey > ng_q_lcy { ng_q_lcy = ey; }
+                }
+            }
+            ti++;
+        }
         ng_bounds 1;
     }
 }
@@ -187,13 +213,13 @@ list ng_dp;
 list ng_dq;
 list ng_strides2;
 
-proc ng_eval_roots p, q, point {
+proc ng_eval_roots_offset p, q, point, off {
     subst_clear;
     local rem = $point;
     local v = 1;
     until v > ng_ex {
         local m = ng_dims[v];
-        local coord = (rem % m) + 1;
+        local coord = (rem % m) + 1 + $off;
         rem = floor(rem / m);
         mk_num coord, 1;
         subst_add ng_vars[v + 2], mk_num;
@@ -205,6 +231,37 @@ proc ng_eval_roots p, q, point {
     ng_eval_roots2 = subst_expr;
 }
 
+proc ng_eval_roots_1d p, q, coord {
+    subst_clear;
+    mk_num $coord, 1;
+    subst_add ng_vars[3], mk_num;
+    subst_expr $p;
+    ng_eval_roots = subst_expr;
+    subst_expr $q;
+    ng_eval_roots2 = subst_expr;
+}
+
+func ng_is_degen() {
+    if bp_ax < ng_dp[1] or bp_bx < ng_dq[1] {
+        return true;
+    }
+    local pay = -1;
+    local j = bp_ay;
+    until j < 0 or pay >= 0 {
+        if bp_an[bp_ax * (bp_ay + 1) + j + 1] != 0 { pay = j; }
+        j--;
+    }
+    if pay < ng_p_lcy { return true; }
+    local pby = -1;
+    j = bp_by;
+    until j < 0 or pby >= 0 {
+        if bp_bn[bp_bx * (bp_by + 1) + j + 1] != 0 { pby = j; }
+        j--;
+    }
+    if pby < ng_q_lcy { return true; }
+    return false;
+}
+
 var ng_eval_roots2 = 0;
 
 proc ng_set_cell mono, point, n, d {
@@ -213,9 +270,38 @@ proc ng_set_cell mono, point, n, d {
     ng_vals_d[idx] = $d;
 }
 
+proc ng_store_bp_point point, mode {
+    local mi = 0;
+    until mi > ng_mx {
+        local mj = 0;
+        until mj > ng_my {
+            local mono = mi * (ng_my + 1) + mj;
+            local n = 0;
+            local d = 1;
+            if $mode == 2 or $mode == 3 {
+                if mi <= bp_qx and mj <= bp_qy {
+                    local qi = mi * (bp_qy + 1) + mj + 1;
+                    n = bp_qn[qi];
+                    d = bp_qd[qi];
+                }
+            } else {
+                if mi <= bp_gx and mj <= bp_gy {
+                    local gi = mi * (bp_gy + 1) + mj + 1;
+                    n = bp_gn[gi];
+                    d = bp_gd[gi];
+                }
+            }
+            ng_set_cell mono, $point, n, d;
+            mj++;
+        }
+        mi++;
+    }
+}
+
 proc ng_run mode {
     ng_mode = $mode;
     ng_bounds $mode;
+    if ng_ok == false { return 0; }
     local mono_count = (ng_mx + 1) * (ng_my + 1);
     delete ng_vals_n;
     delete ng_vals_d;
@@ -226,74 +312,169 @@ proc ng_run mode {
         add 1 to ng_vals_d;
         i++;
     }
-    local point = 0;
-    until point >= ng_grid or ng_ok == false {
-        ng_eval_roots ng_p, ng_q, point;
-        local r1 = ng_eval_roots;
-        local r2 = ng_eval_roots2;
-        bp_begin r1, r2;
-        if bp_ok == false {
-            ng_ok = false;
-        } else {
-            bp_dgy = bp_ay;
-            if bp_by < bp_dgy { bp_dgy = bp_by; }
-            if $mode == 3 {
-                bp_gx = bp_bx;
-                bp_gy = bp_by;
-                delete bp_gn;
-                delete bp_gd;
-                local gi = 1;
-                until gi > length(bp_bn) {
-                    add bp_bn[gi] to bp_gn;
-                    add bp_bd[gi] to bp_gd;
-                    gi++;
-                }
-                bp_q_div 1;
-                if bp_ok == false { ng_ok = false; }
-            } else {
-                bp_gcd_q;
-                if bp_ok == false {
-                    ng_ok = false;
+    delete ng_pts;
+    delete ng_pts_off;
+    if ng_ex == 1 {
+        # 1D extra variable (trivariate): dynamically collect ng_grid lucky
+        # evaluation points, discarding leading-term degenerations and any
+        # unlucky collision points whose gcd bidegree exceeds the minimum.
+        add 0 to ng_pts_off;
+        local collected = 0;
+        local min_gx = 1000000;
+        local min_gy = 1000000;
+        local coord = 1;
+        local limit = ng_grid * 6 + 32;
+        local aborted = 0;
+        until coord > limit or collected >= ng_grid or aborted == 1 {
+            ng_eval_roots_1d ng_p, ng_q, coord;
+            local r1 = ng_eval_roots;
+            local r2 = ng_eval_roots2;
+            bp_begin r1, r2;
+            if bp_ok and not ng_is_degen() {
+                bp_dgy = bp_ay;
+                if bp_by < bp_dgy { bp_dgy = bp_by; }
+                if $mode == 3 {
+                    bp_gx = bp_bx;
+                    bp_gy = bp_by;
+                    delete bp_gn;
+                    delete bp_gd;
+                    local gi = 1;
+                    until gi > length(bp_bn) {
+                        add bp_bn[gi] to bp_gn;
+                        add bp_bd[gi] to bp_gd;
+                        gi++;
+                    }
+                    bp_q_div 1;
+                    if bp_ok == false {
+                        aborted = 1;
+                    } else {
+                        add coord to ng_pts;
+                        ng_store_bp_point collected, 3;
+                        collected++;
+                    }
                 } else {
-                    if $mode == 2 {
-                        bp_q_mul;
-                        bp_h_to_a;
-                        bp_q_div 1;
-                        if bp_ok == false { ng_ok = false; }
-                    }
-                }
-            }
-            if ng_ok {
-                if $mode == 1 or $mode == 2 or $mode == 3 {
-                    local mi = 0;
-                    until mi > ng_mx {
-                        local mj = 0;
-                        until mj > ng_my {
-                            local mono = mi * (ng_my + 1) + mj;
-                            local n = 0;
-                            local d = 1;
-                            if $mode == 2 or $mode == 3 {
-                                if mi <= bp_qx and mj <= bp_qy {
-                                    local qi = mi * (bp_qy + 1) + mj + 1;
-                                    n = bp_qn[qi];
-                                    d = bp_qd[qi];
-                                }
-                            } else {
-                                if mi <= bp_gx and mj <= bp_gy {
-                                    local gi = mi * (bp_gy + 1) + mj + 1;
-                                    n = bp_gn[gi];
-                                    d = bp_gd[gi];
-                                }
-                            }
-                            ng_set_cell mono, point, n, d;
-                            mj++;
+                    bp_gcd_q;
+                    if bp_ok {
+                        local is_less = (bp_gx < min_gx) or (bp_gx == min_gx and bp_gy < min_gy);
+                        local is_eq = (bp_gx == min_gx and bp_gy == min_gy);
+                        if is_less {
+                            min_gx = bp_gx;
+                            min_gy = bp_gy;
+                            delete ng_pts;
+                            collected = 0;
+                            is_eq = true;
                         }
-                        mi++;
+                        if is_eq {
+                            local pt_ok = 1;
+                            if $mode == 2 {
+                                bp_q_mul;
+                                bp_h_to_a;
+                                bp_q_div 1;
+                                if bp_ok == false { pt_ok = 0; }
+                            }
+                            if pt_ok == 1 {
+                                add coord to ng_pts;
+                                ng_store_bp_point collected, $mode;
+                                collected++;
+                            }
+                        }
                     }
                 }
             }
+            coord++;
         }
-        point++;
+        if aborted == 1 or collected < ng_grid {
+            ng_ok = false;
+        }
+    } else {
+        # Multi-extra-variable tensor grid: test shifted grids until all points
+        # are non-degenerate and share a consistent minimum bidegree.
+        local grid_ok = 0;
+        local off = 0;
+        until off >= 8 or grid_ok == 1 {
+            local batch_ok = 1;
+            local ref_gx = -1;
+            local ref_gy = -1;
+            local point = 0;
+            until point >= ng_grid or batch_ok == 0 {
+                ng_eval_roots_offset ng_p, ng_q, point, off;
+                local r1 = ng_eval_roots;
+                local r2 = ng_eval_roots2;
+                bp_begin r1, r2;
+                if bp_ok == false or ng_is_degen() {
+                    batch_ok = 0;
+                } else {
+                    bp_dgy = bp_ay;
+                    if bp_by < bp_dgy { bp_dgy = bp_by; }
+                    if $mode == 3 {
+                        bp_gx = bp_bx;
+                        bp_gy = bp_by;
+                        delete bp_gn;
+                        delete bp_gd;
+                        local gi = 1;
+                        until gi > length(bp_bn) {
+                            add bp_bn[gi] to bp_gn;
+                            add bp_bd[gi] to bp_gd;
+                            gi++;
+                        }
+                        bp_q_div 1;
+                        if bp_ok == false { batch_ok = 0; }
+                    } else {
+                        bp_gcd_q;
+                        if bp_ok == false {
+                            batch_ok = 0;
+                        } else {
+                            if ref_gx < 0 {
+                                ref_gx = bp_gx;
+                                ref_gy = bp_gy;
+                            } elif bp_gx != ref_gx or bp_gy != ref_gy {
+                                batch_ok = 0;
+                            }
+                            if batch_ok == 1 and $mode == 2 {
+                                bp_q_mul;
+                                bp_h_to_a;
+                                bp_q_div 1;
+                                if bp_ok == false { batch_ok = 0; }
+                            }
+                        }
+                    }
+                    if batch_ok == 1 {
+                        ng_store_bp_point point, $mode;
+                    }
+                }
+                point++;
+            }
+            if batch_ok == 1 and $mode != 3 {
+                # Probe one out-of-grid point to catch uniform grid collisions.
+                ng_eval_roots_offset ng_p, ng_q, 0, off + ng_dims[1] + 1;
+                bp_begin ng_eval_roots, ng_eval_roots2;
+                if bp_ok and not ng_is_degen() {
+                    bp_dgy = bp_ay;
+                    if bp_by < bp_dgy { bp_dgy = bp_by; }
+                    bp_gcd_q;
+                    if bp_ok and ((bp_gx < ref_gx) or (bp_gx == ref_gx and bp_gy < ref_gy)) {
+                        batch_ok = 0;
+                    }
+                }
+            }
+            if batch_ok == 1 {
+                grid_ok = 1;
+                local d = 1;
+                until d > ng_ex {
+                    add length(ng_pts) to ng_pts_off;
+                    local q = 1;
+                    until q > ng_dims[d] {
+                        add (q + off) to ng_pts;
+                        q++;
+                    }
+                    d++;
+                }
+            }
+            off++;
+        }
+        if grid_ok == 0 {
+            ng_ok = false;
+        }
     }
     if ng_ok == false {
         ng_ok = false;
@@ -328,51 +509,63 @@ proc ng_interp_one_mono mono {
                     add ng_vals_d[idx] to ng_iv_d;
                     q++;
                 }
-                # interpolate through points 1..m
+                # interpolate through points stored in ng_pts[pts_off+1..pts_off+m]
+                local pts_off = ng_pts_off[d];
                 delete ng_ic_n;
                 delete ng_ic_d;
                 q = 1;
                 until q > m { add 0 to ng_ic_n; add 1 to ng_ic_d; q++; }
                 local s = 1;
-                until s > m {
+                until s > m or ng_ok == false {
+                    local xs = ng_pts[pts_off + s];
                     delete ng_basis;
                     q = 1;
                     until q > m { add 0 to ng_basis; q++; }
                     ng_basis[1] = 1;
                     local den = 1;
                     local t = 1;
-                    until t > m {
+                    until t > m or ng_ok == false {
                         if t != s {
-                            den *= (s - t);
+                            local xt = ng_pts[pts_off + t];
+                            if not safe_mul_ok(den, xs - xt) {
+                                ng_ok = false;
+                            } else {
+                                den *= (xs - xt);
+                            }
                             local z = m - 1;
                             until z < 0 {
                                 local prev = 0;
                                 if z > 0 { prev = ng_basis[z]; }
-                                ng_basis[z + 1] = prev - t * ng_basis[z + 1];
+                                ng_basis[z + 1] = prev - xt * ng_basis[z + 1];
                                 z--;
                             }
                         }
                         t++;
                     }
-                    rat_div ng_iv_n[s], ng_iv_d[s], den, 1;
-                    local scale_n = rn;
-                    local scale_d = rd;
-                    q = 1;
-                    until q > m {
-                        rat_mul scale_n, scale_d, ng_basis[q], 1;
+                    if ng_ok {
+                        rat_div ng_iv_n[s], ng_iv_d[s], den, 1;
                         if rok == false {
                             ng_ok = false;
                         } else {
-                            local ci = $mono * ng_grid + posb + (q - 1) * st + 1;
-                            rat_add ng_ic_n[q], ng_ic_d[q], rn, rd;
-                            if rok == false {
-                                ng_ok = false;
-                            } else {
-                                ng_ic_n[q] = rn;
-                                ng_ic_d[q] = rd;
+                            local scale_n = rn;
+                            local scale_d = rd;
+                            q = 1;
+                            until q > m or ng_ok == false {
+                                rat_mul scale_n, scale_d, ng_basis[q], 1;
+                                if rok == false {
+                                    ng_ok = false;
+                                } else {
+                                    rat_add ng_ic_n[q], ng_ic_d[q], rn, rd;
+                                    if rok == false {
+                                        ng_ok = false;
+                                    } else {
+                                        ng_ic_n[q] = rn;
+                                        ng_ic_d[q] = rd;
+                                    }
+                                }
+                                q++;
                             }
                         }
-                        q++;
                     }
                     s++;
                 }
@@ -520,6 +713,71 @@ proc ng_build_ast {
     ng_build_ast = sum;
 }
 
+func ng_verify_mul_eq(a_ast, b_ast, q_ast) {
+    poly_reset;
+    collect_vars_ast $a_ast;
+    collect_vars_ast $b_ast;
+    collect_vars_ast $q_ast;
+    poly_from_ast $a_ast;
+    local pa = poly_from_ast;
+    if poly_ok == false or pa == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    poly_from_ast $b_ast;
+    local pb = poly_from_ast;
+    if poly_ok == false or pb == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    poly_from_ast $q_ast;
+    local pq = poly_from_ast;
+    if poly_ok == false or pq == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    poly_mul pb, pq;
+    if poly_ok == false or err != "" {
+        err = "";
+        return false;
+    }
+    poly_sub pa, poly_mul;
+    if poly_ok == false or err != "" {
+        err = "";
+        return false;
+    }
+    return poly_is_zero(poly_sub);
+}
+
+func ng_verify_divides_both(p_ast, q_ast, g_ast) {
+    poly_reset;
+    collect_vars_ast $p_ast;
+    collect_vars_ast $q_ast;
+    collect_vars_ast $g_ast;
+    poly_from_ast $p_ast;
+    local pp = poly_from_ast;
+    if poly_ok == false or pp == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    poly_from_ast $q_ast;
+    local pq = poly_from_ast;
+    if poly_ok == false or pq == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    poly_from_ast $g_ast;
+    local pg = poly_from_ast;
+    if poly_ok == false or pg == 0 or err != "" {
+        err = "";
+        return false;
+    }
+    if poly_is_zero(pg) { return false; }
+    local ok = poly_divides_both(pp, pq, pg);
+    if err != "" { err = ""; return false; }
+    return ok and poly_ok;
+}
+
 proc ng_div_roots a, b {
     ng_setup $a, $b;
     if ng_nv <= 2 {
@@ -540,7 +798,12 @@ proc ng_div_roots a, b {
             bp_q_div 1;
             if bp_ok == false { ng_div_roots = 0; } else {
                 bp_q_to_ast;
-                ng_div_roots = bp_q_to_ast;
+                local qast = bp_q_to_ast;
+                if ng_verify_mul_eq($a, $b, qast) {
+                    ng_div_roots = qast;
+                } else {
+                    ng_div_roots = 0;
+                }
             }
         }
     } else {
@@ -548,16 +811,24 @@ proc ng_div_roots a, b {
             ng_run 3;
             if ng_ok == false { ng_div_roots = 0; } else {
                 ng_build_ast;
-                ng_div_roots = ng_build_ast;
+                local qast = ng_build_ast;
+                if ng_verify_mul_eq($a, $b, qast) {
+                    ng_div_roots = qast;
+                } else {
+                    ng_ok = false;
+                    ng_div_roots = 0;
+                }
             }
         }
     }
 }
 
 proc ng_try_cancel_fraction root {
-    if nd_kind[$root] != K.Mul {
+    local saved_rs_tcf = rules_simplify;
+    if err != "" or nd_kind[$root] != K.Mul {
         ng_try_cancel_fraction = 0;
     } else {
+        ng_try_cancel_fraction = 0;
         frac_flatten $root;
         delete frac_nums;
         delete frac_dens;
@@ -580,36 +851,46 @@ proc ng_try_cancel_fraction root {
             ng_setup na, da;
             if ng_nv <= 2 {
                 try_cancel_fraction $root;
-                ng_try_cancel_fraction = try_cancel_fraction;
-            } elif ng_ok == false {
-                ng_try_cancel_fraction = 0;
-            } else {
-                ng_run 1;
-                if ng_ok == false {
+                if try_cancel_fraction == 0 or err != "" {
+                    err = "";
                     ng_try_cancel_fraction = 0;
                 } else {
-                    ng_build_ast; local g = ng_build_ast;
-                    if nd_kind[g] == K.Num and nd_num[g] == 1 and nd_den[g] == 1 {
+                    ng_try_cancel_fraction = try_cancel_fraction;
+                }
+            } else {
+                local g = ng_gcd_exact_ast(na, da);
+                if g == 0 or err != "" or is_one(g) {
+                    err = "";
+                    ng_try_cancel_fraction = 0;
+                } else {
+                    ng_div_roots na, g; local nq = ng_div_roots;
+                    if nq == 0 or err != "" {
+                        err = "";
                         ng_try_cancel_fraction = 0;
                     } else {
-                        ng_div_roots na, g; local nq = ng_div_roots;
-                        if nq == 0 { ng_try_cancel_fraction = 0; } else {
-                            ng_div_roots da, g; local dq = ng_div_roots;
-                            if dq == 0 { ng_try_cancel_fraction = 0; } else {
-                                if nd_kind[dq] == K.Num and nd_num[dq] == 1 and nd_den[dq] == 1 {
-                                    ng_try_cancel_fraction = nq;
-                                } else {
-                                    mk_pow dq, -1;
-                                    mk_mul nq, mk_pow;
-                                    ng_try_cancel_fraction = mk_mul;
-                                }
+                        ng_div_roots da, g; local dq = ng_div_roots;
+                        if dq == 0 or err != "" {
+                            err = "";
+                            ng_try_cancel_fraction = 0;
+                        } else {
+                            if nd_kind[dq] == K.Num and nd_num[dq] == 1 and nd_den[dq] == 1 {
+                                ng_try_cancel_fraction = nq;
+                            } else {
+                                mk_pow dq, -1;
+                                mk_mul nq, mk_pow;
+                                ng_try_cancel_fraction = mk_mul;
                             }
                         }
                     }
                 }
             }
         }
+        if ng_try_cancel_fraction == 0 or err != "" {
+            err = "";
+            ng_try_cancel_fraction = 0;
+        }
     }
+    rules_simplify = saved_rs_tcf;
 }
 
 proc ng_lcm_roots p, q {
@@ -737,13 +1018,14 @@ proc ngf_collect_b root {
 }
 
 func ng_factor_gcd(p, q) {
+    local saved_rs_fg = rules_simplify;
     poly_reset;
     local fp = factor_run($p, "x", 0);
-    if err != "" { err = ""; return 0; }
+    if err != "" { err = ""; rules_simplify = saved_rs_fg; return 0; }
     ngf_collect_a fp;
     poly_reset;
     local fq = factor_run($q, "x", 0);
-    if err != "" { err = ""; return 0; }
+    if err != "" { err = ""; rules_simplify = saved_rs_fg; return 0; }
     ngf_collect_b fq;
     delete ngf_used;
     local result = 0;
@@ -771,29 +1053,36 @@ func ng_factor_gcd(p, q) {
     }
     if result == 0 { mk_num 1, 1; result = mk_num; }
     rules_simplify result;
-    if err == "" and rules_simplify != 0 { return rules_simplify; }
-    return result;
+    local out = result;
+    if err == "" and rules_simplify != 0 { out = rules_simplify; }
+    rules_simplify = saved_rs_fg;
+    return out;
 }
 
 func ng_gcd_exact_ast(p, q) {
+    local saved_rs_gcd = rules_simplify;
     poly_reset;
     collect_vars_ast $p;
     collect_vars_ast $q;
     poly_from_ast $p;
     local pp = poly_from_ast;
-    if pp != 0 {
+    if pp != 0 and poly_ok {
         poly_from_ast $q;
         local qq = poly_from_ast;
-        if qq != 0 {
+        if qq != 0 and poly_ok {
             poly_gcd pp, qq;
             local g = poly_gcd;
-            if err == "" and g != 0 {
+            if err == "" and poly_ok and g != 0 {
                 poly_to_ast g;
                 local r = poly_to_ast;
                 if r != 0 {
                     rules_simplify r;
-                    if err == "" and rules_simplify != 0 and is_one(rules_simplify) == false {
-                        return rules_simplify;
+                    local sr = rules_simplify;
+                    rules_simplify = saved_rs_gcd;
+                    if err == "" and sr != 0 {
+                        if ng_verify_divides_both($p, $q, sr) {
+                            return sr;
+                        }
                     }
                 }
             }
@@ -808,16 +1097,21 @@ func ng_gcd_exact_ast(p, q) {
             ng_build_ast;
             if ng_build_ast != 0 {
                 rules_simplify ng_build_ast;
-                if err == "" and rules_simplify != 0 {
-                    ngcand = rules_simplify;
-                    if is_one(ngcand) == false { return ngcand; }
+                local sr2 = rules_simplify;
+                rules_simplify = saved_rs_gcd;
+                if err == "" and sr2 != 0 {
+                    if ng_verify_divides_both($p, $q, sr2) {
+                        ngcand = sr2;
+                        if is_one(ngcand) == false { return ngcand; }
+                    }
                 }
             }
         }
     }
     err = "";
     local fg = ng_factor_gcd($p, $q);
-    if fg != 0 { return fg; }
+    rules_simplify = saved_rs_gcd;
+    if fg != 0 and ng_verify_divides_both($p, $q, fg) { return fg; }
     if ngcand != 0 { return ngcand; }
     return 0;
 }

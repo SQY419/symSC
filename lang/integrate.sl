@@ -783,7 +783,7 @@ fn i_subst_exp(e, v) {
         integ_clear_err();
         return 0;
     }
-    let ev = mkpow(mkvar("e"), mkvar(v));
+    let ev = mkpowexpr(mkvar("e"), mkvar(v));
     let back = integ_subst(rt, "_t", ev);
     if (back == 0) {
         integ_clear_err();
@@ -961,33 +961,33 @@ fn i(e, v) {
         return i_pow(u, 1, 2, v);
     }
     if (k == K_POWE) {
-        let ex = nb(e);
-        if (nk(ex) == K_NUM) {
+        let ex2 = nb(e);
+        if (nk(ex2) == K_NUM) {
             let b = na(e);
-            let pn = nnum(ex);
-            let pd = nden(ex);
+            let pn = nnum(ex2);
+            let pd = nden(ex2);
             if (nk(b) == K_POW) {
                 let bb = na(b);
                 return i_pow(bb, nnum(b) * pn, nden(b) * pd, v);
             }
             return i_pow(b, pn, pd, v);
         }
-        if (hasx(ex) == 0) {
+        if (hasx(ex2) == 0) {
             let b = na(e);
             if (same(b, mkvar(v)) == 1) {
-                if (nk(ex) == K_NUM && nnum(ex) == -1 && nden(ex) == 1) {
+                if (nk(ex2) == K_NUM && nnum(ex2) == -1 && nden(ex2) == 1) {
                     return integ_func(K_LN, integ_abs(b));
                 }
-                let a1 = mkadd(ex, mknum(1, 1));
+                let a1 = mkadd(ex2, mknum(1, 1));
                 let pw = mkpowexpr(b, a1);
                 return integ_simp(mkmul(pw, mkpow(a1, -1)));
             }
         }
-        if (hasx(na(e)) == 0 && hasx(ex) != 0) {
-            if (integ_lin_prep(ex, v) == 1) {
+        if (hasx(na(e)) == 0 && hasx(ex2) != 0) {
+            if (integ_lin_prep(ex2, v) == 1) {
                 let ca = integ_a();
                 let b = na(e);
-                let pw = mkpowexpr(b, ex);
+                let pw = mkpowexpr(b, ex2);
                 let lnb = integ_func(K_LN, b);
                 let den = mkmul(ca, lnb);
                 return integ_simp(mkmul(pw, mkpow(den, -1)));

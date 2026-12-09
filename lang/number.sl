@@ -27,13 +27,18 @@ native nt_factor_push(p);
 native nt_factor_push_open(p);
 native nt_factor_expr(sign);
 native nt_trial_factor(n, limit);
+native is_unlimited();
+native nt_len(a);
 
 fn powmod_str(a, b, m) {
     if (nt_isone(m) == 1) {
         return "0";
     }
     let r = "1";
-    let base = nt_mod(a, m);
+    let base = nt_mod(nt_abs(a), m);
+    if (nt_cmp(a, "0") < 0 && nt_iszero(base) == 0) {
+        base = nt_sub(m, base);
+    }
     let e = b;
     while (nt_iszero(e) == 0) {
         if (nt_odd(e) == 1) {
@@ -80,7 +85,7 @@ fn mr_prime_str(n) {
     }
     # small trial division
     let d = "3";
-    while (nt_cmp(d, "37") <= 0 && nt_cmp(nt_mul(d, d), n) <= 0) {
+    while (nt_cmp(d, "47") <= 0 && nt_cmp(nt_mul(d, d), n) <= 0) {
         if (nt_iszero(nt_mod(n, d)) == 1) {
             return 0;
         }
@@ -93,8 +98,7 @@ fn mr_prime_str(n) {
         dd = nt_half(dd);
         s = s + 1;
     }
-    # Deterministic for n < 3.3e24 (bases 2..37); stronger than the old
-    # four-base test for large decimal inputs.
+    # Deterministic for n < 3.317e24 (bases 2..41, plus 43..47).
     if (mr_witness("2", dd, s, n) == 1) { return 0; }
     if (mr_witness("3", dd, s, n) == 1) { return 0; }
     if (mr_witness("5", dd, s, n) == 1) { return 0; }
@@ -107,6 +111,9 @@ fn mr_prime_str(n) {
     if (mr_witness("29", dd, s, n) == 1) { return 0; }
     if (mr_witness("31", dd, s, n) == 1) { return 0; }
     if (mr_witness("37", dd, s, n) == 1) { return 0; }
+    if (mr_witness("41", dd, s, n) == 1) { return 0; }
+    if (mr_witness("43", dd, s, n) == 1) { return 0; }
+    if (mr_witness("47", dd, s, n) == 1) { return 0; }
     return 1;
 }
 
@@ -219,10 +226,22 @@ fn perm(a, b) {
     if (nt_cmp(n, "0") < 0 || nt_cmp(k, "0") < 0 || nt_cmp(k, n) > 0) {
         return nt_err("perm 参数无效");
     }
+    let unlim = is_unlimited();
+    if (unlim == 0) {
+        if (nt_cmp(k, "2000") > 0) {
+            return nt_err("表达式过大");
+        }
+        if (nt_cmp(n, "1000000000000000000000000000000") > 0 && nt_cmp(k, "256") > 0) {
+            return nt_err("表达式过大");
+        }
+    }
     let r = "1";
     let i = "0";
     while (nt_cmp(i, k) < 0) {
         r = nt_mul(r, nt_sub(n, i));
+        if (unlim == 0 && nt_len(r) > 24576) {
+            return nt_err("表达式过大");
+        }
         i = nt_add(i, "1");
     }
     return nt_node(r);
@@ -240,11 +259,23 @@ fn comb(a, b) {
     if (nt_cmp(k, nt_sub(n, k)) > 0) {
         k = nt_sub(n, k);
     }
+    let unlim = is_unlimited();
+    if (unlim == 0) {
+        if (nt_cmp(k, "2000") > 0) {
+            return nt_err("表达式过大");
+        }
+        if (nt_cmp(n, "1000000000000000000000000000000") > 0 && nt_cmp(k, "256") > 0) {
+            return nt_err("表达式过大");
+        }
+    }
     let base = nt_sub(n, k);
     let r = "1";
     let i = "1";
     while (nt_cmp(i, k) <= 0) {
         r = nt_mul(r, nt_add(base, i));
+        if (unlim == 0 && nt_len(r) > 24576) {
+            return nt_err("表达式过大");
+        }
         r = nt_div(r, i);
         i = nt_add(i, "1");
     }

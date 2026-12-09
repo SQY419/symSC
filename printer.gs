@@ -32,10 +32,13 @@ nowarp proc print_text text, size, x, y {
     print_idx = 0;
     repeat length($text) {
         print_idx++;
-        if $text[print_idx] == " " {
+        local ch = $text[print_idx];
+        if ch == " " {
             switch_costume "space";
+        } elif (ch >= "!" and ch <= "~") or (ch in "√∫Σ∏∞π∂→←") {
+            switch_costume ch;
         } else {
-            switch_costume $text[print_idx];
+            switch_costume "?";
         }
         if print_clip_on == 0 or (print_x >= print_clip_lo and print_x <= print_clip_hi) {
             goto print_x, $y - $size * 0.16;
@@ -92,9 +95,69 @@ proc term_scroll_bottom_p {
     }
 }
 
+proc term_evict_5000 {
+    until length(term_lines) <= 5000 {
+        delete term_lines[1];
+        delete term_styles[1];
+        delete term_kind[1];
+        delete term_math[1];
+        delete term_heights[1];
+        delete term_width[1];
+        delete term_scrollx[1];
+        if drag_line > 0 {
+            drag_line -= 1;
+            if drag_line < 1 {
+                drag_line = 0;
+                drag_active = 0;
+                drag_mode = 0;
+            }
+        }
+    }
+}
+
+func printer_ascii_char(c) {
+    if $c >= " " and $c <= "~" {
+        return $c;
+    }
+    return "?";
+}
+
+proc term_append_plain_p text, style {
+    local line = "";
+    local i = 1;
+    until i > length($text) {
+        line &= printer_ascii_char($text[i]);
+        if length(line) == term_cols or i == length($text) {
+            add line to term_lines;
+            add $style to term_styles;
+            add 0 to term_kind;
+            add "" to term_math;
+            add term_step to term_heights;
+            add 0 to term_width;
+            add 0 to term_scrollx;
+            line = "";
+        }
+        i++;
+    }
+    if length($text) == 0 {
+        add "" to term_lines;
+        add $style to term_styles;
+        add 0 to term_kind;
+        add "" to term_math;
+        add term_step to term_heights;
+        add 0 to term_width;
+        add 0 to term_scrollx;
+    }
+    term_evict_5000;
+    term_scroll_bottom_p;
+}
+
 proc render_term {
     if rc_clear_pending == 1 {
         rt_cache_clear;
+        drag_active = 0;
+        drag_mode = 0;
+        drag_line = 0;
         rc_clear_pending = 0;
     }
     erase_all;
@@ -162,17 +225,17 @@ proc render_term {
     }
 }
 
-on "term_add_math" {
+proc term_add_math_impl {
+    local fallback = term_pending_text;
+    if length(fallback) == 0 { fallback = term_pending_latex; }
+    term_pending_text = "";
+    if length(term_pending_latex) > 2000 {
+        term_append_plain_p fallback, term_pending_style;
+        return 0;
+    }
     restex_measure term_pending_latex, term_size;
     if length(rt_err) > 0 or rt_height == 0 {
-        add "[TeX error]" to term_lines;
-        add 3 to term_styles;
-        add 0 to term_kind;
-        add "" to term_math;
-        add term_step to term_heights;
-        add 0 to term_width;
-        add 0 to term_scrollx;
-        term_scroll_bottom_p;
+        term_append_plain_p fallback, term_pending_style;
     } else {
         # One blank text line between the prompt line and the typeset result.
         add "" to term_lines;
@@ -193,8 +256,13 @@ on "term_add_math" {
         add mh to term_heights;
         add rt_ew[rt_ret] to term_width;
         add 0 to term_scrollx;
+        term_evict_5000;
         term_scroll_bottom_p;
     }
+}
+
+on "term_add_math" {
+    term_add_math_impl;
 }
 
 proc scroll_drag dy {
@@ -221,13 +289,9 @@ proc drag_to mouse_y_now {
     }
 }
 
-var drag_active = 0;
 var drag_last_y = 0;
-# Drag mode: 0 = undecided, 1 = dragging a formula sideways, 2 = terminal.
-var drag_mode = 0;
 var drag_press_x = 0;
 var drag_press_y = 0;
-var drag_line = 0;
 var drag_scroll0 = 0;
 var drag_dx = 0;
 var drag_dy = 0;
@@ -266,13 +330,20 @@ func term_bar_y(idx) {
 
 # Can the line under the press point be dragged sideways?
 func term_hz_ok() {
-    if drag_line <= 0 { return false; }
+    if drag_line < 1 or drag_line > length(term_width) { return false; }
     if term_kind[drag_line] != 1 { return false; }
     return term_width[drag_line] > term_w;
 }
 
 proc drag_hz {
+    if drag_line < 1 or drag_line > length(term_width) or term_kind[drag_line] != 1 {
+        drag_active = 0;
+        drag_mode = 0;
+        drag_line = 0;
+        return 0;
+    }
     local maxs = term_width[drag_line] - term_w;
+    if maxs <= 0 { return 0; }
     local s = drag_scroll0 - (mouse_x() - drag_press_x);
     if s < 0 { s = 0; }
     if s > maxs { s = maxs; }
@@ -284,6 +355,12 @@ proc drag_hz {
 
 # Move the formula so that the scrollbar thumb follows the finger.
 proc drag_bar_to {
+    if drag_line < 1 or drag_line > length(term_width) or term_kind[drag_line] != 1 {
+        drag_active = 0;
+        drag_mode = 0;
+        drag_line = 0;
+        return 0;
+    }
     local w = term_width[drag_line];
     local maxs = w - term_w;
     if maxs <= 0 { return 0; }
@@ -321,10 +398,24 @@ proc term_scrollbar line, y {
 
 onflag {
     hide;
+}
+
+on "app_init" {
+    until stage_ready == 1 {
+        wait 0;
+    }
+    hide;
     touch_busy = 0;
     drag_mode = 0;
     drag_line = 0;
     drag_active = 0;
+    print_clip_on = 0;
+    print_clip_lo = 0 - term_clip_x;
+    print_clip_hi = term_clip_x;
+    printer_ready = 1;
+    if main_ready == 1 {
+        app_ready = 1;
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -682,14 +773,14 @@ proc ui_measure_formula tex, base_size, max_w, max_h {
     ui_math_h = 0;
     ui_math_size = $base_size;
     local size = $base_size;
-    restex_measure $tex, size;
+    restex_measure_only $tex, size;
     if length(rt_err) == 0 {
         local w = rt_ew[rt_ret];
         local h = rt_height;
         if w > $max_w {
             size = size * $max_w / w;
             if size < 8 { size = 8; }
-            restex_measure $tex, size;
+            restex_measure_only $tex, size;
             if length(rt_err) == 0 {
                 w = rt_ew[rt_ret];
                 h = rt_height;
@@ -698,7 +789,7 @@ proc ui_measure_formula tex, base_size, max_w, max_h {
         if length(rt_err) == 0 and h > $max_h {
             size = size * $max_h / h;
             if size < 8 { size = 8; }
-            restex_measure $tex, size;
+            restex_measure_only $tex, size;
             if length(rt_err) == 0 {
                 w = rt_ew[rt_ret];
                 h = rt_height;
@@ -717,6 +808,8 @@ proc restex_render_ui latex, size, x, top, style {
     delete restex_debug;
     rt_size = $size;
     rt_track_depth = 0;
+    rt_fdepth = 0;
+    rt_frac_seen = 0;
     add "RESTEX" to restex_debug;
     rt_parse $latex;
     if length(rt_err) == 0 {
@@ -724,12 +817,17 @@ proc restex_render_ui latex, size, x, top, style {
         rt_layout rt_ret, $size;
         rt_est_widths rt_ret;
         rt_height = rt_up[rt_ret] + rt_dn[rt_ret];
+        local saved_clip_on = print_clip_on;
+        local saved_clip_lo = print_clip_lo;
+        local saved_clip_hi = print_clip_hi;
         print_clip_on = 0;
         print_clip_lo = 0 - 400;
         print_clip_hi = 400;
         local base = $top - rt_up[rt_ret];
         rt_draw rt_ret, $x + 1, base, $style;
-        print_clip_on = 1;
+        print_clip_on = saved_clip_on;
+        print_clip_lo = saved_clip_lo;
+        print_clip_hi = saved_clip_hi;
     }
 }
 

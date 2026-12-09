@@ -18,8 +18,42 @@ var bp_cmy = 0;
 list bp_gn;
 list bp_gd;
 
-var bp_p1 = 1000003;
-var bp_p2 = 1000033;
+list bp_primes = [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339];
+list bp_orig_an;
+list bp_orig_ad;
+list bp_orig_bn;
+list bp_orig_bd;
+var bp_orig_ax = 0;
+var bp_orig_ay = 0;
+var bp_orig_bx = 0;
+var bp_orig_by = 0;
+
+list bpy_p;
+list bpy_crt_c;
+list bpy_cand_v;
+list bp_crt_vals;
+list bp_crt_cand;
+list bp_tn;
+list bp_td;
+list bp_gamma;
+list bp_cg_y;
+list bp_la_y;
+list bp_lb_y;
+list bp_num_qn;
+list bp_num_qd;
+list bp_den_qn;
+list bp_den_qd;
+var bp_num_qx = 0;
+var bp_num_qy = 0;
+var bp_den_qx = 0;
+var bp_den_qy = 0;
+var bpy_res_off = 0;
+var bpy_res_len = 0;
+var bpy_q_off = 0;
+var bpy_q_len = 0;
+var bpy_divok = 1;
+var bpy_last_cont = 1;
+list bp_prev_cand;
 
 proc bp_reset {
     bp_ok = true;
@@ -254,7 +288,7 @@ proc bp_mod_matrix target, p {
             } else {
                 local dm = bp_mod(d, $p);
                 bp_inv dm, $p;
-                add bp_mod(n * bp_inv, $p) to bp_mn;
+                add bp_mod(bp_mod(n, $p) * bp_inv, $p) to bp_mn;
             }
             i++;
         }
@@ -270,7 +304,7 @@ proc bp_mod_matrix target, p {
             } else {
                 local dm = bp_mod(d, $p);
                 bp_inv dm, $p;
-                add bp_mod(n * bp_inv, $p) to bp_mn;
+                add bp_mod(bp_mod(n, $p) * bp_inv, $p) to bp_mn;
             }
             i++;
         }
@@ -462,7 +496,7 @@ proc bp_eval_y_mod target, a, p, n {
             }
             if nn != 0 {
                 bp_inv bp_mod(dd, $p), $p;
-                local cn = bp_mod(nn * bp_inv, $p);
+                local cn = bp_mod(bp_mod(nn, $p) * bp_inv, $p);
                 val = bp_mod(val + cn * ap, $p);
             }
             ap = bp_mod(ap * $a, $p);
@@ -769,84 +803,614 @@ proc bp_mod_rem_zero target, p {
     bp_mod_rem_zero = allzero;
 }
 
-proc bp_mod_gcd_candidate p, n {
-    bp_sample_prime $p, $n;
-    if bp_ok == false or bp_scount < bp_dgy + 1 {
-        bp_ok = false;
-    } else {
-        bp_interpolate $n, $p;
-        bp_candidate_from_cg $p;
-        bp_trim_candidate;
+proc bp_bi_modp a, m {
+    bi_mod_str $a, $m;
+    local r = bi_mod_str;
+    if length(r) > 0 and r[1] == "-" {
+        bi_add_str r, $m;
+        r = bi_add_str;
     }
+    bp_bi_modp = r;
 }
 
-# ---------- CRT and exact division over Q ----------
-
-var bp_c1x = 0;
-var bp_c1y = 0;
-var bp_c2x = 0;
-var bp_c2y = 0;
-list bp_r1b;
-list bp_r2b;
-
-proc bp_save_candidate which {
-    delete bp_tmp;
-    local len = (bp_gx + 1) * (bp_gy + 1);
+proc bp_backup_inputs {
+    bp_orig_ax = bp_ax;
+    bp_orig_ay = bp_ay;
+    bp_orig_bx = bp_bx;
+    bp_orig_by = bp_by;
+    delete bp_orig_an;
+    delete bp_orig_ad;
     local i = 1;
-    until i > len {
-        add bp_gn[i] to bp_tmp;
+    until i > length(bp_an) {
+        add bp_an[i] to bp_orig_an;
+        add bp_ad[i] to bp_orig_ad;
         i++;
     }
-    if $which == 1 {
-        bp_c1x = bp_gx;
-        bp_c1y = bp_gy;
-        delete bp_r1b;
-        i = 1;
-        until i > len {
-            add bp_tmp[i] to bp_r1b;
-            i++;
+    delete bp_orig_bn;
+    delete bp_orig_bd;
+    i = 1;
+    until i > length(bp_bn) {
+        add bp_bn[i] to bp_orig_bn;
+        add bp_bd[i] to bp_orig_bd;
+        i++;
+    }
+}
+
+proc bp_restore_inputs {
+    bp_ax = bp_orig_ax;
+    bp_ay = bp_orig_ay;
+    bp_bx = bp_orig_bx;
+    bp_by = bp_orig_by;
+    delete bp_an;
+    delete bp_ad;
+    local i = 1;
+    until i > length(bp_orig_an) {
+        add bp_orig_an[i] to bp_an;
+        add bp_orig_ad[i] to bp_ad;
+        i++;
+    }
+    delete bp_bn;
+    delete bp_bd;
+    i = 1;
+    until i > length(bp_orig_bn) {
+        add bp_orig_bn[i] to bp_bn;
+        add bp_orig_bd[i] to bp_bd;
+        i++;
+    }
+}
+
+proc bp_clear_denoms_one target {
+    local len = (bp_ax + 1) * (bp_ay + 1);
+    if $target == 2 { len = (bp_bx + 1) * (bp_by + 1); }
+    local lcm_s = "1";
+    local gcd_s = "0";
+    local i = 1;
+    until i > len {
+        local nn = 0;
+        local dd = 1;
+        if $target == 1 { nn = bp_an[i]; dd = bp_ad[i]; }
+        else { nn = bp_bn[i]; dd = bp_bd[i]; }
+        if nn != 0 {
+            bi_lcm_str lcm_s, dd & "";
+            lcm_s = bi_lcm_str;
+            bi_gcd_str gcd_s, nn & "";
+            gcd_s = bi_gcd_str;
         }
-    } else {
-        bp_c2x = bp_gx;
-        bp_c2y = bp_gy;
-        delete bp_r2b;
+        i++;
+    }
+    if gcd_s != "0" {
+        local max_s = MAX_SAFE & "";
+        local min_s = "-" & max_s;
         i = 1;
-        until i > len {
-            add bp_tmp[i] to bp_r2b;
+        until i > len or bp_ok == false {
+            local nn = 0;
+            local dd = 1;
+            if $target == 1 { nn = bp_an[i]; dd = bp_ad[i]; }
+            else { nn = bp_bn[i]; dd = bp_bd[i]; }
+            if nn != 0 {
+                bi_div_str lcm_s, dd & "";
+                bi_mul_str nn & "", bi_div_q;
+                bi_div_str bi_mul_str, gcd_s;
+                local vs = bi_div_q;
+                if bi_cmp_str(vs, max_s) > 0 or bi_cmp_str(vs, min_s) < 0 {
+                    bp_ok = false;
+                } else {
+                    if $target == 1 { bp_an[i] = vs + 0; bp_ad[i] = 1; }
+                    else { bp_bn[i] = vs + 0; bp_bd[i] = 1; }
+                }
+            } else {
+                if $target == 1 { bp_ad[i] = 1; }
+                else { bp_bd[i] = 1; }
+            }
             i++;
         }
     }
 }
 
-list bp_tmp;
-list bp_tn;
-list bp_td;
-
-proc bp_crt {
-    if bp_c1x != bp_c2x or bp_c1y != bp_c2y {
-        bp_ok = false;
-    } else {
-        bp_gx = bp_c1x;
-        bp_gy = bp_c1y;
-        delete bp_gn;
-        delete bp_gd;
-        local inv = 0;
-        bp_inv bp_p1, bp_p2;
-        inv = bp_inv;
-        local prod = bp_p1 * bp_p2;
-        local len = (bp_gx + 1) * (bp_gy + 1);
-        local i = 1;
-        until i > len {
-            local r1 = bp_r1b[i];
-            local r2 = bp_r2b[i];
-            local diff = bp_mod(r2 - r1, bp_p2);
-            local t = bp_mod(diff * inv, bp_p2);
-            local x = r1 + bp_p1 * t;
-            if x > prod / 2 {
-                x -= prod;
+proc bp_trim_xy target {
+    local mx = 0;
+    local my = 0;
+    local ax = bp_ax;
+    local ay = bp_ay;
+    if $target == 2 { ax = bp_bx; ay = bp_by; }
+    local i = 0;
+    until i > ax {
+        local j = 0;
+        until j > ay {
+            local v = 0;
+            if $target == 1 { v = bp_an[i * (ay + 1) + j + 1]; }
+            else { v = bp_bn[i * (ay + 1) + j + 1]; }
+            if v != 0 {
+                if i > mx { mx = i; }
+                if j > my { my = j; }
             }
-            add x to bp_gn;
-            add 1 to bp_gd;
+            j++;
+        }
+        i++;
+    }
+    delete bp_tn;
+    delete bp_td;
+    i = 0;
+    until i > mx {
+        local j = 0;
+        until j > my {
+            local idx = i * (ay + 1) + j + 1;
+            if $target == 1 { add bp_an[idx] to bp_tn; add bp_ad[idx] to bp_td; }
+            else { add bp_bn[idx] to bp_tn; add bp_bd[idx] to bp_td; }
+            j++;
+        }
+        i++;
+    }
+    if $target == 1 {
+        bp_ax = mx; bp_ay = my;
+        delete bp_an; delete bp_ad;
+        i = 1;
+        until i > length(bp_tn) { add bp_tn[i] to bp_an; add bp_td[i] to bp_ad; i++; }
+    } else {
+        bp_bx = mx; bp_by = my;
+        delete bp_bn; delete bp_bd;
+        i = 1;
+        until i > length(bp_tn) { add bp_tn[i] to bp_bn; add bp_td[i] to bp_bd; i++; }
+    }
+}
+
+# Univariate integer polynomials in y, stored in bpy_p.
+proc bpy_new len {
+    bpy_res_off = length(bpy_p) + 1;
+    bpy_res_len = $len;
+    local i = 0;
+    until i >= $len { add 0 to bpy_p; i++; }
+}
+
+func bpy_trim_len(off, len) {
+    local n = $len;
+    until n <= 0 or bpy_p[$off + n - 1] != 0 { n--; }
+    return n;
+}
+
+proc bpy_prim off, len {
+    local n = bpy_trim_len($off, $len);
+    if n == 0 {
+        bpy_last_cont = 0;
+        bpy_new 0;
+    } else {
+        local g = 0;
+        local i = 0;
+        until i >= n {
+            local c = abs(bpy_p[$off + i]);
+            if c != 0 { g = gcd_i(g, c); }
+            i++;
+        }
+        if g == 0 { g = 1; }
+        if bpy_p[$off + n - 1] < 0 { g = -g; }
+        bpy_last_cont = g;
+        bpy_new n;
+        i = 0;
+        until i >= n {
+            bpy_p[bpy_res_off + i] = bpy_p[$off + i] / g;
+            i++;
+        }
+    }
+}
+
+proc bpy_scale off, len, k {
+    local n = bpy_trim_len($off, $len);
+    if n == 0 or $k == 0 {
+        bpy_new 0;
+    } else {
+        bpy_new n;
+        local i = 0;
+        until i >= n or bp_ok == false {
+            if not safe_mul_ok(bpy_p[$off + i], $k) {
+                bp_ok = false;
+            } else {
+                bpy_p[bpy_res_off + i] = bpy_p[$off + i] * $k;
+            }
+            i++;
+        }
+    }
+}
+
+proc bpy_exact_div ao, al, bo, bl {
+    local na = bpy_trim_len($ao, $al);
+    local nb = bpy_trim_len($bo, $bl);
+    bpy_divok = 1;
+    if nb == 0 {
+        bpy_divok = 0;
+        bpy_q_off = 1;
+        bpy_q_len = 0;
+    } elif na == 0 {
+        bpy_new 0;
+        bpy_q_off = bpy_res_off;
+        bpy_q_len = 0;
+    } elif na < nb {
+        bpy_divok = 0;
+        bpy_q_off = 1;
+        bpy_q_len = 0;
+    } else {
+        local nq = na - nb + 1;
+        bpy_new nq;
+        local qo = bpy_res_off;
+        bpy_new na;
+        local ro = bpy_res_off;
+        local i = 0;
+        until i >= na { bpy_p[ro + i] = bpy_p[$ao + i]; i++; }
+        local dr = na - 1;
+        local leadb = bpy_p[$bo + nb - 1];
+        until dr < nb - 1 or bpy_divok == 0 {
+            local leadr = bpy_p[ro + dr];
+            if leadr % leadb != 0 {
+                bpy_divok = 0;
+            } else {
+                local qq = leadr / leadb;
+                local sh = dr - (nb - 1);
+                bpy_p[qo + sh] = qq;
+                local j = 0;
+                until j >= nb or bpy_divok == 0 {
+                    if not safe_mul_ok(qq, bpy_p[$bo + j]) {
+                        bpy_divok = 0;
+                    } else {
+                        local prod = qq * bpy_p[$bo + j];
+                        if not safe_add_ok(bpy_p[ro + sh + j], -prod) {
+                            bpy_divok = 0;
+                        } else {
+                            bpy_p[ro + sh + j] = bpy_p[ro + sh + j] - prod;
+                        }
+                    }
+                    j++;
+                }
+                dr = bpy_trim_len(ro, dr + 1) - 1;
+            }
+        }
+        if bpy_divok == 1 {
+            if bpy_trim_len(ro, na) != 0 { bpy_divok = 0; }
+        }
+        bpy_q_off = qo;
+        bpy_q_len = bpy_trim_len(qo, nq);
+    }
+}
+
+proc bpy_mul ao, al, bo, bl {
+    local na = bpy_trim_len($ao, $al);
+    local nb = bpy_trim_len($bo, $bl);
+    if na == 0 or nb == 0 {
+        bpy_new 0;
+    } else {
+        local nc = na + nb - 1;
+        bpy_new nc;
+        local co = bpy_res_off;
+        local i = 0;
+        until i >= na or bp_ok == false {
+            local j = 0;
+            until j >= nb or bp_ok == false {
+                if not safe_mul_ok(bpy_p[$ao + i], bpy_p[$bo + j]) {
+                    bp_ok = false;
+                } else {
+                    local pr = bpy_p[$ao + i] * bpy_p[$bo + j];
+                    if not safe_add_ok(bpy_p[co + i + j], pr) {
+                        bp_ok = false;
+                    } else {
+                        bpy_p[co + i + j] = bpy_p[co + i + j] + pr;
+                    }
+                }
+                j++;
+            }
+            i++;
+        }
+        bpy_res_off = co;
+        bpy_res_len = bpy_trim_len(co, nc);
+    }
+}
+
+proc bpy_gcd ao, al, bo, bl {
+    bpy_prim $ao, $al;
+    local a0 = bpy_res_off;
+    local al0 = bpy_res_len;
+    local ca = abs(bpy_last_cont);
+    bpy_prim $bo, $bl;
+    local b0 = bpy_res_off;
+    local bl0 = bpy_res_len;
+    local cb = abs(bpy_last_cont);
+    local cg = gcd_i(ca, cb);
+    if cg == 0 { cg = 1; }
+    if al0 == 0 {
+        bpy_scale b0, bl0, cb;
+    } elif bl0 == 0 {
+        bpy_scale a0, al0, ca;
+    } elif al0 == 1 or bl0 == 1 {
+        bpy_new 1;
+        bpy_p[bpy_res_off] = cg;
+    } else {
+        local la = abs(bpy_p[a0 + al0 - 1]);
+        local lb = abs(bpy_p[b0 + bl0 - 1]);
+        local g_lc = gcd_i(la, lb);
+        local nmax = al0;
+        if bl0 > nmax { nmax = bl0; }
+        local m_str = "1";
+        local best_dg = 1000000;
+        local found = 0;
+        local pi = 1;
+        until pi > length(bp_primes) or found == 1 or bp_ok == false {
+            local p = bp_primes[pi];
+            if la % p != 0 and lb % p != 0 {
+                delete ug_a; delete ug_b;
+                local k = 0;
+                until k >= nmax {
+                    if k < al0 { add bp_mod(bpy_p[a0 + k], p) to ug_a; } else { add 0 to ug_a; }
+                    if k < bl0 { add bp_mod(bpy_p[b0 + k], p) to ug_b; } else { add 0 to ug_b; }
+                    k++;
+                }
+                ug_gcd_mod nmax, p;
+                local dg = nmax - 1;
+                until dg < 0 or ug_g[dg + 1] != 0 { dg--; }
+                if dg <= 0 {
+                    bpy_new 1;
+                    bpy_p[bpy_res_off] = 1;
+                    found = 1;
+                } else {
+                    if dg < best_dg {
+                        best_dg = dg;
+                        m_str = "1";
+                        delete bpy_crt_c;
+                        local zi = 0;
+                        until zi > dg { add "0" to bpy_crt_c; zi++; }
+                    }
+                    if dg == best_dg {
+                        local glc_m = bp_mod(g_lc, p);
+                        local p_str = p & "";
+                        if m_str == "1" {
+                            m_str = p_str;
+                            k = 0;
+                            until k > dg {
+                                bpy_crt_c[k + 1] = bp_mod(ug_g[k + 1] * glc_m, p) & "";
+                                k++;
+                            }
+                        } else {
+                            bp_bi_modp m_str, p_str;
+                            local mp = bp_bi_modp + 0;
+                            bp_inv mp, p;
+                            local inv = bp_inv;
+                            k = 0;
+                            until k > dg {
+                                local vi = bp_mod(ug_g[k + 1] * glc_m, p);
+                                bp_bi_modp bpy_crt_c[k + 1], p_str;
+                                local cp = bp_bi_modp + 0;
+                                local kk = bp_mod((vi - cp) * inv, p);
+                                bi_mul_str m_str, kk & "";
+                                bi_add_str bpy_crt_c[k + 1], bi_mul_str;
+                                bpy_crt_c[k + 1] = bi_add_str;
+                                k++;
+                            }
+                            bi_mul_str m_str, p_str;
+                            m_str = bi_mul_str;
+                        }
+                        bi_div_str m_str, "2";
+                        local half_m = bi_div_str;
+                        delete bpy_cand_v;
+                        local fit_safe = 1;
+                        local max_s = MAX_SAFE & "";
+                        local min_s = "-" & max_s;
+                        k = 0;
+                        until k > dg or fit_safe == 0 {
+                            local vs = bpy_crt_c[k + 1];
+                            if bi_cmp_str(vs, half_m) > 0 {
+                                bi_sub_str vs, m_str;
+                                vs = bi_sub_str;
+                            }
+                            if bi_cmp_str(vs, max_s) > 0 or bi_cmp_str(vs, min_s) < 0 {
+                                fit_safe = 0;
+                            } else {
+                                add (vs + 0) to bpy_cand_v;
+                            }
+                            k++;
+                        }
+                        if fit_safe == 1 {
+                            bpy_new dg + 1;
+                            local cand = bpy_res_off;
+                            k = 0;
+                            until k > dg { bpy_p[cand + k] = bpy_cand_v[k + 1]; k++; }
+                            bpy_prim cand, dg + 1;
+                            local c2 = bpy_res_off;
+                            local c2l = bpy_res_len;
+                            if c2l > 0 {
+                                bpy_exact_div a0, al0, c2, c2l;
+                                if bpy_divok == 1 {
+                                    bpy_exact_div b0, bl0, c2, c2l;
+                                    if bpy_divok == 1 {
+                                        bpy_scale c2, c2l, cg;
+                                        found = 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pi++;
+        }
+        if found == 0 { bp_ok = false; }
+    }
+}
+
+func bpy_eval_mod(off, len, a, p) {
+    local val = 0;
+    local ap = 1;
+    local i = 0;
+    until i >= $len {
+        local c = bpy_p[$off + i];
+        if c != 0 {
+            val = bp_mod(val + bp_mod(c, $p) * ap, $p);
+        }
+        ap = bp_mod(ap * $a, $p);
+        i++;
+    }
+    return val;
+}
+
+proc bp_row_to_bpy target, row {
+    local my = bp_ay;
+    if $target == 2 { my = bp_by; }
+    bpy_new my + 1;
+    local ro = bpy_res_off;
+    local j = 0;
+    until j > my {
+        if $target == 1 { bpy_p[ro + j] = bp_an[$row * (my + 1) + j + 1]; }
+        else { bpy_p[ro + j] = bp_bn[$row * (my + 1) + j + 1]; }
+        j++;
+    }
+    bpy_res_off = ro;
+    bpy_res_len = bpy_trim_len(ro, my + 1);
+}
+
+proc bp_sample_prime_gb p, n, la_off, la_len, lb_off, lb_len, goff, glen {
+    delete bp_sx;
+    delete bp_sc;
+    bp_scount = 0;
+    bp_sdg = 1000000;
+    local a = 1;
+    local need_pts = bp_dgy + 1;
+    local limit = bp_dgy * 4 + 40;
+    local hit_const = 0;
+    until a > limit or (bp_scount >= need_pts and bp_sdg < 1000000) or hit_const == 1 {
+        local lca = bpy_eval_mod($la_off, $la_len, a, $p);
+        local lcb = bpy_eval_mod($lb_off, $lb_len, a, $p);
+        if lca != 0 and lcb != 0 {
+            bp_eval_y_mod 1, a, $p, $n;
+            delete ug_a;
+            local ca = 1;
+            until ca > $n { add bp_ev[ca] to ug_a; ca++; }
+            bp_eval_y_mod 2, a, $p, $n;
+            delete ug_b;
+            local cb = 1;
+            until cb > $n { add bp_ev[cb] to ug_b; cb++; }
+            ug_gcd_mod $n, $p;
+            local dg = $n - 1;
+            until dg < 0 or ug_g[dg + 1] != 0 { dg--; }
+            if dg == 0 {
+                bp_sdg = 0;
+                hit_const = 1;
+            } elif dg > 0 {
+                local ga = bpy_eval_mod($goff, $glen, a, $p);
+                if ga != 0 {
+                    if dg < bp_sdg {
+                        bp_sdg = dg;
+                        delete bp_sx;
+                        delete bp_sc;
+                        bp_scount = 0;
+                    }
+                    if dg == bp_sdg {
+                        bp_scount++;
+                        add a to bp_sx;
+                        local i = 1;
+                        until i > $n {
+                            add bp_mod(ug_g[i] * ga, $p) to bp_sc;
+                            i++;
+                        }
+                    }
+                }
+            }
+        }
+        a++;
+    }
+    if hit_const == 0 and bp_scount < need_pts {
+        bp_ok = false;
+    }
+}
+
+proc bp_g_monic {
+    local gi = -1;
+    local gj = -1;
+    local i = bp_gx;
+    until i < 0 or gi >= 0 {
+        local j = bp_gy;
+        until j < 0 or gi >= 0 {
+            if bp_gn[i * (bp_gy + 1) + j + 1] != 0 {
+                gi = i; gj = j;
+            }
+            j--;
+        }
+        i--;
+    }
+    if gi >= 0 {
+        local leadn = bp_gn[gi * (bp_gy + 1) + gj + 1];
+        local leadd = bp_gd[gi * (bp_gy + 1) + gj + 1];
+        i = 0;
+        until i > bp_gx or bp_ok == false {
+            local j = 0;
+            until j > bp_gy or bp_ok == false {
+                local idx = i * (bp_gy + 1) + j + 1;
+                if bp_gn[idx] != 0 {
+                    rat_div bp_gn[idx], bp_gd[idx], leadn, leadd;
+                    if rok == false {
+                        bp_ok = false;
+                    } else {
+                        bp_gn[idx] = rn;
+                        bp_gd[idx] = rd;
+                    }
+                }
+                j++;
+            }
+            i++;
+        }
+    }
+}
+
+proc bp_normalize_quot_pair {
+    # When both quotient numerator and denominator already have integer
+    # coefficients, divide out their common integer gcd and normalize sign so
+    # e.g. 2 / (4*x - 2) reduces to 1 / (2*x - 1) without scaling rational numerators.
+    local all_int = 1;
+    local gcd_s = "0";
+    local len1 = (bp_num_qx + 1) * (bp_num_qy + 1);
+    local i = 1;
+    until i > len1 or all_int == 0 {
+        if bp_num_qn[i] != 0 {
+            if bp_num_qd[i] != 1 { all_int = 0; }
+            else {
+                bi_gcd_str gcd_s, bp_num_qn[i] & "";
+                gcd_s = bi_gcd_str;
+            }
+        }
+        i++;
+    }
+    local len2 = (bp_den_qx + 1) * (bp_den_qy + 1);
+    i = 1;
+    until i > len2 or all_int == 0 {
+        if bp_den_qn[i] != 0 {
+            if bp_den_qd[i] != 1 { all_int = 0; }
+            else {
+                bi_gcd_str gcd_s, bp_den_qn[i] & "";
+                gcd_s = bi_gcd_str;
+            }
+        }
+        i++;
+    }
+    if all_int == 1 and gcd_s != "0" and gcd_s != "1" {
+        local dsign = 1;
+        local gi = -1;
+        local xi = bp_den_qx;
+        until xi < 0 or gi >= 0 {
+            local yj = bp_den_qy;
+            until yj < 0 or gi >= 0 {
+                local v = bp_den_qn[xi * (bp_den_qy + 1) + yj + 1];
+                if v != 0 {
+                    gi = xi;
+                    if v < 0 { dsign = -1; }
+                }
+                yj--;
+            }
+            xi--;
+        }
+        local g_num = gcd_s + 0;
+        if dsign < 0 { g_num = -g_num; }
+        i = 1;
+        until i > len1 {
+            if bp_num_qn[i] != 0 { bp_num_qn[i] = bp_num_qn[i] / g_num; }
+            i++;
+        }
+        i = 1;
+        until i > len2 {
+            if bp_den_qn[i] != 0 { bp_den_qn[i] = bp_den_qn[i] / g_num; }
             i++;
         }
     }
@@ -1227,25 +1791,463 @@ proc bp_multiply_missing_monomial {
     }
 }
 
+list bp_ta_n;
+list bp_tb_n;
+var bp_ta_x = 0;
+var bp_ta_y = 0;
+var bp_tb_x = 0;
+var bp_tb_y = 0;
+
+proc bp_save_tilde {
+    bp_ta_x = bp_ax; bp_ta_y = bp_ay;
+    bp_tb_x = bp_bx; bp_tb_y = bp_by;
+    delete bp_ta_n;
+    local i = 1;
+    until i > length(bp_an) { add bp_an[i] to bp_ta_n; i++; }
+    delete bp_tb_n;
+    i = 1;
+    until i > length(bp_bn) { add bp_bn[i] to bp_tb_n; i++; }
+}
+
+proc bp_restore_tilde {
+    bp_ax = bp_ta_x; bp_ay = bp_ta_y;
+    bp_bx = bp_tb_x; bp_by = bp_tb_y;
+    delete bp_an; delete bp_ad;
+    local i = 1;
+    until i > length(bp_ta_n) { add bp_ta_n[i] to bp_an; add 1 to bp_ad; i++; }
+    delete bp_bn; delete bp_bd;
+    i = 1;
+    until i > length(bp_tb_n) { add bp_tb_n[i] to bp_bn; add 1 to bp_bd; i++; }
+}
+
+proc bp_set_g_from_bpy off, len {
+    local n = bpy_trim_len($off, $len);
+    bp_gx = 0;
+    if n <= 0 {
+        bp_gy = 0;
+        delete bp_gn; delete bp_gd;
+        add 1 to bp_gn; add 1 to bp_gd;
+    } else {
+        bp_gy = n - 1;
+        delete bp_gn; delete bp_gd;
+        local j = 0;
+        until j >= n {
+            add bpy_p[$off + j] to bp_gn;
+            add 1 to bp_gd;
+            j++;
+        }
+    }
+}
+
+proc bp_strip_g_content_x {
+    # Extract and divide out content in Z[y] from bp_gn (integer matrix).
+    local cg_off = 0;
+    local cg_len = 0;
+    local i = 0;
+    until i > bp_gx {
+        bpy_new bp_gy + 1;
+        local ro = bpy_res_off;
+        local j = 0;
+        until j > bp_gy {
+            bpy_p[ro + j] = bp_gn[i * (bp_gy + 1) + j + 1];
+            j++;
+        }
+        local rl = bpy_trim_len(ro, bp_gy + 1);
+        if rl > 0 {
+            if cg_len == 0 {
+                bpy_prim ro, rl;
+                cg_off = bpy_res_off; cg_len = bpy_res_len;
+            } else {
+                bpy_gcd cg_off, cg_len, ro, rl;
+                cg_off = bpy_res_off; cg_len = bpy_res_len;
+            }
+        }
+        i++;
+    }
+    if cg_len > 0 and not (cg_len == 1 and bpy_p[cg_off] == 1) {
+        local new_gy = bp_gy - (cg_len - 1);
+        if new_gy < 0 { new_gy = 0; }
+        delete bp_tn;
+        local k = 1;
+        until k > (bp_gx + 1) * (new_gy + 1) { add 0 to bp_tn; k++; }
+        i = 0;
+        until i > bp_gx or bp_ok == false {
+            bpy_new bp_gy + 1;
+            local ro = bpy_res_off;
+            local j = 0;
+            until j > bp_gy { bpy_p[ro + j] = bp_gn[i * (bp_gy + 1) + j + 1]; j++; }
+            local rl = bpy_trim_len(ro, bp_gy + 1);
+            if rl > 0 {
+                bpy_exact_div ro, rl, cg_off, cg_len;
+                if bpy_divok == 0 {
+                    bp_ok = false;
+                } else {
+                    j = 0;
+                    until j >= bpy_q_len {
+                        bp_tn[i * (new_gy + 1) + j + 1] = bpy_p[bpy_q_off + j];
+                        j++;
+                    }
+                }
+            }
+            i++;
+        }
+        if bp_ok {
+            bp_gy = new_gy;
+            delete bp_gn; delete bp_gd;
+            k = 1;
+            until k > length(bp_tn) { add bp_tn[k] to bp_gn; add 1 to bp_gd; k++; }
+            bp_trim_candidate;
+        }
+    }
+}
+
+proc bp_mul_g_by_bpy off, len {
+    local cl = bpy_trim_len($off, $len);
+    if cl > 0 and not (cl == 1 and bpy_p[$off] == 1) {
+        local new_gy = bp_gy + cl - 1;
+        delete bp_tn;
+        local k = 1;
+        until k > (bp_gx + 1) * (new_gy + 1) { add 0 to bp_tn; k++; }
+        local i = 0;
+        until i > bp_gx or bp_ok == false {
+            bpy_new bp_gy + 1;
+            local ro = bpy_res_off;
+            local j = 0;
+            until j > bp_gy { bpy_p[ro + j] = bp_gn[i * (bp_gy + 1) + j + 1]; j++; }
+            local rl = bpy_trim_len(ro, bp_gy + 1);
+            if rl > 0 {
+                bpy_mul ro, rl, $off, cl;
+                if bp_ok {
+                    j = 0;
+                    until j >= bpy_res_len {
+                        bp_tn[i * (new_gy + 1) + j + 1] = bpy_p[bpy_res_off + j];
+                        j++;
+                    }
+                }
+            }
+            i++;
+        }
+        if bp_ok {
+            bp_gy = new_gy;
+            delete bp_gn; delete bp_gd;
+            k = 1;
+            until k > length(bp_tn) { add bp_tn[k] to bp_gn; add 1 to bp_gd; k++; }
+            bp_trim_candidate;
+        }
+    }
+}
+
 proc bp_gcd_q {
+    bp_backup_inputs;
+    delete bpy_p;
+    bp_clear_denoms_one 1;
+    bp_clear_denoms_one 2;
+    bp_trim_xy 1;
+    bp_trim_xy 2;
+    if bp_ok == false {
+        bp_restore_inputs;
+        return 0;
+    }
+    # Extract content_x(A) and content_x(B) in Z[y], then divide out to make
+    # A and B primitive over Z[y][x].
+    local ca_off = 0;
+    local ca_len = 0;
+    local row = 0;
+    until row > bp_ax or bp_ok == false {
+        bp_row_to_bpy 1, row;
+        if bpy_res_len > 0 {
+            if ca_len == 0 {
+                bpy_prim bpy_res_off, bpy_res_len;
+                ca_off = bpy_res_off; ca_len = bpy_res_len;
+            } else {
+                bpy_gcd ca_off, ca_len, bpy_res_off, bpy_res_len;
+                ca_off = bpy_res_off; ca_len = bpy_res_len;
+            }
+        }
+        row++;
+    }
+    if bp_ok and ca_len > 0 and not (ca_len == 1 and bpy_p[ca_off] == 1) {
+        row = 0;
+        until row > bp_ax or bp_ok == false {
+            bp_row_to_bpy 1, row;
+            if bpy_res_len > 0 {
+                bpy_exact_div bpy_res_off, bpy_res_len, ca_off, ca_len;
+                if bpy_divok == 0 {
+                    bp_ok = false;
+                } else {
+                    local j = 0;
+                    until j > bp_ay {
+                        local v = 0;
+                        if j < bpy_q_len { v = bpy_p[bpy_q_off + j]; }
+                        bp_an[row * (bp_ay + 1) + j + 1] = v;
+                        j++;
+                    }
+                }
+            }
+            row++;
+        }
+        bp_trim_xy 1;
+    }
+    local cb_off = 0;
+    local cb_len = 0;
+    row = 0;
+    until row > bp_bx or bp_ok == false {
+        bp_row_to_bpy 2, row;
+        if bpy_res_len > 0 {
+            if cb_len == 0 {
+                bpy_prim bpy_res_off, bpy_res_len;
+                cb_off = bpy_res_off; cb_len = bpy_res_len;
+            } else {
+                bpy_gcd cb_off, cb_len, bpy_res_off, bpy_res_len;
+                cb_off = bpy_res_off; cb_len = bpy_res_len;
+            }
+        }
+        row++;
+    }
+    if bp_ok and cb_len > 0 and not (cb_len == 1 and bpy_p[cb_off] == 1) {
+        row = 0;
+        until row > bp_bx or bp_ok == false {
+            bp_row_to_bpy 2, row;
+            if bpy_res_len > 0 {
+                bpy_exact_div bpy_res_off, bpy_res_len, cb_off, cb_len;
+                if bpy_divok == 0 {
+                    bp_ok = false;
+                } else {
+                    local j = 0;
+                    until j > bp_by {
+                        local v = 0;
+                        if j < bpy_q_len { v = bpy_p[bpy_q_off + j]; }
+                        bp_bn[row * (bp_by + 1) + j + 1] = v;
+                        j++;
+                    }
+                }
+            }
+            row++;
+        }
+        bp_trim_xy 2;
+    }
+    if bp_ok == false {
+        bp_restore_inputs;
+        return 0;
+    }
+    bpy_gcd ca_off, ca_len, cb_off, cb_len;
+    local cg_off = bpy_res_off;
+    local cg_len = bpy_res_len;
+    if bp_ok == false {
+        bp_restore_inputs;
+        return 0;
+    }
+    if bp_ax == 0 or bp_bx == 0 {
+        bp_set_g_from_bpy cg_off, cg_len;
+        bp_restore_inputs;
+        bp_q_div 1;
+        if bp_ok { bp_q_div 2; }
+        if bp_ok { bp_g_monic; }
+        return 0;
+    }
+    # Gauss-Brown leading coefficient multiplier gamma(y) = gcd(lc_x(A~), lc_x(B~)).
+    bp_row_to_bpy 1, bp_ax;
+    local la_off = bpy_res_off;
+    local la_len = bpy_res_len;
+    bp_row_to_bpy 2, bp_bx;
+    local lb_off = bpy_res_off;
+    local lb_len = bpy_res_len;
+    bpy_gcd la_off, la_len, lb_off, lb_len;
+    local gamma_off = bpy_res_off;
+    local gamma_len = bpy_res_len;
+    if bp_ok == false or la_len == 0 or lb_len == 0 or gamma_len == 0 {
+        bp_restore_inputs;
+        bp_ok = false;
+        return 0;
+    }
+    local min_ay = bp_ay;
+    if bp_by < min_ay { min_ay = bp_by; }
+    local gamma_deg = gamma_len - 1;
+    if gamma_deg < 0 { gamma_deg = 0; }
+    bp_dgy = min_ay + gamma_deg;
     local need = bp_ax;
     if bp_bx > need { need = bp_bx; }
     need++;
-    bp_mod_gcd_candidate bp_p1, need;
-if bp_ok == false { bp_ok = false; } else {
-        bp_save_candidate 1;
-        bp_mod_gcd_candidate bp_p2, need;
-if bp_ok == false { bp_ok = false; } else {
-            bp_save_candidate 2;
-            bp_crt;
-            if bp_ok == false { bp_ok = false; } else {
-                bp_multiply_missing_monomial;
-                bp_q_div 1;
-                if bp_ok == false { bp_ok = false; } else {
-                    bp_q_div 2;
+    bp_save_tilde;
+    local crt_m_str = "1";
+    local crt_gx = 1000000;
+    local crt_gy = 1000000;
+    delete bp_crt_vals;
+    delete bp_prev_cand;
+    local have_prev = 0;
+    local small_thresh = 100000;
+    local found = 0;
+    local triv_one = 0;
+    local pi = 1;
+    until pi > length(bp_primes) or found == 1 or triv_one == 1 {
+        local p = bp_primes[pi];
+        local lca_lead = bpy_p[la_off + la_len - 1];
+        local lcb_lead = bpy_p[lb_off + lb_len - 1];
+        if lca_lead % p != 0 and lcb_lead % p != 0 {
+            local mod_ok = 1;
+            if bp_ay == 0 and bp_by == 0 {
+                delete ug_a; delete ug_b;
+                local xi = 0;
+                until xi >= need {
+                    if xi <= bp_ax { add bp_mod(bp_an[xi + 1], p) to ug_a; } else { add 0 to ug_a; }
+                    if xi <= bp_bx { add bp_mod(bp_bn[xi + 1], p) to ug_b; } else { add 0 to ug_b; }
+                    xi++;
+                }
+                ug_gcd_mod need, p;
+                local dg = need - 1;
+                until dg < 0 or ug_g[dg + 1] != 0 { dg--; }
+                if dg == 0 {
+                    triv_one = 1;
+                    mod_ok = 0;
+                } elif dg < 0 {
+                    mod_ok = 0;
+                } else {
+                    local g0 = bp_mod(bpy_p[gamma_off], p);
+                    bp_gx = dg;
+                    bp_gy = 0;
+                    delete bp_gn; delete bp_gd;
+                    xi = 0;
+                    until xi > dg {
+                        add bp_mod(ug_g[xi + 1] * g0, p) to bp_gn;
+                        add 1 to bp_gd;
+                        xi++;
+                    }
+                    bp_trim_candidate;
+                }
+            } else {
+                bp_ok = true;
+                bp_sample_prime_gb p, need, la_off, la_len, lb_off, lb_len, gamma_off, gamma_len;
+                if bp_ok == false {
+                    bp_ok = true;
+                    mod_ok = 0;
+                } elif bp_sdg == 0 {
+                    triv_one = 1;
+                    mod_ok = 0;
+                } else {
+                    bp_interpolate need, p;
+                    bp_candidate_from_cg p;
+                    bp_trim_candidate;
+                }
+            }
+            if mod_ok == 1 and triv_one == 0 {
+                local is_smaller = (bp_gx < crt_gx) or (bp_gx == crt_gx and bp_gy < crt_gy);
+                local is_equal = (bp_gx == crt_gx and bp_gy == crt_gy);
+                if is_smaller {
+                    crt_gx = bp_gx;
+                    crt_gy = bp_gy;
+                    crt_m_str = p & "";
+                    have_prev = 0;
+                    delete bp_prev_cand;
+                    delete bp_crt_vals;
+                    local ci = 1;
+                    until ci > (crt_gx + 1) * (crt_gy + 1) {
+                        add (bp_gn[ci] & "") to bp_crt_vals;
+                        ci++;
+                    }
+                } elif is_equal {
+                    local p_str = p & "";
+                    bp_bi_modp crt_m_str, p_str;
+                    local m_mod_p = bp_bi_modp + 0;
+                    bp_inv m_mod_p, p;
+                    local inv = bp_inv;
+                    local ci = 1;
+                    until ci > (crt_gx + 1) * (crt_gy + 1) {
+                        bp_bi_modp bp_crt_vals[ci], p_str;
+                        local cp = bp_bi_modp + 0;
+                        local kk = bp_mod((bp_gn[ci] - cp) * inv, p);
+                        bi_mul_str crt_m_str, kk & "";
+                        bi_add_str bp_crt_vals[ci], bi_mul_str;
+                        bp_crt_vals[ci] = bi_add_str;
+                        ci++;
+                    }
+                    bi_mul_str crt_m_str, p_str;
+                    crt_m_str = bi_mul_str;
+                }
+                if is_smaller or is_equal {
+                    bi_div_str crt_m_str, "2";
+                    local half_m = bi_div_str;
+                    local max_s = MAX_SAFE & "";
+                    local min_s = "-" & max_s;
+                    delete bp_crt_cand;
+                    local fit = 1;
+                    local all_small = 1;
+                    local ci = 1;
+                    local tlen = (crt_gx + 1) * (crt_gy + 1);
+                    until ci > tlen or fit == 0 {
+                        local vs = bp_crt_vals[ci];
+                        if bi_cmp_str(vs, half_m) > 0 {
+                            bi_sub_str vs, crt_m_str;
+                            vs = bi_sub_str;
+                        }
+                        if bi_cmp_str(vs, max_s) > 0 or bi_cmp_str(vs, min_s) < 0 {
+                            fit = 0;
+                        } else {
+                            local vnum = vs + 0;
+                            if abs(vnum) > small_thresh { all_small = 0; }
+                            add vnum to bp_crt_cand;
+                        }
+                        ci++;
+                    }
+                    local stable = 0;
+                    if fit == 1 {
+                        if have_prev == 1 and length(bp_prev_cand) == tlen {
+                            stable = 1;
+                            ci = 1;
+                            until ci > tlen or stable == 0 {
+                                if bp_prev_cand[ci] != bp_crt_cand[ci] { stable = 0; }
+                                ci++;
+                            }
+                        } elif is_smaller and all_small == 1 {
+                            stable = 1;
+                        } elif pi == length(bp_primes) {
+                            stable = 1;
+                        }
+                        delete bp_prev_cand;
+                        ci = 1;
+                        until ci > tlen { add bp_crt_cand[ci] to bp_prev_cand; ci++; }
+                        have_prev = 1;
+                    }
+                    if fit == 1 and stable == 1 {
+                        bp_gx = crt_gx;
+                        bp_gy = crt_gy;
+                        delete bp_gn; delete bp_gd;
+                        ci = 1;
+                        until ci > tlen { add bp_crt_cand[ci] to bp_gn; add 1 to bp_gd; ci++; }
+                        bp_ok = true;
+                        bp_strip_g_content_x;
+                        if bp_ok { bp_mul_g_by_bpy cg_off, cg_len; }
+                        if bp_ok {
+                            bp_restore_inputs;
+                            bp_q_div 1;
+                            if bp_ok { bp_q_div 2; }
+                            if bp_ok and err == "" {
+                                bp_g_monic;
+                                if bp_ok and err == "" { found = 1; }
+                            }
+                            if found == 0 {
+                                err = "";
+                                bp_restore_tilde;
+                            }
+                        } else {
+                            err = "";
+                        }
+                        bp_ok = true;
+                    }
                 }
             }
         }
+        pi++;
+    }
+    if triv_one == 1 {
+        bp_ok = true;
+        bp_set_g_from_bpy cg_off, cg_len;
+        bp_restore_inputs;
+        bp_q_div 1;
+        if bp_ok { bp_q_div 2; }
+        if bp_ok { bp_g_monic; }
+    } elif found == 0 {
+        bp_restore_inputs;
+        bp_ok = false;
     }
 }
 
@@ -1325,42 +2327,49 @@ proc frac_build_den {
 
 proc tcf_exact na, da {
     tcf_exact = 0;
-    poly_reset;
-    collect_vars_ast $na;
-    collect_vars_ast $da;
-    if pv_count == 1 {
-        poly_from_ast $na;
-        local pp = poly_from_ast;
-        poly_from_ast $da;
-        local qq = poly_from_ast;
-        local maxd = 0;
-        local t = 1;
-        until t > pt_count {
-            if pt_poly[t] == pp or pt_poly[t] == qq {
-                if pt_exp[(t - 1) * pv_count + 1] > maxd { maxd = pt_exp[(t - 1) * pv_count + 1]; }
+    if err == "" {
+        poly_reset;
+        collect_vars_ast $na;
+        collect_vars_ast $da;
+        if pv_count == 1 {
+            poly_from_ast $na;
+            local pp = poly_from_ast;
+            poly_from_ast $da;
+            local qq = poly_from_ast;
+            local maxd = 0;
+            local t = 1;
+            until t > pt_count {
+                if pt_poly[t] == pp or pt_poly[t] == qq {
+                    if pt_exp[(t - 1) * pv_count + 1] > maxd { maxd = pt_exp[(t - 1) * pv_count + 1]; }
+                }
+                t++;
             }
-            t++;
+            local base = maxd + 1;
+            upoly_from_poly pp, base;
+            local ua = upoly_from_poly;
+            upoly_from_poly qq, base;
+            local ub = upoly_from_poly;
+            if ua != 0 and ub != 0 {
+                upoly_exact_quot ua, ub;
+                if upoly_exact_quot != 0 {
+                    upoly_to_poly upoly_exact_quot, base;
+                    poly_to_ast upoly_to_poly;
+                    tcf_exact = poly_to_ast;
+                }
+            }
         }
-        local base = maxd + 1;
-        upoly_from_poly pp, base;
-        local ua = upoly_from_poly;
-        upoly_from_poly qq, base;
-        local ub = upoly_from_poly;
-        if ua != 0 and ub != 0 {
-            upoly_exact_quot ua, ub;
-            if upoly_exact_quot != 0 {
-                upoly_to_poly upoly_exact_quot, base;
-                poly_to_ast upoly_to_poly;
-                tcf_exact = poly_to_ast;
-            }
+        if tcf_exact == 0 or err != "" {
+            tcf_exact = 0;
+            err = "";
         }
     }
 }
 
 proc try_cancel_fraction root {
-    if nd_kind[$root] != K.Mul {
+    if err != "" or nd_kind[$root] != K.Mul {
         try_cancel_fraction = 0;
     } else {
+        try_cancel_fraction = 0;
         frac_flatten $root;
         delete frac_nums;
         delete frac_dens;
@@ -1380,46 +2389,89 @@ proc try_cancel_fraction root {
         } else {
             frac_build_num; local na = frac_build_num;
             frac_build_den; local da = frac_build_den;
-            tcf_exact = 0;
-            if bp_ax > 4 or bp_bx > 4 { tcf_exact na, da; }
-            if tcf_exact != 0 {
-                try_cancel_fraction = tcf_exact;
-                simp_exact = true;
-            } else {
             bp_begin na, da;
             if bp_ok == false {
                 try_cancel_fraction = 0;
             } else {
-                bp_dgy = bp_ay;
-                if bp_by < bp_dgy { bp_dgy = bp_by; }
-                bp_gcd_q;
-                if bp_ok == false {
-                    try_cancel_fraction = 0;
-                } elif bp_gx == 0 and bp_gy == 0 and bp_gn[1] == 1 and bp_gd[1] == 1 {
-                    try_cancel_fraction = 0;
+                tcf_exact = 0;
+                if bp_ax > 4 or bp_bx > 4 { tcf_exact na, da; }
+                if tcf_exact != 0 and err == "" {
+                    try_cancel_fraction = tcf_exact;
+                    simp_exact = true;
                 } else {
-                    bp_q_div 1;
+                    bp_dgy = bp_ay;
+                    if bp_by < bp_dgy { bp_dgy = bp_by; }
+                    bp_gcd_q;
                     if bp_ok == false {
+                        tcf_exact na, da;
+                        if tcf_exact != 0 and err == "" {
+                            try_cancel_fraction = tcf_exact;
+                            simp_exact = true;
+                        } else {
+                            try_cancel_fraction = 0;
+                        }
+                    } elif bp_gx == 0 and bp_gy == 0 and bp_gn[1] == 1 and bp_gd[1] == 1 {
                         try_cancel_fraction = 0;
                     } else {
-                        bp_q_to_ast; local nq = bp_q_to_ast;
-                        bp_q_div 2;
+                        bp_q_div 1;
                         if bp_ok == false {
                             try_cancel_fraction = 0;
                         } else {
-                            bp_q_to_ast; local dq = bp_q_to_ast;
-                            if nd_kind[dq] == K.Num and nd_num[dq] == 1 and nd_den[dq] == 1 {
-                                try_cancel_fraction = nq;
+                            bp_num_qx = bp_qx; bp_num_qy = bp_qy;
+                            delete bp_num_qn; delete bp_num_qd;
+                            local qi = 1;
+                            until qi > length(bp_qn) {
+                                add bp_qn[qi] to bp_num_qn;
+                                add bp_qd[qi] to bp_num_qd;
+                                qi++;
+                            }
+                            bp_q_div 2;
+                            if bp_ok == false {
+                                try_cancel_fraction = 0;
                             } else {
-                                mk_pow dq, -1;
-                                mk_mul nq, mk_pow;
-                                try_cancel_fraction = mk_mul;
+                                bp_den_qx = bp_qx; bp_den_qy = bp_qy;
+                                delete bp_den_qn; delete bp_den_qd;
+                                qi = 1;
+                                until qi > length(bp_qn) {
+                                    add bp_qn[qi] to bp_den_qn;
+                                    add bp_qd[qi] to bp_den_qd;
+                                    qi++;
+                                }
+                                bp_normalize_quot_pair;
+                                bp_qx = bp_num_qx; bp_qy = bp_num_qy;
+                                delete bp_qn; delete bp_qd;
+                                qi = 1;
+                                until qi > length(bp_num_qn) {
+                                    add bp_num_qn[qi] to bp_qn;
+                                    add bp_num_qd[qi] to bp_qd;
+                                    qi++;
+                                }
+                                bp_q_to_ast; local nq = bp_q_to_ast;
+                                bp_qx = bp_den_qx; bp_qy = bp_den_qy;
+                                delete bp_qn; delete bp_qd;
+                                qi = 1;
+                                until qi > length(bp_den_qn) {
+                                    add bp_den_qn[qi] to bp_qn;
+                                    add bp_den_qd[qi] to bp_qd;
+                                    qi++;
+                                }
+                                bp_q_to_ast; local dq = bp_q_to_ast;
+                                if nd_kind[dq] == K.Num and nd_num[dq] == 1 and nd_den[dq] == 1 {
+                                    try_cancel_fraction = nq;
+                                } else {
+                                    mk_pow dq, -1;
+                                    mk_mul nq, mk_pow;
+                                    try_cancel_fraction = mk_mul;
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if try_cancel_fraction == 0 or err != "" {
+            try_cancel_fraction = 0;
+            err = "";
+        }
     }
-            }
 }

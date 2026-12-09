@@ -74,6 +74,8 @@ native mksqrt(a);
 native simp(a);
 native iszero(a);
 native sign(a);
+native nk(a);
+native sys_check_param(e);
 
 fn empty_list() {
     list_begin();
@@ -407,7 +409,17 @@ fn solve() {
 # substitution/elimination and the 2D Newton fallback are control flow, and
 # the only native primitives they need are subst/eval/list-at/mk-float.
 
+fn sys_is_finite(v) {
+    if (v == "NaN" || v == "Infinity" || v == "-Infinity") {
+        return 0;
+    }
+    return 1;
+}
+
 fn sys_abs(x) {
+    if (sys_is_finite(x) == 0) {
+        return x;
+    }
     if (x < 0) {
         return 0 - x;
     }
@@ -422,7 +434,7 @@ fn sys_close(a, b) {
     let oa = sys_eval_ok();
     let fb = sys_eval(b, "_qa", 0, "_qb", 0);
     let ob = sys_eval_ok();
-    if (oa == 1 && ob == 1) {
+    if (oa == 1 && ob == 1 && sys_is_finite(fa) == 1 && sys_is_finite(fb) == 1) {
         if (sys_abs(fa - fb) < 1/1000000) {
             return 1;
         }
@@ -484,6 +496,25 @@ fn sys_pairs_result(out) {
     return out;
 }
 
+fn sys_probe_pair(sd, p1, p2) {
+    let f1 = sys_eval(sd, p1, 137/100, p2, 0 - 271/100);
+    if (sys_eval_ok() == 0 || sys_is_finite(f1) == 0) {
+        return 0;
+    }
+    let f2 = sys_eval(sd, p1, 0 - 191/100, p2, 53/100);
+    if (sys_eval_ok() == 0 || sys_is_finite(f2) == 0) {
+        return 0;
+    }
+    let f3 = sys_eval(sd, p1, 319/100, p2, 241/100);
+    if (sys_eval_ok() == 0 || sys_is_finite(f3) == 0) {
+        return 0;
+    }
+    if (sys_abs(f1) < 1/1000000 && sys_abs(f2) < 1/1000000 && sys_abs(f3) < 1/1000000) {
+        return 1;
+    }
+    return -1;
+}
+
 fn sys_zero_at(e, v1, a, v2, b) {
     let r = sys_subst(e, v1, a);
     if (r == 0) {
@@ -494,15 +525,49 @@ fn sys_zero_at(e, v1, a, v2, b) {
         return 0;
     }
     let sd = solve_simp(r);
-    if (sd != 0 && iszero(sd)) {
+    if (sd == 0 || nk(sd) == K_UN) {
+        return 0;
+    }
+    if (iszero(sd)) {
         return 1;
     }
-    let f = sys_eval(e, v1, a, v2, b);
-    if (sys_eval_ok() == 0) {
+    let sg = sign(sd);
+    if (sg == 1 || sg == -1) {
+        return 0;
+    }
+    let f = sys_eval(sd, "_sa", 0, "_sb", 0);
+    if (sys_eval_ok() == 1) {
+        if (sys_is_finite(f) == 1 && sys_abs(f) < 1/10000000) {
+            return 1;
+        }
+        return 0;
+    }
+    let cp = sys_check_param(sd);
+    if (cp == 1) {
         return 1;
     }
-    if (sys_abs(f) < 1/10000000) {
-        return 1;
+    if (cp == -1) {
+        return 0;
+    }
+    let pr1 = sys_probe_pair(sd, "a", "b");
+    if (pr1 != 0) {
+        if (pr1 == 1) { return 1; }
+        return 0;
+    }
+    let pr2 = sys_probe_pair(sd, "c", "k");
+    if (pr2 != 0) {
+        if (pr2 == 1) { return 1; }
+        return 0;
+    }
+    let pr3 = sys_probe_pair(sd, "m", "n");
+    if (pr3 != 0) {
+        if (pr3 == 1) { return 1; }
+        return 0;
+    }
+    let pr4 = sys_probe_pair(sd, "p", "t");
+    if (pr4 != 0) {
+        if (pr4 == 1) { return 1; }
+        return 0;
     }
     return 0;
 }
@@ -651,28 +716,13 @@ fn sys_collect_gen(eq_a, eq_b, va, vb, v1, v2, out) {
 fn sys_exact(e1, e2, v1, v2) {
     let out = empty_list();
     out = sys_collect_lin(e1, e2, v1, v2, v1, v2, out);
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_lin(e1, e2, v2, v1, v1, v2, out);
-    }
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_lin(e2, e1, v1, v2, v1, v2, out);
-    }
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_lin(e2, e1, v2, v1, v1, v2, out);
-    }
-    if (sys_list_at(out, 1) != 0) {
-        return out;
-    }
+    out = sys_collect_lin(e1, e2, v2, v1, v1, v2, out);
+    out = sys_collect_lin(e2, e1, v1, v2, v1, v2, out);
+    out = sys_collect_lin(e2, e1, v2, v1, v1, v2, out);
     out = sys_collect_gen(e1, e2, v1, v2, v1, v2, out);
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_gen(e1, e2, v2, v1, v1, v2, out);
-    }
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_gen(e2, e1, v1, v2, v1, v2, out);
-    }
-    if (sys_list_at(out, 1) == 0) {
-        out = sys_collect_gen(e2, e1, v2, v1, v1, v2, out);
-    }
+    out = sys_collect_gen(e1, e2, v2, v1, v1, v2, out);
+    out = sys_collect_gen(e2, e1, v1, v2, v1, v2, out);
+    out = sys_collect_gen(e2, e1, v2, v1, v1, v2, out);
     return out;
 }
 
@@ -687,7 +737,7 @@ fn sys_newton(out, e1, e2, v1, v2, x, y) {
         let o1 = sys_eval_ok();
         f2 = sys_eval(e2, v1, x, v2, y);
         let o2 = sys_eval_ok();
-        if (o1 == 0 || o2 == 0) {
+        if (o1 == 0 || o2 == 0 || sys_is_finite(f1) == 0 || sys_is_finite(f2) == 0) {
             it = 14;
         } else {
             if (sys_abs(f1) + sys_abs(f2) < 1/100000000000) {
@@ -709,7 +759,7 @@ fn sys_newton(out, e1, e2, v1, v2, x, y) {
                 let q3 = sys_eval_ok();
                 let g2y = sys_eval(e2, v1, x, v2, y + hy);
                 let q4 = sys_eval_ok();
-                if (q1 == 0 || q2 == 0 || q3 == 0 || q4 == 0) {
+                if (q1 == 0 || q2 == 0 || q3 == 0 || q4 == 0 || sys_is_finite(g1x) == 0 || sys_is_finite(g1y) == 0 || sys_is_finite(g2x) == 0 || sys_is_finite(g2y) == 0) {
                     it = 14;
                 } else {
                     let j11 = (g1x - f1)/hx;
@@ -717,14 +767,14 @@ fn sys_newton(out, e1, e2, v1, v2, x, y) {
                     let j21 = (g2x - f2)/hx;
                     let j22 = (g2y - f2)/hy;
                     let det = j11*j22 - j12*j21;
-                    if (sys_abs(det) < 1/1000000000) {
+                    if (sys_is_finite(det) == 0 || sys_abs(det) < 1/1000000000) {
                         it = 14;
                     } else {
                         let dx = ((0 - f1)*j22 + f2*j12)/det;
                         let dy = ((0 - f2)*j11 + f1*j21)/det;
                         x = x + dx;
                         y = y + dy;
-                        if (x != x || y != y) {
+                        if (sys_is_finite(x) == 0 || sys_is_finite(y) == 0 || sys_is_finite(dx) == 0 || sys_is_finite(dy) == 0) {
                             it = 14;
                         } else {
                             if (sys_abs(dx) + sys_abs(dy) < 1/10000000000) {
@@ -743,7 +793,7 @@ fn sys_newton(out, e1, e2, v1, v2, x, y) {
         let r1 = sys_eval_ok();
         f2 = sys_eval(e2, v1, x, v2, y);
         let r2 = sys_eval_ok();
-        if (r1 == 1 && r2 == 1) {
+        if (r1 == 1 && r2 == 1 && sys_is_finite(f1) == 1 && sys_is_finite(f2) == 1 && sys_is_finite(x) == 1 && sys_is_finite(y) == 1) {
             if (sys_abs(f1) + sys_abs(f2) < 1/10000000) {
                 if (sys_abs(x) < 1000000 && sys_abs(y) < 1000000) {
                     let nx = sys_mk_float(x);

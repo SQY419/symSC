@@ -1335,6 +1335,8 @@ proc sx_collect_candidates root, vname, mode {
     }
 }
 
+var sx_abs_bignum = 0;
+
 func sx_has_hard(root) {
     local found = false;
     if $root != 0 {
@@ -1346,7 +1348,7 @@ func sx_has_hard(root) {
             local n = sx_walk[sp];
             sp--;
             local k = nd_kind[n];
-            if (k >= K.Sin and k <= K.Atan) or k == K.E or k == K.Pi or k == K.PowE or k == K.Sgn or k == K.Unknown or k == K.Approx {
+            if (k >= K.Sin and k <= K.Atan) or k == K.E or k == K.Pi or k == K.PowE or k == K.Sgn or k == K.Unknown or k == K.Approx or (sx_abs_bignum == 1 and (k == K.Big or k == K.BigFloat or k == K.Float)) {
                 found = true;
             } elif k == K.Add or k == K.Mul {
                 sp++;
@@ -1372,7 +1374,13 @@ func sx_is_atom(n, vname) {
         return false;
     }
     local k = nd_kind[$n];
-    if k == K.Num or k == K.Var or k == K.Float or k == K.Big or k == K.BigFloat {
+    if k == K.Big or k == K.BigFloat or k == K.Float {
+        if sx_abs_bignum == 1 {
+            return true;
+        }
+        return false;
+    }
+    if k == K.Num or k == K.Var {
         return false;
     }
     if k == K.Add or k == K.Mul or k == K.Pow {
@@ -1714,6 +1722,7 @@ func solve_prep(e, vname, depth) {
         err = "";
         r = $e;
     }
+    local r_raw = r;
     tf_split r;
     if err == "" and tf_den != 0 and is_one(tf_den) == false {
         sx_add_den tf_den;
@@ -1721,7 +1730,25 @@ func solve_prep(e, vname, depth) {
     }
     if err != "" {
         err = "";
-        r = $e;
+        r = r_raw;
+    }
+    ng_try_cancel_fraction r_raw;
+    if err == "" and ng_try_cancel_fraction != 0 and ng_try_cancel_fraction != r_raw {
+        local rc = ng_try_cancel_fraction;
+        tf_split rc;
+        if err == "" and tf_num != 0 {
+            if tf_den != 0 and is_one(tf_den) == false {
+                sx_add_den tf_den;
+            }
+            r = tf_num;
+        }
+    }
+    if err != "" {
+        err = "";
+    }
+    local ex_eq = sx_try_exp_eq(r);
+    if ex_eq != 0 {
+        r = ex_eq;
     }
 
     collect_vars_ast r;
@@ -1738,7 +1765,9 @@ func solve_prep(e, vname, depth) {
     if sx_try_trig == 1 {
         return 5;
     }
+    sx_abs_bignum = 1;
     sx_abstract r, vn;
+    sx_abs_bignum = 0;
     if sx_atom_used == 1 and sx_abstract != 0 and sx_abstract != r {
         collect_vars_ast sx_abstract;
         pv_add vn;
@@ -1840,10 +1869,370 @@ func sx_eval_at(cand, expr, vname) {
     }
     local rv = eval_expr;
     env_clear;
-    if abs(rv) <= 1e-7 {
+    if is_finite_num(rv) and abs(rv) <= 1e-7 {
         return 1;
     }
     return 0;
+}
+
+list sx_pvars;
+
+func sx_split_exp_term(t) {
+    # Extract (coef, exp_arg) when t = c * exp(A) or c * e^A, returning exp_arg;
+    # sets sx_coef to c (AST node). Returns 0 when not exponential.
+    local cur = $t;
+    local c = 0;
+    local exp_arg = 0;
+    if nd_kind[cur] == K.Exp {
+        exp_arg = nd_a[cur];
+        mk_num 1, 1;
+        c = mk_num;
+    } elif nd_kind[cur] == K.PowE and nd_kind[nd_a[cur]] == K.E {
+        exp_arg = nd_b[cur];
+        mk_num 1, 1;
+        c = mk_num;
+    } elif nd_kind[cur] == K.Mul {
+        local a = nd_a[cur];
+        local b = nd_b[cur];
+        if nd_kind[a] == K.Exp {
+            exp_arg = nd_a[a];
+            c = b;
+        } elif nd_kind[b] == K.Exp {
+            exp_arg = nd_a[b];
+            c = a;
+        } elif nd_kind[a] == K.PowE and nd_kind[nd_a[a]] == K.E {
+            exp_arg = nd_b[a];
+            c = b;
+        } elif nd_kind[b] == K.PowE and nd_kind[nd_a[b]] == K.E {
+            exp_arg = nd_b[b];
+            c = a;
+        }
+    }
+    if exp_arg == 0 or c == 0 or sx_find_kind(c, K.Var) != 0 {
+        return 0;
+    }
+    sx_coef = c;
+    return exp_arg;
+}
+
+func sx_try_exp_eq(r) {
+    if $r == 0 or nd_kind[$r] != K.Add { return 0; }
+    sx_collect_terms $r;
+    if length(sx_terms) != 2 { return 0; }
+    local a1 = sx_split_exp_term(sx_terms[1]);
+    if a1 == 0 { return 0; }
+    local c1 = sx_coef;
+    local a2 = sx_split_exp_term(sx_terms[2]);
+    if a2 == 0 { return 0; }
+    local c2 = sx_coef;
+    mk_neg c2;
+    mk_pow c1, -1;
+    mk_mul mk_neg, mk_pow;
+    rules_simplify mk_mul;
+    local ratio = rules_simplify;
+    if err != "" or ratio == 0 { err = ""; return 0; }
+    sign_of ratio;
+    if sign_of != 1 { return 0; }
+    mk_neg a2;
+    mk_add a1, mk_neg;
+    local diff = mk_add;
+    if is_one(ratio) {
+        return diff;
+    }
+    mk_func K.Ln, ratio;
+    mk_neg mk_func;
+    mk_add diff, mk_neg;
+    return mk_add;
+}
+
+func sx_collect_pvars(ast) {
+    delete sx_pvars;
+    if $ast == 0 { return 0; }
+    delete sx_walk;
+    local sp = 1;
+    add $ast to sx_walk;
+    until sp == 0 {
+        local n = sx_walk[sp];
+        sp--;
+        local k = nd_kind[n];
+        if k == K.Var {
+            local nm = nd_txt[n];
+            if nm != "i" and nm != "pi" and nm != "e" {
+                local dup = false;
+                local j = 1;
+                until j > length(sx_pvars) or dup {
+                    if sx_pvars[j] == nm { dup = true; }
+                    j++;
+                }
+                if not dup { add nm to sx_pvars; }
+            }
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or k == K.Approx or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            sp++;
+            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
+        }
+    }
+    return length(sx_pvars);
+}
+
+func sx_probe_param(ast, is_den) {
+    if $ast == 0 { return -1; }
+    sign_of $ast;
+    local sg = sign_of;
+    if $is_den == 0 {
+        if sg == 1 or sg == -1 { return -1; }
+    } else {
+        if sg == 0 { return -1; }
+        if sg == 1 or sg == -1 { return 1; }
+    }
+    local np = sx_collect_pvars($ast);
+    if np == 0 {
+        return -1;
+    }
+    local valid_cnt = 0;
+    local zero_cnt = 0;
+    local nz_cnt = 0;
+    local s = 1;
+    until s > 4 {
+        env_clear;
+        local j = 1;
+        until j > np {
+            local pv = 1.37;
+            if s == 1 { pv = 1.37 + 0.31 * (j - 1); }
+            elif s == 2 { pv = -1.73 - 0.29 * (j - 1); }
+            elif s == 3 {
+                if j % 2 == 1 { pv = 2.11 + 0.19 * j; } else { pv = -0.79 - 0.23 * j; }
+            } else {
+                if j % 2 == 1 { pv = -2.41 - 0.17 * j; } else { pv = 0.67 + 0.37 * j; }
+            }
+            env_set sx_pvars[j], pv;
+            j++;
+        }
+        err = "";
+        eval_expr $ast;
+        if err == "" and is_finite_num(eval_expr) {
+            valid_cnt++;
+            local av = abs(eval_expr);
+            if av <= 1e-7 { zero_cnt++; }
+            elif av > 1e-6 { nz_cnt++; }
+        } else {
+            err = "";
+        }
+        env_clear;
+        s++;
+    }
+    if $is_den == 0 {
+        if zero_cnt > 0 { return 1; }
+        if valid_cnt == 0 or nz_cnt > 0 { return -1; }
+        return 0;
+    }
+    if valid_cnt == 0 or nz_cnt == 0 or zero_cnt >= 2 { return -1; }
+    return 1;
+}
+
+list sx_el_n;
+list sx_el_p;
+list sx_el_fac;
+var sx_el_ok = 0;
+var sx_el_sgn = 0;
+var sx_el_log = 0;
+
+proc sx_eval_log_term t {
+    sx_el_ok = 1;
+    sx_el_sgn = 1;
+    sx_el_log = 0;
+    if $t == 0 { sx_el_ok = 0; }
+    else {
+        delete sx_el_n;
+        delete sx_el_p;
+        local sp = 1;
+        add $t to sx_el_n;
+        add 1 to sx_el_p;
+        until sp == 0 or sx_el_ok == 0 {
+            local cur = sx_el_n[sp];
+            local pw = sx_el_p[sp];
+            sp--;
+            if cur == 0 {
+                sx_el_ok = 0;
+            } elif pw == 0 {
+                # factor^0 == 1
+            } else {
+                local k = nd_kind[cur];
+                if k == K.Mul {
+                    sp++;
+                    if sp > length(sx_el_n) { add nd_b[cur] to sx_el_n; add pw to sx_el_p; }
+                    else { sx_el_n[sp] = nd_b[cur]; sx_el_p[sp] = pw; }
+                    sp++;
+                    if sp > length(sx_el_n) { add nd_a[cur] to sx_el_n; add pw to sx_el_p; }
+                    else { sx_el_n[sp] = nd_a[cur]; sx_el_p[sp] = pw; }
+                } elif k == K.Pow {
+                    sp++;
+                    if sp > length(sx_el_n) { add nd_a[cur] to sx_el_n; add (pw * nd_num[cur]) to sx_el_p; }
+                    else { sx_el_n[sp] = nd_a[cur]; sx_el_p[sp] = pw * nd_num[cur]; }
+                } elif k == K.Sqrt {
+                    sp++;
+                    if sp > length(sx_el_n) { add nd_a[cur] to sx_el_n; add (pw * 0.5) to sx_el_p; }
+                    else { sx_el_n[sp] = nd_a[cur]; sx_el_p[sp] = pw * 0.5; }
+                } elif k == K.Exp {
+                    err = "";
+                    eval_expr nd_a[cur];
+                    if err == "" and is_finite_num(eval_expr) {
+                        sx_el_log += pw * eval_expr;
+                    } else {
+                        err = "";
+                        sx_el_ok = 0;
+                    }
+                } elif k == K.PowE and nd_kind[nd_a[cur]] == K.E {
+                    err = "";
+                    eval_expr nd_b[cur];
+                    if err == "" and is_finite_num(eval_expr) {
+                        sx_el_log += pw * eval_expr;
+                    } else {
+                        err = "";
+                        sx_el_ok = 0;
+                    }
+                } elif k == K.PowE {
+                    err = "";
+                    eval_expr nd_a[cur];
+                    local va = eval_expr;
+                    if err == "" and is_finite_num(va) and va > 0 {
+                        eval_expr nd_b[cur];
+                        local vb = eval_expr;
+                        if err == "" and is_finite_num(vb) {
+                            sx_el_log += pw * vb * ln(va);
+                        } else {
+                            err = "";
+                            sx_el_ok = 0;
+                        }
+                    } else {
+                        err = "";
+                        sx_el_ok = 0;
+                    }
+                } else {
+                    err = "";
+                    eval_expr cur;
+                    if err != "" or not is_finite_num(eval_expr) {
+                        err = "";
+                        sx_el_ok = 0;
+                    } else {
+                        local v = eval_expr;
+                        if v == 0 {
+                            if pw > 0 {
+                                sx_el_sgn = 0;
+                                sp = 0;
+                            } else {
+                                sx_el_ok = 0;
+                            }
+                        } else {
+                            if v < 0 {
+                                if pw != floor(pw) {
+                                    sx_el_ok = 0;
+                                } elif abs(pw) % 2 == 1 {
+                                    sx_el_sgn = -sx_el_sgn;
+                                }
+                            }
+                            if sx_el_ok == 1 {
+                                sx_el_log += pw * ln(abs(v));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+func sx_check_exp_cancel(e) {
+    if $e == 0 { return 0; }
+    if nd_kind[$e] == K.Add {
+        sx_collect_terms $e;
+        if length(sx_terms) == 2 {
+            local t1 = sx_terms[1];
+            local t2 = sx_terms[2];
+            sx_eval_log_term t1;
+            if sx_el_ok == 1 {
+                local s1 = sx_el_sgn;
+                local l1 = sx_el_log;
+                sx_eval_log_term t2;
+                if sx_el_ok == 1 {
+                    local s2 = sx_el_sgn;
+                    local l2 = sx_el_log;
+                    if s1 == 0 and s2 == 0 { return 1; }
+                    if s1 == -s2 and s1 != 0 {
+                        if abs(l1 - l2) <= 1e-9 { return 1; }
+                        if abs(l1 - l2) > 1e-6 { return -1; }
+                        return 0;
+                    }
+                    if s1 == s2 and s1 != 0 { return -1; }
+                }
+            }
+        }
+        return 0;
+    }
+    if nd_kind[$e] == K.Mul {
+        delete sx_el_fac;
+        delete sx_walk;
+        local sp = 1;
+        add $e to sx_walk;
+        until sp == 0 {
+            local x = sx_walk[sp];
+            sp--;
+            if x != 0 and nd_kind[x] == K.Mul {
+                sp++;
+                if sp > length(sx_walk) { add nd_b[x] to sx_walk; } else { sx_walk[sp] = nd_b[x]; }
+                sp++;
+                if sp > length(sx_walk) { add nd_a[x] to sx_walk; } else { sx_walk[sp] = nd_a[x]; }
+            } elif x != 0 {
+                add x to sx_el_fac;
+            }
+        }
+        local has_zero = 0;
+        local any_bad = 0;
+        local all_nz = 1;
+        local fi = 1;
+        until fi > length(sx_el_fac) {
+            local f = sx_el_fac[fi];
+            if nd_kind[f] == K.Add {
+                local cc = sx_check_exp_cancel(f);
+                if cc == 1 { has_zero = 1; all_nz = 0; }
+                elif cc != -1 { all_nz = 0; }
+            } else {
+                sx_eval_log_term f;
+                if sx_el_ok == 0 {
+                    any_bad = 1;
+                    all_nz = 0;
+                } elif sx_el_sgn == 0 {
+                    has_zero = 1;
+                    all_nz = 0;
+                }
+            }
+            fi++;
+        }
+        if has_zero == 1 and any_bad == 0 { return 1; }
+        if all_nz == 1 { return -1; }
+    }
+    return 0;
+}
+
+func sys_check_param(e) {
+    local ex_diff = sx_try_exp_eq($e);
+    if ex_diff != 0 {
+        eval_expr ex_diff;
+        if err == "" and is_finite_num(eval_expr) {
+            if abs(eval_expr) <= 1e-8 { return 1; }
+            return -1;
+        }
+        err = "";
+    }
+    if sx_collect_pvars($e) == 0 {
+        local ce = sx_check_exp_cancel($e);
+        if ce != 0 { return ce; }
+    }
+    return sx_probe_param($e, 0);
 }
 
 func sx_verify(cand, orig, vname) {
@@ -1853,9 +2242,6 @@ func sx_verify(cand, orig, vname) {
     local ev = sx_eval_at($cand, $orig, $vname);
     if ev == 1 {
         return 1;
-    }
-    if ev == 0 {
-        return 0;
     }
     local ok = 1;
     subst_clear;
@@ -1880,13 +2266,15 @@ func sx_verify(cand, orig, vname) {
             } else {
                 eval_expr d;
                 if err == "" {
-                    if abs(eval_expr) <= 1e-12 {
+                    if not is_finite_num(eval_expr) or abs(eval_expr) <= 1e-12 {
                         ok = 0;
                     }
                 } else {
                     local em = err;
                     err = "";
                     if sx_is_unassigned(em) == false {
+                        ok = 0;
+                    } elif sx_probe_param(d, 1) != 1 {
                         ok = 0;
                     }
                 }
@@ -1905,15 +2293,26 @@ func sx_verify(cand, orig, vname) {
             if err == "" and r2 != 0 {
                 r = r2;
             }
+            if err == "" and not is_zero(r) and ev == 0 {
+                expand_expr r;
+                if err == "" and expand_expr != 0 {
+                    local r3 = solve_simp(expand_expr);
+                    if err == "" and r3 != 0 { r = r3; }
+                } else {
+                    err = "";
+                }
+            }
             if err != "" {
                 err = "";
                 ok = 0;
             } elif is_zero(r) {
                 ok = 1;
+            } elif ev == 0 {
+                ok = 0;
             } else {
                 eval_expr r;
                 if err == "" {
-                    if abs(eval_expr) <= 1e-7 {
+                    if is_finite_num(eval_expr) and abs(eval_expr) <= 1e-7 {
                         ok = 1;
                     } else {
                         ok = 0;
@@ -1922,7 +2321,11 @@ func sx_verify(cand, orig, vname) {
                     local em2 = err;
                     err = "";
                     if sx_is_unassigned(em2) == true {
-                        ok = 1;
+                        if sx_probe_param(r, 0) == 1 {
+                            ok = 1;
+                        } else {
+                            ok = 0;
+                        }
                     } else {
                         ok = 0;
                     }
@@ -1994,7 +2397,7 @@ proc sx_eval_f x, expr, vname {
     eval_expr $expr;
     if err == "" {
         local f = eval_expr;
-        if f == f and abs(f) < 1000000000000000000 {
+        if is_finite_num(f) and abs(f) < 1000000000000000000 {
             sx_fval = f;
             sx_fok = 1;
         }

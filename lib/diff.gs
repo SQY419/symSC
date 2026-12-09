@@ -216,6 +216,12 @@ proc diff_expr root, var_name {
                         local inv = mk_pow;
                         mk_mul inv, df_val[nd_a[n]];
                         d = mk_mul;
+                    } else {
+                        set_err "diff 无法求导";
+                        d = 0;
+                    }
+                    if d == 0 and err == "" {
+                        set_err "diff 无法求导";
                     }
                     if d != 0 {
                         df_val[n] = d;
@@ -224,10 +230,18 @@ proc diff_expr root, var_name {
                 }
             }
         }
+        df_sp = 0;
+        delete df_stk_node;
+        delete df_stk_state;
         if err != "" {
+            delete df_done;
+            delete df_val;
             diff_expr = 0;
         } else {
-            diff_expr = df_val[$root];
+            local res = df_val[$root];
+            delete df_done;
+            delete df_val;
+            diff_expr = res;
         }
     }
 }

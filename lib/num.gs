@@ -40,59 +40,119 @@ proc rat_norm n, d {
 }
 
 proc safe_mul a, b {
-    sa = $a * $b;
-    if abs(sa) > MAX_SAFE {
+    if not safe_mul_ok($a, $b) {
+        sa = 0;
         sok = false;
         set_err "数值乘法溢出";
     } else {
+        sa = $a * $b;
         sok = true;
     }
 }
 
 proc safe_add a, b {
-    sa = $a + $b;
-    if abs(sa) > MAX_SAFE {
+    if not safe_add_ok($a, $b) {
+        sa = 0;
         sok = false;
         set_err "数值加法溢出";
     } else {
+        sa = $a + $b;
         sok = true;
     }
 }
 
 proc rat_add an, ad, bn, bd {
-    safe_mul $an, $bd;
-    local x = sa;
-    local okx = sok;
-    safe_mul $bn, $ad;
-    local y = sa;
-    local oky = sok;
-    safe_mul $ad, $bd;
-    local d = sa;
-    local okd = sok;
-    if okx == false or oky == false or okd == false {
+    local an = $an;
+    local ad = $ad;
+    local bn = $bn;
+    local bd = $bd;
+    if ad == 0 or bd == 0 {
+        set_err "除数为零";
         rok = false;
     } else {
-        safe_add x, y;
-        local n = sa;
-        if sok == false {
-            rok = false;
+        if ad < 0 { an = -an; ad = -ad; }
+        if bd < 0 { bn = -bn; bd = -bd; }
+        local ga = gcd_i(an, ad);
+        if ga > 1 { an = an / ga; ad = ad / ga; }
+        local gb = gcd_i(bn, bd);
+        if gb > 1 { bn = bn / gb; bd = bd / gb; }
+        if an == 0 {
+            rat_norm bn, bd;
+        } elif bn == 0 {
+            rat_norm an, ad;
         } else {
-            rat_norm n, d;
+            local g = gcd_i(ad, bd);
+            local adp = ad / g;
+            local bdp = bd / g;
+            safe_mul an, bdp;
+            local x = sa;
+            local okx = sok;
+            safe_mul bn, adp;
+            local y = sa;
+            local oky = sok;
+            if okx == false or oky == false {
+                rok = false;
+            } else {
+                safe_add x, y;
+                local n = sa;
+                if sok == false {
+                    rok = false;
+                } elif n == 0 {
+                    rn = 0;
+                    rd = 1;
+                    rok = true;
+                } else {
+                    local k = gcd_i(n, g);
+                    if k > 1 { n = n / k; }
+                    local bdr = bd / k;
+                    safe_mul adp, bdr;
+                    if sok == false {
+                        rok = false;
+                    } else {
+                        rat_norm n, sa;
+                    }
+                }
+            }
         }
     }
 }
 
 proc rat_mul an, ad, bn, bd {
-    safe_mul $an, $bn;
-    local n = sa;
-    local okn = sok;
-    safe_mul $ad, $bd;
-    local d = sa;
-    local okd = sok;
-    if okn == false or okd == false {
+    local an = $an;
+    local ad = $ad;
+    local bn = $bn;
+    local bd = $bd;
+    if ad == 0 or bd == 0 {
+        set_err "除数为零";
         rok = false;
     } else {
-        rat_norm n, d;
+        if ad < 0 { an = -an; ad = -ad; }
+        if bd < 0 { bn = -bn; bd = -bd; }
+        if an == 0 or bn == 0 {
+            rn = 0;
+            rd = 1;
+            rok = true;
+        } else {
+            local ga = gcd_i(an, ad);
+            if ga > 1 { an = an / ga; ad = ad / ga; }
+            local gb = gcd_i(bn, bd);
+            if gb > 1 { bn = bn / gb; bd = bd / gb; }
+            local g1 = gcd_i(an, bd);
+            if g1 > 1 { an = an / g1; bd = bd / g1; }
+            local g2 = gcd_i(bn, ad);
+            if g2 > 1 { bn = bn / g2; ad = ad / g2; }
+            safe_mul an, bn;
+            local n = sa;
+            local okn = sok;
+            safe_mul ad, bd;
+            local d = sa;
+            local okd = sok;
+            if okn == false or okd == false {
+                rok = false;
+            } else {
+                rat_norm n, d;
+            }
+        }
     }
 }
 
@@ -148,38 +208,93 @@ func pow10_dec(n) {
 }
 
 func big_exp_str(n) {
-    local a = abs($n);
-    if a < 1000000000000000 {
+    local s = trim($n & "");
+    if s == "" {
+        set_err "指数不是有限数";
+        return "0";
+    }
+    local neg = false;
+    local body = s;
+    if length(body) > 0 and (body[1] == "-" or body[1] == "+") {
+        if body[1] == "-" { neg = true; }
+        body = substr(body, 2, length(body));
+    }
+    # Preserve exact arbitrary-length decimal integer strings (including >10^308
+    # exponents) without float64 conversion or 14-digit fmt_dec truncation.
+    local is_int = length(body) > 0;
+    local idx = 1;
+    until idx > length(body) or not is_int {
+        if not is_digit_char(body[idx]) { is_int = false; }
+        idx++;
+    }
+    if is_int {
+        local norm = bi_norm(body);
+        if norm == "0" { return "0"; }
+        if not unlimited_mode and length(norm) > MAX_OUTPUT {
+            set_err "指数过大";
+            return "0";
+        }
+        if neg { return "-" & norm; }
+        return norm;
+    }
+    if not is_finite_num($n) {
+        set_err "指数不是有限数";
+        return "0";
+    }
+    if abs($n) < 1000000000000000 {
         return int_str(round($n));
     }
-    local t = fmt_dec(a);
+    local mant = body;
+    local ex = 0;
     local ep = 0;
     local i = 1;
-    until i > length(t) {
-        if t[i] == "e" { ep = i; i = length(t) + 1; } else { i++; }
+    until i > length(body) {
+        if body[i] == "e" or body[i] == "E" { ep = i; i = length(body) + 1; } else { i++; }
     }
-    if ep == 0 { return int_str(round($n)); }
-    local mant = substr(t, 1, ep - 1);
-    local es = substr(t, ep + 1, length(t));
-    local ee = 0;
-    local p = 1;
-    until p > length(es) {
-        ee = ee * 10 + digit_value(es[p]);
-        p++;
+    if ep > 0 {
+        mant = substr(body, 1, ep - 1);
+        ex = (substr(body, ep + 1, length(body))) + 0;
+    }
+    local dot = 0;
+    i = 1;
+    until i > length(mant) {
+        if mant[i] == "." { dot = i; i = length(mant) + 1; } else { i++; }
     }
     local digits = "";
-    p = 1;
-    until p > length(mant) {
-        if mant[p] != "." { digits &= mant[p]; }
-        p++;
+    local decpos = 0;
+    if dot > 0 {
+        digits = substr(mant, 1, dot - 1) & substr(mant, dot + 1, length(mant));
+        decpos = dot - 1 + ex;
+    } else {
+        digits = mant;
+        decpos = length(mant) + ex;
     }
-    local pad = ee - (length(digits) - 1);
-    until pad <= 0 {
-        digits &= "0";
-        pad--;
+    local st = 1;
+    until st >= length(digits) or digits[st] != "0" { st++; }
+    if st > 1 {
+        digits = substr(digits, st, length(digits));
+        decpos = decpos - (st - 1);
     }
-    if $n < 0 { return "-" & digits; }
-    return digits;
+    if digits == "" or digits == "0" { return "0"; }
+    if decpos <= 0 { return int_str(round($n)); }
+    if not unlimited_mode and decpos > MAX_OUTPUT {
+        set_err "指数过大";
+        return "0";
+    }
+    local intp = "";
+    if decpos >= length(digits) {
+        intp = digits & fmt_zeros(decpos - length(digits));
+    } else {
+        intp = substr(digits, 1, decpos);
+        if digits[decpos + 1] >= "5" {
+            bi_add_str intp, "1";
+            intp = bi_add_str;
+        }
+    }
+    intp = bi_norm(intp);
+    if intp == "0" { return "0"; }
+    if neg { return "-" & intp; }
+    return intp;
 }
 
 func fmt_zeros(n) {
@@ -290,32 +405,62 @@ func fmt_fixed(x) {
 }
 
 func fmt_dec(x) {
-    if $x != $x {
+    local sx = $x & "";
+    if sx == "NaN" or sx == "" {
         return "NaN";
     }
-    if $x != 0 and abs($x) / 10 == abs($x) {
-        if $x < 0 { return "-Infinity"; }
+    if not is_finite_num($x) {
+        if sx == "-Infinity" or $x < 0 { return "-Infinity"; }
         return "Infinity";
     }
     if $x == 0 {
         return "0";
     }
     local ax = abs($x);
-    if ax >= 1000000000000000 {
+    if ax >= 1000000000000000 or ax < 0.000001 {
         local ex = floor(log(ax));
-        local m = ax / pow10_dec(ex);
-        if m >= 10 {
+        local m = ax;
+        if ex >= 0 {
+            if ex > 200 {
+                local h1 = floor(ex / 2);
+                local h2 = ex - h1;
+                m = (ax / pow10_dec(h1)) / pow10_dec(h2);
+            } else {
+                m = ax / pow10_dec(ex);
+            }
+        } else {
+            local sh = 0 - ex;
+            if sh > 200 {
+                local h1 = floor(sh / 2);
+                local h2 = sh - h1;
+                m = (ax * pow10_dec(h1)) * pow10_dec(h2);
+            } else {
+                m = ax * pow10_dec(sh);
+            }
+        }
+        until m < 10 {
             m = m / 10;
             ex++;
-        } elif m < 1 {
+        }
+        until m >= 1 {
             m = m * 10;
             ex--;
         }
         local ms = fmt_fixed(m);
+        if ms == "10" {
+            ms = "1";
+            ex++;
+        }
+        if ms == "0" {
+            return "0";
+        }
         if $x < 0 { return "-" & ms & "e" & int_str(ex); }
         return ms & "e" & int_str(ex);
     }
     local out = fmt_fixed($x);
+    if out == "0" {
+        return "0";
+    }
     if $x < 0 { return "-" & out; }
     return out;
 }

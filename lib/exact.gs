@@ -15,6 +15,13 @@ proc ex_rebuild n {
     } elif k == K.PowE {
         mk_pow_expr ex_val[nd_a[$n]], ex_val[nd_b[$n]];
         ex_rebuild = mk_pow_expr;
+    } elif k == K.Cmp {
+        if ex_val[nd_a[$n]] == nd_a[$n] and ex_val[nd_b[$n]] == nd_b[$n] {
+            ex_rebuild = $n;
+        } else {
+            mk_cmp ex_val[nd_a[$n]], ex_val[nd_b[$n]], nd_num[$n];
+            ex_rebuild = mk_cmp;
+        }
     } elif (k >= K.Sin and k <= K.Tan) or (k >= K.Asin and k <= K.Atan) {
         mk_func k, ex_val[nd_a[$n]];
         local f = mk_func;
@@ -66,7 +73,7 @@ proc exact_fold root {
             if sp > length(ex_stk_node) { add n to ex_stk_node; add 1 to ex_stk_state; }
             else { ex_stk_node[sp] = n; ex_stk_state[sp] = 1; }
             local k = nd_kind[n];
-            if k == K.Add or k == K.Mul or k == K.PowE {
+            if k == K.Add or k == K.Mul or k == K.PowE or k == K.Cmp {
                 sp++;
                 if sp > length(ex_stk_node) { add nd_b[n] to ex_stk_node; add 0 to ex_stk_state; }
                 else { ex_stk_node[sp] = nd_b[n]; ex_stk_state[sp] = 0; }

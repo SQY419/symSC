@@ -1,26 +1,35 @@
 # Conservative test: can this expression be safely expanded as a polynomial?
 
 list pc_stk;
+list pc_var_stk;
 var pc_bad = false;
 
 proc pc_has_var root {
     pc_has_var = false;
-    delete pc_stk;
+    delete pc_var_stk;
     local sp = 0;
-    sp++; add $root to pc_stk;
+    sp++; add $root to pc_var_stk;
     until sp == 0 {
-        local n = pc_stk[sp];
+        local n = pc_var_stk[sp];
         sp--;
         local k = nd_kind[n];
-        if k == K.Var { pc_has_var = true; sp = 0; }
+        if k == K.Var and not is_big(n) { pc_has_var = true; sp = 0; }
         elif k == K.Add or k == K.Mul or k == K.PowE {
             sp++;
-            if sp > length(pc_stk) { add nd_b[n] to pc_stk; } else { pc_stk[sp] = nd_b[n]; }
+            if sp > length(pc_var_stk) { add nd_b[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_b[n]; }
             sp++;
-            if sp > length(pc_stk) { add nd_a[n] to pc_stk; } else { pc_stk[sp] = nd_a[n]; }
-        } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown {
+            if sp > length(pc_var_stk) { add nd_a[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_a[n]; }
+        } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown or k == K.Approx {
             sp++;
-            if sp > length(pc_stk) { add nd_a[n] to pc_stk; } else { pc_stk[sp] = nd_a[n]; }
+            if sp > length(pc_var_stk) { add nd_a[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_a[n]; }
+        } elif k == K.Vec or k == K.List {
+            local idx = nd_den[n];
+            until idx < 1 {
+                sp++;
+                if sp > length(pc_var_stk) { add ct_elems[nd_num[n] + idx - 1] to pc_var_stk; }
+                else { pc_var_stk[sp] = ct_elems[nd_num[n] + idx - 1]; }
+                idx--;
+            }
         }
     }
 }

@@ -65,7 +65,21 @@ fn rank(e) {
         if (ra > rb) { return ra; }
         return rb;
     }
-    if (k == K_MUL) { return rank(na(e)) + rank(nb(e)); }
+    if (k == K_MUL) {
+        let ra = rank(na(e));
+        let rb = rank(nb(e));
+        if (ra == 0) { return rb; }
+        if (rb == 0) { return ra; }
+        if (ra > 0 && rb > 0) {
+            if (ra > rb) { return ra; }
+            return rb;
+        }
+        if (ra < 0 && rb < 0) {
+            if (ra < rb) { return ra; }
+            return rb;
+        }
+        return ra + rb;
+    }
     return 0;
 }
 
@@ -152,6 +166,42 @@ fn neg_inner(e) {
     return 0;
 }
 
+fn sqrt_neg_term(e) {
+    if (nk(e) == K_MUL) {
+        let a = na(e);
+        let b = nb(e);
+        if (nk(a) == K_NUM && nnum(a) < 0) {
+            let ca = mknum(0 - nnum(a), nden(a));
+            if (nk(b) == K_SQRT) {
+                return mkmul(ca, b);
+            }
+            if (nk(b) == K_MUL && (nk(na(b)) == K_SQRT || nk(nb(b)) == K_SQRT)) {
+                return mkmul(ca, b);
+            }
+        }
+        if (nk(b) == K_NUM && nnum(b) < 0) {
+            let cb = mknum(0 - nnum(b), nden(b));
+            if (nk(a) == K_SQRT) {
+                return mkmul(cb, a);
+            }
+            if (nk(a) == K_MUL && (nk(na(a)) == K_SQRT || nk(nb(a)) == K_SQRT)) {
+                return mkmul(cb, a);
+            }
+        }
+    }
+    return 0;
+}
+
+fn has_sqrt_factor(e) {
+    if (nk(e) == K_SQRT) { return 1; }
+    if (nk(e) == K_MUL) {
+        if (nk(na(e)) == K_SQRT || nk(nb(e)) == K_SQRT) { return 1; }
+        if (nk(na(e)) == K_MUL && (nk(na(na(e))) == K_SQRT || nk(nb(na(e))) == K_SQRT)) { return 1; }
+        if (nk(nb(e)) == K_MUL && (nk(na(nb(e))) == K_SQRT || nk(nb(nb(e))) == K_SQRT)) { return 1; }
+    }
+    return 0;
+}
+
 fn sqrt_combine(e) {
     if (nk(e) != K_ADD) { return e; }
     let a = na(e);
@@ -167,6 +217,30 @@ fn sqrt_combine(e) {
         if (aa != 0) {
             return div(mkadd(na(b), mkneg(mkpow(aa, 2))), mkadd(b, aa));
         }
+    }
+    if (has_sqrt_factor(a) == 1) {
+        let bb2 = neg_inner(b);
+        if (bb2 != 0) {
+            let sq_a = maybe_simp(mkpow(a, 2));
+            return div(mkadd(sq_a, mkneg(mkpow(bb2, 2))), mkadd(a, bb2));
+        }
+    }
+    if (has_sqrt_factor(b) == 1) {
+        let aa2 = neg_inner(a);
+        if (aa2 != 0) {
+            let sq_b = maybe_simp(mkpow(b, 2));
+            return div(mkadd(sq_b, mkneg(mkpow(aa2, 2))), mkadd(b, aa2));
+        }
+    }
+    let nb_pos = sqrt_neg_term(b);
+    if (nb_pos != 0) {
+        let sq_nb = maybe_simp(mkpow(nb_pos, 2));
+        return div(mkadd(mkpow(a, 2), mkneg(sq_nb)), mkadd(a, nb_pos));
+    }
+    let na_pos = sqrt_neg_term(a);
+    if (na_pos != 0) {
+        let sq_na = maybe_simp(mkpow(na_pos, 2));
+        return div(mkadd(mkpow(b, 2), mkneg(sq_na)), mkadd(b, na_pos));
     }
     return e;
 }
@@ -267,6 +341,30 @@ fn small_arg(base) {
     return mkadd(base, mknum(-1, 1));
 }
 
+fn combine_add_deep(e) {
+    let k = nk(e);
+    if (k == K_ADD) {
+        let s = sqrt_combine(e);
+        if (same(s, e) == 0) { return s; }
+        let c = log_combine(e);
+        if (same(c, e) == 0) { return c; }
+        return e;
+    }
+    if (k == K_MUL) {
+        let a = na(e);
+        let b = nb(e);
+        if (hasx(a) == 0 && (nk(b) == K_ADD || nk(b) == K_MUL)) {
+            let cb = combine_add_deep(b);
+            if (same(cb, b) == 0) { return mkmul(a, cb); }
+        }
+        if (hasx(b) == 0 && (nk(a) == K_ADD || nk(a) == K_MUL)) {
+            let ca = combine_add_deep(a);
+            if (same(ca, a) == 0) { return mkmul(ca, b); }
+        }
+    }
+    return e;
+}
+
 fn lim_mul(e, d) {
     let a = na(e);
     let b = nb(e);
@@ -284,20 +382,28 @@ fn lim_mul(e, d) {
             return limd(mkmul(a, lb1), d + 1);
         }
     }
-    if (nk(a) == K_ADD) {
-        let sa = sqrt_combine(a);
-        if (same(sa, a) == 0) { return limd(mkmul(sa, b), d + 1); }
-        let ca = log_combine(a);
-        if (same(ca, a) == 0) { return limd(mkmul(ca, b), d + 1); }
-    }
-    if (nk(b) == K_ADD) {
-        let sb = sqrt_combine(b);
-        if (same(sb, b) == 0) { return limd(mkmul(a, sb), d + 1); }
-        let cb = log_combine(b);
-        if (same(cb, b) == 0) { return limd(mkmul(a, cb), d + 1); }
-    }
+    let ca_deep = combine_add_deep(a);
+    if (same(ca_deep, a) == 0) { return limd(mkmul(ca_deep, b), d + 1); }
+    let cb_deep = combine_add_deep(b);
+    if (same(cb_deep, b) == 0) { return limd(mkmul(a, cb_deep), d + 1); }
     if (nk(a) == K_ADD || nk(b) == K_ADD) {
         return limd(dist(a, b), d + 1);
+    }
+    if (nk(a) == K_MUL && nk(na(a)) == K_NUM && nnum(na(a)) == -1 && nden(na(a)) == 1) {
+        if (nk(b) == K_NUM && nnum(b) == -1 && nden(b) == 1) {
+            return limd(nb(a), d + 1);
+        }
+        let rneg1 = limd(mkmul(nb(a), b), d + 1);
+        if (rneg1 == 0) { return 0; }
+        return maybe_simp(mkneg(rneg1));
+    }
+    if (nk(b) == K_MUL && nk(na(b)) == K_NUM && nnum(na(b)) == -1 && nden(na(b)) == 1) {
+        if (nk(a) == K_NUM && nnum(a) == -1 && nden(a) == 1) {
+            return limd(nb(b), d + 1);
+        }
+        let rneg2 = limd(mkmul(a, nb(b)), d + 1);
+        if (rneg2 == 0) { return 0; }
+        return maybe_simp(mkneg(rneg2));
     }
     if (nk(a) == K_POWE && nk(b) == K_POWE) {
         let ab = na(a);
@@ -353,14 +459,97 @@ fn lim_mul(e, d) {
     return maybe_simp(mkmul(la, lb));
 }
 
+fn asym_sign(e, d) {
+    if (d > 20) { return 0; }
+    let k = nk(e);
+    if (hasx(e) == 0) {
+        let s0 = sgn(e);
+        if (s0 == 1 || s0 == -1) { return s0; }
+        return 0;
+    }
+    if (islimvar(e) == 1) { return 1; }
+    if (k == K_EXP || k == K_SQRT) { return 1; }
+    if (k == K_MUL) {
+        let sa = asym_sign(na(e), d + 1);
+        let sb = asym_sign(nb(e), d + 1);
+        if (sa != 0 && sb != 0) { return sa * sb; }
+        return 0;
+    }
+    if (k == K_POW) {
+        let sa = asym_sign(na(e), d + 1);
+        if (sa == 1) { return 1; }
+        if (sa == -1 && nden(e) == 1) {
+            if (nnum(e) % 2 == 0) { return 1; }
+            return -1;
+        }
+        return 0;
+    }
+    if (k == K_POWE) {
+        let sb = asym_sign(na(e), d + 1);
+        if (sb == 1) { return 1; }
+        if (sb == -1 && hasx(nb(e)) == 0 && nk(nb(e)) == K_NUM && nden(nb(e)) == 1) {
+            if (nnum(nb(e)) % 2 == 0) { return 1; }
+            return -1;
+        }
+        return 0;
+    }
+    let le = limd(e, d + 1);
+    if (le != 0) {
+        if (isinf(le) == 1) {
+            let si = sgn(le);
+            if (si == 1 || si == -1) { return si; }
+        }
+        if (iszero(le) == 0) {
+            let sl = sgn(le);
+            if (sl == 1 || sl == -1) { return sl; }
+        }
+    }
+    if (k == K_ADD) {
+        let se = sqrt_combine(e);
+        if (same(se, e) == 0) {
+            return asym_sign(se, d + 1);
+        }
+        let a = na(e);
+        let b = nb(e);
+        let dd = dominant(a, b, d + 1);
+        let rr = b;
+        if (dd == a) { rr = b; } else { rr = a; }
+        let u = maybe_simp(div(rr, dd));
+        let lu = limd(u, d + 1);
+        if (lu != 0 && isinf(lu) == 0) {
+            if (iszero(lu) == 1) {
+                return asym_sign(dd, d + 1);
+            }
+            let c1 = maybe_simp(mkadd(mknum(1, 1), lu));
+            if (sgn(c1) == 1) {
+                return asym_sign(dd, d + 1);
+            }
+        }
+    }
+    return 0;
+}
+
 fn lim_log(a, b, d) {
-    let l = limd(mkadd(ln_asym(a), ln_asym(b)), d + 1);
+    let sa = asym_sign(a, d + 1);
+    let sb = asym_sign(b, d + 1);
+    if (sa == 0 || sb == 0) { return 0; }
+    let pos_a = a;
+    if (sa < 0) { pos_a = maybe_simp(mkneg(a)); }
+    let pos_b = b;
+    if (sb < 0) { pos_b = maybe_simp(mkneg(b)); }
+    let la = ln_asym_d(pos_a, d + 1);
+    let lb = ln_asym_d(pos_b, d + 1);
+    if (la == 0 || lb == 0) { return 0; }
+    let l = limd(mkadd(la, lb), d + 1);
     if (l == 0) { return 0; }
     if (isinf(l) == 1) {
-        if (sgn(l) > 0) { return mkinf(1); }
+        if (sgn(l) > 0) { return mkinf(sa * sb); }
         return mknum(0, 1);
     }
-    return exp_node(l);
+    let mag = exp_node(l);
+    if (mag == 0) { return 0; }
+    if (sa * sb < 0) { return maybe_simp(mkneg(mag)); }
+    return mag;
 }
 
 fn lim_pow(e, d) {
@@ -413,7 +602,9 @@ fn lim_powe(e, d) {
             return limd(q3, d + 1);
         }
     }
-    let h = limd(mkmul(ex, ln_asym(b)), d + 1);
+    let lb = ln_asym(b);
+    if (lb == 0) { return 0; }
+    let h = limd(mkmul(ex, lb), d + 1);
     if (h == 0) { return 0; }
     if (isinf(h) == 1) {
         if (sgn(h) > 0) { return mkinf(1); }
@@ -463,13 +654,14 @@ fn cmp(a, b, d) {
     let rb = rank(b);
     if (ra > rb) { return 1; }
     if (ra < rb) { return -1; }
-    let q = maybe_simp(div(a, b));
+    let q0 = div(a, b);
+    let q = simp(q0);
+    if (q == 0) { q = q0; }
     if (q == 0) { return 0; }
     let l = limd(q, d + 1);
     if (l == 0) { return 0; }
     if (isinf(l) == 1) {
-        if (sgn(l) > 0) { return 1; }
-        return -1;
+        return 1;
     }
     if (iszero(l) == 1) { return -1; }
     return 0;
@@ -480,48 +672,99 @@ fn dominant(a, b, d) {
     return a;
 }
 
-fn ln_asym(e) {
+fn ln_asym_d(e, d) {
+    if (d > 20) { return 0; }
     let s = e;
     if (hasexplog(e) == 0) {
         s = simp(e);
         if (s == 0) { return 0; }
     }
     e = s;
-    if (hasx(e) == 0) { return maybe_simp(mkln(e)); }
+    if (hasx(e) == 0) {
+        if (sgn(e) == 1) { return maybe_simp(mkln(e)); }
+        return 0;
+    }
     let k = nk(e);
     if (k == K_EXP) { return na(e); }
     if (k == K_POWE) {
         let b = na(e);
         let ex = nb(e);
         if (nk(b) == K_E) { return ex; }
-        if (hasx(b) == 0) { return maybe_simp(mkmul(ex, mkln(b))); }
-        return maybe_simp(mkmul(ex, ln_asym(b)));
+        if (hasx(b) == 0) {
+            if (sgn(b) == 1) { return maybe_simp(mkmul(ex, mkln(b))); }
+            return 0;
+        }
+        let lb = ln_asym_d(b, d + 1);
+        if (lb == 0) { return 0; }
+        return maybe_simp(mkmul(ex, lb));
     }
     if (k == K_POW) {
         let r = mknum(nnum(e), nden(e));
-        return maybe_simp(mkmul(r, ln_asym(na(e))));
+        let la = ln_asym_d(na(e), d + 1);
+        if (la == 0) { return 0; }
+        return maybe_simp(mkmul(r, la));
     }
     if (k == K_SQRT) {
         let half = mknum(1, 2);
-        return maybe_simp(mkmul(half, ln_asym(na(e))));
+        let la = ln_asym_d(na(e), d + 1);
+        if (la == 0) { return 0; }
+        return maybe_simp(mkmul(half, la));
     }
     if (k == K_MUL) {
-        return maybe_simp(mkadd(ln_asym(na(e)), ln_asym(nb(e))));
+        let ma = na(e);
+        let mb = nb(e);
+        let sa = asym_sign(ma, d + 1);
+        let sb = asym_sign(mb, d + 1);
+        if (sa == 0 || sb == 0 || sa * sb < 0) { return 0; }
+        if (sa < 0) {
+            ma = maybe_simp(mkneg(ma));
+            mb = maybe_simp(mkneg(mb));
+        }
+        let la = ln_asym_d(ma, d + 1);
+        let lb = ln_asym_d(mb, d + 1);
+        if (la == 0 || lb == 0) { return 0; }
+        return maybe_simp(mkadd(la, lb));
     }
     if (k == K_ADD) {
+        let se = sqrt_combine(e);
+        if (same(se, e) == 0) {
+            return ln_asym_d(se, d + 1);
+        }
+        let ce = log_combine(e);
+        if (same(ce, e) == 0) {
+            return ln_asym_d(ce, d + 1);
+        }
         let a = na(e);
         let b = nb(e);
-        let dd = dominant(a, b, 0);
+        let dd = dominant(a, b, d + 1);
         let r = b;
         if (dd == a) { r = b; } else { r = a; }
-        let ld = ln_asym(dd);
+        let ld = ln_asym_d(dd, d + 1);
         if (ld == 0) { return 0; }
         let u = maybe_simp(div(r, dd));
-        let l1 = ln1p(u, 4);
-        if (l1 == 0) { return ld; }
-        return maybe_simp(mkadd(ld, l1));
+        let lu = limd(u, d + 1);
+        if (lu == 0) { return 0; }
+        if (iszero(lu) == 1) {
+            let l1 = ln1p(u, 4);
+            if (l1 == 0) { return 0; }
+            return maybe_simp(mkadd(ld, l1));
+        }
+        if (isinf(lu) == 1 || sgn(lu) == 4) { return 0; }
+        let c1 = maybe_simp(mkadd(mknum(1, 1), lu));
+        if (sgn(c1) != 1) { return 0; }
+        let v = maybe_simp(div(mkadd(u, mkneg(lu)), c1));
+        let lv = limd(v, d + 1);
+        if (lv == 0 || iszero(lv) == 0) { return 0; }
+        let l1v = ln1p(v, 4);
+        if (l1v == 0) { return 0; }
+        return maybe_simp(mkadd(ld, mkadd(maybe_simp(mkln(c1)), l1v)));
     }
+    if (asym_sign(e, d + 1) != 1) { return 0; }
     return maybe_simp(mkln(e));
+}
+
+fn ln_asym(e) {
+    return ln_asym_d(e, 0);
 }
 
 fn sum_merge(a, b) {

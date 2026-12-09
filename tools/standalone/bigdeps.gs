@@ -1,7 +1,7 @@
 # Minimal support code for compiling lib/big.gs as a standalone sprite.
 # Only the helpers that big.gs actually calls: trim/substr/set_err.
 
-var err = 0;
+var err = "";
 
 proc set_err msg {
     if err == "" {

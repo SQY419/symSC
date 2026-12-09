@@ -333,6 +333,110 @@ func lim_zero(n) {
     return nd_kind[$n] == K.Num and nd_num[$n] == 0;
 }
 
+list lim_u_stk;
+
+func lim_has_undef_or_inf(root) {
+    if $root == 0 { return true; }
+    delete lim_u_stk;
+    local sp = 1;
+    add $root to lim_u_stk;
+    local bad = false;
+    until sp == 0 or bad {
+        local x = lim_u_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.UN or k == K.Inf or k == K.Unknown {
+            bad = true;
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_b[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        }
+    }
+    return bad;
+}
+
+func lim_is_real_arg(root) {
+    if $root == 0 { return false; }
+    delete lim_u_stk;
+    local sp = 1;
+    add $root to lim_u_stk;
+    local ok = true;
+    until sp == 0 or ok == false {
+        local x = lim_u_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.I or k == K.UN or k == K.Unknown or k == K.Inf or k == K.Ln or k == K.Log or k == K.Sqrt or k == K.Tan or k == K.Asin or k == K.Acos {
+            ok = false;
+        } elif k == K.Add or k == K.Mul {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_b[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow {
+            if nd_den[x] != 1 { ok = false; }
+            else {
+                sp++;
+                if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+            }
+        } elif k == K.PowE {
+            local eb = nd_b[x];
+            if nd_kind[eb] == K.Num and nd_den[eb] == 1 {
+                sp++;
+                if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+            } else {
+                ok = false;
+            }
+        } elif k == K.Sin or k == K.Cos or k == K.Atan or k == K.Abs or k == K.Sgn {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        }
+    }
+    return ok;
+}
+
+func lim_is_bounded_real(root, vname) {
+    if $root == 0 { return false; }
+    delete lim_u_stk;
+    local sp = 1;
+    add $root to lim_u_stk;
+    local ok = true;
+    until sp == 0 or ok == false {
+        local x = lim_u_stk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.I or k == K.UN or k == K.Unknown or k == K.Inf {
+            ok = false;
+        } elif k == K.Sin or k == K.Cos or k == K.Atan {
+            if lim_is_real_arg(nd_a[x]) == false { ok = false; }
+        } elif k == K.Add or k == K.Mul {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_b[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        } elif k == K.Pow {
+            if nd_den[x] == 1 and nd_num[x] >= 0 {
+                sp++;
+                if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+            } else {
+                ok = false;
+            }
+        } elif k == K.Abs or k == K.Sgn {
+            sp++;
+            if sp > length(lim_u_stk) { add nd_a[x] to lim_u_stk; } else { lim_u_stk[sp] = nd_a[x]; }
+        } elif k == K.Var {
+            if nd_txt[x] == $vname { ok = false; }
+        } elif k != K.Num and k != K.Big and k != K.Float and k != K.BigFloat and k != K.Pi and k != K.E {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 proc series_build_lim_num {
     if length(lim_num_facs) == 0 {
         mk_num 1, 1;
@@ -366,16 +470,68 @@ proc series_build_lim_den {
 }
 
 func limit_norm(e) {
+    if $e == 0 { return 0; }
+    if nd_kind[$e] == K.Mul {
+        series_split_quotient $e;
+        if length(lim_den_facs) > 0 {
+            series_build_lim_num;
+            local num = series_build_lim_num;
+            series_build_lim_den;
+            local den = series_build_lim_den;
+            local onum = num;
+            local oden = den;
+            expand_expr num;
+            if err == "" and expand_expr != 0 { num = expand_expr; }
+            elif node_count >= MAX_NODES { return 0; }
+            else { err = ""; num = onum; }
+            combine_fractions num;
+            if err == "" and combine_fractions != 0 { num = combine_fractions; }
+            elif node_count >= MAX_NODES { return 0; }
+            else { err = ""; }
+            rules_simplify num;
+            if err == "" and rules_simplify != 0 { num = rules_simplify; }
+            elif node_count >= MAX_NODES { return 0; }
+            else { err = ""; }
+            combine_fractions den;
+            if err == "" and combine_fractions != 0 { den = combine_fractions; }
+            elif node_count >= MAX_NODES { return 0; }
+            else { err = ""; den = oden; }
+            rules_simplify den;
+            if err == "" and rules_simplify != 0 { den = rules_simplify; }
+            elif node_count >= MAX_NODES { return 0; }
+            else { err = ""; }
+            mk_pow den, -1;
+            if err != "" or mk_pow == 0 {
+                if node_count >= MAX_NODES { return 0; }
+                err = "";
+                return $e;
+            }
+            mk_mul num, mk_pow;
+            if err != "" or mk_mul == 0 {
+                if node_count >= MAX_NODES { return 0; }
+                err = "";
+                return $e;
+            }
+            return mk_mul;
+        }
+    }
     local cur = $e;
     expand_expr cur;
     if err == "" and expand_expr != 0 { cur = expand_expr; }
-    combine_fractions cur;
-    if err == "" and combine_fractions != 0 { cur = combine_fractions; }
-    normalize_big_fraction cur;
-    if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
-    rules_simplify cur;
-    if err == "" and rules_simplify != 0 { cur = rules_simplify; }
+    if err == "" {
+        combine_fractions cur;
+        if err == "" and combine_fractions != 0 { cur = combine_fractions; }
+        if err == "" {
+            normalize_big_fraction cur;
+            if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
+        }
+        if err == "" {
+            rules_simplify cur;
+            if err == "" and rules_simplify != 0 { cur = rules_simplify; }
+        }
+    }
     if err != "" {
+        if node_count >= MAX_NODES { return 0; }
         err = "";
         return $e;
     }
@@ -394,7 +550,7 @@ proc limit_series_ratio num, den, vname, point {
         limit_eval g, $vname, $point;
         local dv = limit_eval;
         local de = err;
-        if ne != "" or de != "" {
+        if ne != "" or de != "" or lim_has_undef_or_inf(nv) or lim_has_undef_or_inf(dv) {
             k = 11;
         } elif lim_zero(nv) and lim_zero(dv) {
             diff_expr f, $vname;
@@ -450,12 +606,163 @@ proc limit_zero_info g, vname, point {
     }
 }
 
+var lim_sub_depth = 0;
+list lim_mul_facs;
+list lim_mul_stk;
+
+func lim_try_squeeze(expr, vname, point) {
+    if nd_kind[$expr] != K.Mul or lim_sub_depth >= 2 { return 0; }
+    delete lim_mul_facs;
+    delete lim_mul_stk;
+    local sp = 1;
+    add $expr to lim_mul_stk;
+    until sp == 0 {
+        local x = lim_mul_stk[sp];
+        sp--;
+        if nd_kind[x] == K.Mul {
+            sp++;
+            if sp > length(lim_mul_stk) { add nd_b[x] to lim_mul_stk; } else { lim_mul_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(lim_mul_stk) { add nd_a[x] to lim_mul_stk; } else { lim_mul_stk[sp] = nd_a[x]; }
+        } else {
+            add x to lim_mul_facs;
+        }
+    }
+    local nf = length(lim_mul_facs);
+    if nf < 2 { return 0; }
+    local i = 1;
+    until i > nf {
+        local fi = lim_mul_facs[i];
+        local ok_rest = true;
+        local j = 1;
+        until j > nf or ok_rest == false {
+            if j != i {
+                if lim_is_bounded_real(lim_mul_facs[j], $vname) == false {
+                    ok_rest = false;
+                }
+            }
+            j++;
+        }
+        if ok_rest {
+            lim_sub_depth++;
+            err = "";
+            limit_eval fi, $vname, $point;
+            local fv = limit_eval;
+            local fe = err;
+            lim_sub_depth--;
+            if fe == "" and fv != 0 and lim_zero(fv) {
+                mk_num 0, 1;
+                return mk_num;
+            }
+            err = "";
+        }
+        i++;
+    }
+    return 0;
+}
+
+func lim_try_inv_sides(expr, vname, point) {
+    if lim_sub_depth > 0 { return 0; }
+    lim_sub_depth++;
+    local saved_lv = lim_vname;
+    mk_var "__tsub";
+    local tv = mk_var;
+    mk_pow tv, -1;
+    local inv = mk_pow;
+    mk_add $point, inv;
+    local sub_r = mk_add;
+    mk_neg inv;
+    mk_add $point, mk_neg;
+    local sub_l = mk_add;
+    local er = series_subst($expr, $vname, sub_r);
+    local el = series_subst($expr, $vname, sub_l);
+    local rr = 0;
+    local rl = 0;
+    if er != 0 and el != 0 {
+        err = "";
+        limit_inf_expr er, "__tsub";
+        rr = limit_inf_expr;
+        if err != "" or rr == 0 {
+            err = "";
+            vm_gruntz er, "__tsub";
+            rr = vm_gruntz;
+        }
+        if err != "" or rr == 0 {
+            err = "";
+            local sr1 = series_inf_limit(er, "__tsub");
+            if sinf_ok { rr = sr1; }
+        }
+        err = "";
+        limit_inf_expr el, "__tsub";
+        rl = limit_inf_expr;
+        if err != "" or rl == 0 {
+            err = "";
+            vm_gruntz el, "__tsub";
+            rl = vm_gruntz;
+        }
+        if err != "" or rl == 0 {
+            err = "";
+            local sr2 = series_inf_limit(el, "__tsub");
+            if sinf_ok { rl = sr2; }
+        }
+    }
+    lim_vname = saved_lv;
+    lim_sub_depth--;
+    if rr == 0 or rl == 0 or lim_has_undef_or_inf(rr) or lim_has_undef_or_inf(rl) {
+        if rr != 0 and rl != 0 and nd_kind[rr] == K.Inf and nd_kind[rl] == K.Inf {
+            if nd_num[rr] == nd_num[rl] {
+                limit_ok = true;
+                return rr;
+            }
+            set_err "极限不存在（两侧不同）";
+            return 0;
+        }
+        err = "";
+        return 0;
+    }
+    err = "";
+    mk_neg rl;
+    mk_add rr, mk_neg;
+    rules_simplify mk_add;
+    if err == "" and rules_simplify != 0 and lim_zero(rules_simplify) {
+        limit_ok = true;
+        return rr;
+    }
+    err = "";
+    set_err "极限不存在（两侧不同）";
+    return 0;
+}
+
 proc limit_expr_raw expr, vname, point {
     limit_ok = false;
     series_split_quotient $expr;
     if length(lim_den_facs) == 0 {
         limit_eval $expr, $vname, $point;
-        if err != "" { set_err "极限无法直接求值"; limit_expr_raw = 0; } else { limit_expr_raw = limit_eval; limit_ok = true; }
+        if err == "" and limit_eval != 0 and lim_has_undef_or_inf(limit_eval) == false {
+            limit_expr_raw = limit_eval;
+            limit_ok = true;
+        } else {
+            if node_count >= MAX_NODES {
+                limit_expr_raw = 0;
+            } else {
+                err = "";
+                local sq = lim_try_squeeze($expr, $vname, $point);
+                if sq != 0 {
+                    limit_expr_raw = sq;
+                    limit_ok = true;
+                } else {
+                    local sv = lim_try_inv_sides($expr, $vname, $point);
+                    if limit_ok {
+                        limit_expr_raw = sv;
+                    } elif err != "" {
+                        limit_expr_raw = 0;
+                    } else {
+                        set_err "极限无法直接求值";
+                        limit_expr_raw = 0;
+                    }
+                }
+            }
+        }
     } else {
         series_build_lim_num;
         local num = series_build_lim_num;
@@ -468,7 +775,10 @@ proc limit_expr_raw expr, vname, point {
         # as x/(1/sin(x)-1/x) -> 6.
         combine_fractions den;
         if err == "" and combine_fractions != 0 { den = combine_fractions; }
-        if err != "" { err = ""; }
+        if err != "" {
+            if node_count >= MAX_NODES { limit_expr_raw = 0; return 0; }
+            err = "";
+        }
         series_split_quotient den;
         if length(lim_den_facs) > 0 {
             series_build_lim_num;
@@ -488,6 +798,9 @@ proc limit_expr_raw expr, vname, point {
             limit_expr_raw = limit_series_ratio;
             limit_ok = true;
             done = true;
+        } elif node_count >= MAX_NODES or err == "表达式过大" {
+            limit_expr_raw = 0;
+            done = true;
         } else {
             err = "";
         }
@@ -498,13 +811,23 @@ proc limit_expr_raw expr, vname, point {
             limit_eval den, $vname, $point;
             local dv = limit_eval;
             local de = err;
-            if ne != "" or de != "" {
+            if ne != "" or de != "" or lim_has_undef_or_inf(nv) or lim_has_undef_or_inf(dv) {
                 set_err "极限无法求值";
                 k = 7;
             } elif lim_zero(dv) {
                 if lim_zero(nv) {
-                    diff_expr num, $vname; rules_simplify diff_expr; num = rules_simplify;
-                    diff_expr den, $vname; rules_simplify diff_expr; den = rules_simplify;
+                    diff_expr num, $vname;
+                    if err != "" { k = 7; } else {
+                        rules_simplify diff_expr;
+                        if err != "" { k = 7; } else { num = rules_simplify; }
+                    }
+                    if k < 7 {
+                        diff_expr den, $vname;
+                        if err != "" { k = 7; } else {
+                            rules_simplify diff_expr;
+                            if err != "" { k = 7; } else { den = rules_simplify; }
+                        }
+                    }
                     k++;
                 } else {
                     limit_zero_info den, $vname, $point;
@@ -544,14 +867,20 @@ proc limit_expr_raw expr, vname, point {
             }
         }
         if done == false {
-            err = "";
-            limit_series_ratio onum, oden, $vname, $point;
-            if lim_ok {
-                limit_expr_raw = limit_series_ratio;
-                limit_ok = true;
-            } else {
-                set_err "极限无法确定";
+            if node_count >= MAX_NODES or err == "表达式过大" {
                 limit_expr_raw = 0;
+            } else {
+                err = "";
+                local pv = ps_limit($expr, $vname, $point);
+                if ps_lim_ok {
+                    limit_expr_raw = pv;
+                    limit_ok = true;
+                } elif err != "" {
+                    limit_expr_raw = 0;
+                } else {
+                    set_err "极限无法确定";
+                    limit_expr_raw = 0;
+                }
             }
         }
     }
@@ -965,8 +1294,8 @@ func sq_p(i) {
 func sq_q(i) {
     local idx = $i + 1;
     if $i < 0 or idx > length(sq_qc) {
-        mk_num 0, 1;
-        return mk_num;
+        sq_ok = false;
+        return 0;
     }
     return sq_qc[idx];
 }
@@ -1017,7 +1346,9 @@ func series_quot(e, v, point, ord) {
     err = "";
     local norm = $e;
     combine_fractions $e;
-    if err == "" and combine_fractions != 0 { norm = combine_fractions; } else { err = ""; }
+    if err == "" and combine_fractions != 0 { norm = combine_fractions; }
+    elif node_count >= MAX_NODES { return 0; }
+    else { err = ""; }
     series_split_quotient norm;
     if length(lim_den_facs) == 0 { return 0; }
     series_build_lim_num;
@@ -1035,7 +1366,21 @@ func series_quot(e, v, point, ord) {
             if is_zero(sq_qc[mi]) == false { scan = true; } else { m++; mi++; }
         }
     }
-    if mi > length(sq_qc) or m > 8 { err = ""; return 0; }
+    if mi > length(sq_qc) {
+        qmax = $ord + 16;
+        if qmax > 28 { qmax = 28; }
+        sq_coefs den, $v, $point, qmax, 2;
+        if sq_ok == false or length(sq_qc) == 0 { err = ""; return 0; }
+        m = 0;
+        mi = 1;
+        scan = false;
+        until scan {
+            if mi > length(sq_qc) { scan = true; } else {
+                if is_zero(sq_qc[mi]) == false { scan = true; } else { m++; mi++; }
+            }
+        }
+    }
+    if mi > length(sq_qc) or m > 16 { err = ""; return 0; }
     sq_coefs num, $v, $point, $ord + m, 1;
     if sq_ok == false or length(sq_pc) == 0 { err = ""; return 0; }
     local n = 0;
@@ -1050,35 +1395,57 @@ func series_quot(e, v, point, ord) {
         mk_num 0, 1;
         return mk_num;
     }
+    local need_q = $ord + 2 * m - n;
+    if need_q > qmax {
+        if need_q > 36 { err = ""; return 0; }
+        sq_coefs den, $v, $point, need_q, 2;
+        if sq_ok == false or length(sq_qc) <= need_q { err = ""; return 0; }
+    }
     mk_var $v;
     local xv = mk_var;
     mk_neg $point;
     local np = mk_neg;
     mk_add xv, np;
     local t = mk_add;
+    if err != "" or t == 0 { err = ""; return 0; }
     # c_i = (p_{n+i} - sum_{j=1..i} q_{m+j} c_{i-j}) / q_m
     delete sq_cc;
     local D = $ord - n + m;
     local i = 0;
     until i > D {
         local acc = sq_p(n + i);
+        if acc == 0 or err != "" { err = ""; return 0; }
         local j = 1;
         until j > i {
             local qj = sq_q(m + j);
+            if sq_ok == false or qj == 0 { err = ""; return 0; }
             local cidx = i - j + 1;
             local cj = sq_cc[cidx];
             mk_mul qj, cj;
+            if err != "" or mk_mul == 0 { err = ""; return 0; }
             mk_neg mk_mul;
+            if err != "" or mk_neg == 0 { err = ""; return 0; }
             mk_add acc, mk_neg;
+            if err != "" or mk_add == 0 { err = ""; return 0; }
             acc = mk_add;
             j++;
         }
         local q0 = sq_q(m);
+        if sq_ok == false or q0 == 0 { err = ""; return 0; }
         mk_pow q0, -1;
+        if err != "" or mk_pow == 0 { err = ""; return 0; }
         mk_mul acc, mk_pow;
         local c = mk_mul;
+        if err != "" or c == 0 { err = ""; return 0; }
         rules_simplify c;
-        if err == "" and rules_simplify != 0 { c = rules_simplify; } else { err = ""; }
+        if err == "" and rules_simplify != 0 {
+            c = rules_simplify;
+        } elif node_count >= MAX_NODES {
+            return 0;
+        } else {
+            err = "";
+        }
+        if c == 0 { err = ""; return 0; }
         add c to sq_cc;
         i++;
     }
@@ -1087,25 +1454,33 @@ func series_quot(e, v, point, ord) {
     until i > D {
         local ci = i + 1;
         local c2 = sq_cc[ci];
+        if c2 == 0 { err = ""; return 0; }
         if is_zero(c2) == false {
             local ex = n - m + i;
             local term = c2;
             if ex != 0 {
                 mk_pow t, ex;
+                if err != "" or mk_pow == 0 { err = ""; return 0; }
                 mk_mul term, mk_pow;
+                if err != "" or mk_mul == 0 { err = ""; return 0; }
                 term = mk_mul;
             }
-            if out == 0 { out = term; } else { mk_add out, term; out = mk_add; }
+            if out == 0 { out = term; } else {
+                mk_add out, term;
+                if err != "" or mk_add == 0 { err = ""; return 0; }
+                out = mk_add;
+            }
         }
         i++;
     }
-    if out == 0 {
-        mk_num 0, 1;
-        out = mk_num;
+    if out == 0 or err != "" {
+        err = "";
+        return 0;
     }
-    if err != "" { err = ""; return 0; }
     rules_simplify out;
-    if err == "" and rules_simplify != 0 { out = rules_simplify; } else { err = ""; }
+    if err == "" and rules_simplify != 0 { out = rules_simplify; }
+    elif node_count >= MAX_NODES { return 0; }
+    else { err = ""; }
     return out;
 }
 
@@ -1125,6 +1500,7 @@ var sinf_ok = false;
 
 func series_inf_limit(e, v) {
     sinf_ok = false;
+    if node_count >= MAX_NODES { return 0; }
     err = "";
     mk_var "__tinf";
     local tv = mk_var;
@@ -1213,6 +1589,7 @@ list ps_sb;
 list ps_sl;
 list ps_so;
 list ps_sg;
+list ps_prec;
 list ps_b;
 list ps_hv;
 list ps_lin;
@@ -1228,6 +1605,34 @@ var ps_vname = "";
 var ps_lim_ok = false;
 var ps_why = "";
 var ps_lim_val = 0;
+var ps_side = 0;
+var ps_abs_split = false;
+var ps_need_more = false;
+
+func ps_has_var(root, vname) {
+    if $root == 0 { return 0; }
+    delete ps_kstk;
+    local sp = 1;
+    add $root to ps_kstk;
+    local found = 0;
+    until sp == 0 or found == 1 {
+        local x = ps_kstk[sp];
+        sp--;
+        local k = nd_kind[x];
+        if k == K.Var and nd_txt[x] == $vname {
+            found = 1;
+        } elif k == K.Add or k == K.Mul or k == K.PowE {
+            sp++;
+            if sp > length(ps_kstk) { add nd_b[x] to ps_kstk; } else { ps_kstk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) {
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
+        }
+    }
+    return found;
+}
 
 func ps_val(n, i) {
     local k = ps_sb[$n] + $i;
@@ -1244,6 +1649,7 @@ proc ps_new n, off, len {
     ps_sl[$n] = $len;
     ps_so[$n] = $off;
     ps_sg[$n] = 1;
+    ps_prec[$n] = ps_cap + 1;
     local i = 0;
     until i >= $len {
         add ps_z to ps_co;
@@ -1263,7 +1669,7 @@ proc ps_norm n {
     ps_sb[$n] = b;
     ps_sl[$n] = l;
     if is_zero(ps_co[b]) {
-        ps_so[$n] = ps_cap + 1;
+        ps_so[$n] = ps_prec[$n];
     } else {
         ps_so[$n] = o;
     }
@@ -1274,6 +1680,7 @@ func ps_tmp() {
     add 0 to ps_sl;
     add 0 to ps_so;
     add 0 to ps_sg;
+    add 0 to ps_prec;
     return length(ps_sb);
 }
 
@@ -1282,11 +1689,13 @@ proc ps_copy src, dst {
     ps_sl[$dst] = ps_sl[$src];
     ps_so[$dst] = ps_so[$src];
     ps_sg[$dst] = ps_sg[$src];
+    ps_prec[$dst] = ps_prec[$src];
 }
 
 proc ps_const c, dst {
     ps_new $dst, 0, 1;
     ps_put $dst, 0, $c;
+    ps_prec[$dst] = ps_cap + 1;
     ps_norm $dst;
 }
 
@@ -1296,22 +1705,25 @@ func ps_add2(a, b, dst) {
     local la = ps_sl[$a];
     local ob = ps_so[$b];
     local lb = ps_sl[$b];
+    local prec = ps_prec[$a];
+    if ps_prec[$b] < prec { prec = ps_prec[$b]; }
     local lo = oa;
     if ob < lo { lo = ob; }
     local ea = oa + la;
     local eb = ob + lb;
     local hi = ea;
     if eb > hi { hi = eb; }
-    local top = ps_cap + 1;
-    if lo >= top {
-        ps_new $dst, top, 1;
+    if lo >= prec {
+        ps_new $dst, prec, 1;
+        ps_prec[$dst] = prec;
         ps_norm $dst;
         return 1;
     }
-    if hi > top { hi = top; }
+    if hi > prec { hi = prec; }
     local len = hi - lo;
     if len < 1 { len = 1; }
     ps_new $dst, lo, len;
+    ps_prec[$dst] = prec;
     local i = 0;
     until i >= len {
         local e = lo + i;
@@ -1332,6 +1744,7 @@ func ps_add2(a, b, dst) {
                 }
             }
         }
+        if sum == 0 or err != "" { err = ""; return 0; }
         ps_put $dst, i, sum;
         i++;
     }
@@ -1342,18 +1755,26 @@ func ps_add2(a, b, dst) {
 func ps_mul2(a, b, dst) {
     local oa = ps_so[$a];
     local la = ps_sl[$a];
+    local pa = ps_prec[$a];
     local ob = ps_so[$b];
     local lb = ps_sl[$b];
+    local pb = ps_prec[$b];
     local off = oa + ob;
-    local top = ps_cap + 1;
-    if off >= top {
-        ps_new $dst, top, 1;
+    local prec = oa + pb;
+    local p2 = ob + pa;
+    if p2 < prec { prec = p2; }
+    if prec > ps_cap + 1 { prec = ps_cap + 1; }
+    if off >= prec {
+        ps_new $dst, prec, 1;
+        ps_prec[$dst] = prec;
         ps_norm $dst;
         return 1;
     }
     local len = la + lb - 1;
-    if off + len > top { len = top - off; }
+    if off + len > prec { len = prec - off; }
+    if len < 1 { len = 1; }
     ps_new $dst, off, len;
+    ps_prec[$dst] = prec;
     local k = 0;
     until k >= len {
         local sum = ps_z;
@@ -1366,7 +1787,9 @@ func ps_mul2(a, b, dst) {
                     local vb = ps_val($b, j);
                     if is_zero(vb) == false {
                         local pr = ps_cmul(va, vb);
+                        if pr == 0 or err != "" { err = ""; return 0; }
                         sum = ps_cadd(sum, pr);
+                        if sum == 0 or err != "" { err = ""; return 0; }
                     }
                 }
             }
@@ -1383,19 +1806,33 @@ func ps_mul2(a, b, dst) {
 func ps_inv(s, dst) {
     local o = ps_so[$s];
     local l = ps_sl[$s];
+    local ms = ps_prec[$s];
+    if o >= ms {
+        ps_need_more = true;
+        return 0;
+    }
     local c0 = ps_val($s, 0);
     if is_zero(c0) { return 0; }
-    local top = ps_cap + 1;
+    local rel = ms - o;
     local off = 0 - o;
-    if off >= top {
-        ps_new $dst, top, 1;
+    local prec = off + rel;
+    local top = ps_cap + 1;
+    if prec > top {
+        prec = top;
+        rel = prec - off;
+    }
+    if off >= prec or rel <= 0 {
+        ps_new $dst, prec, 1;
+        ps_prec[$dst] = prec;
         ps_norm $dst;
         return 1;
     }
-    local len = top - off;
+    local len = rel;
     ps_new $dst, off, len;
+    ps_prec[$dst] = prec;
     mk_pow c0, -1;
     local inv0 = mk_pow;
+    if inv0 == 0 or err != "" { err = ""; return 0; }
     ps_put $dst, 0, inv0;
     local k = 1;
     until k >= len {
@@ -1407,12 +1844,16 @@ func ps_inv(s, dst) {
             local dj = ps_val($dst, k - j);
             if is_zero(cj) == false and is_zero(dj) == false {
                 local pr = ps_cmul(cj, dj);
+                if pr == 0 or err != "" { err = ""; return 0; }
                 acc = ps_cadd(acc, pr);
+                if acc == 0 or err != "" { err = ""; return 0; }
             }
             j++;
         }
         local t = ps_cmul(acc, inv0);
+        if t == 0 or err != "" { err = ""; return 0; }
         mk_neg t;
+        if mk_neg == 0 or err != "" { err = ""; return 0; }
         ps_put $dst, k, mk_neg;
         k++;
     }
@@ -1498,30 +1939,52 @@ func ps_outer(kind, a0, n) {
 func ps_compose(kind, g, dst) {
     local og = ps_so[$g];
     if og < 0 { return 0; }
+    if og >= ps_prec[$g] {
+        if ps_prec[$g] <= ps_cap {
+            ps_need_more = true;
+            return 0;
+        }
+        og = ps_prec[$g];
+    }
     local a0 = ps_z;
     if og == 0 { a0 = ps_val($g, 0); }
     local h = ps_tmp();
     ps_copy $g, h;
     if og == 0 {
-        ps_put h, 0, ps_z;
+        ps_new h, 0, ps_sl[$g];
+        ps_prec[h] = ps_prec[$g];
+        ps_so[h] = ps_so[$g];
+        local zi = 1;
+        until zi >= ps_sl[$g] {
+            ps_put h, zi, ps_val($g, zi);
+            zi++;
+        }
         ps_norm h;
     }
     if ps_so[h] == 0 { return 0; }
+    if ps_so[h] >= ps_prec[h] and ps_prec[h] <= ps_cap {
+        ps_need_more = true;
+        return 0;
+    }
     if ps_outer($kind, a0, ps_cap) == 0 { return 0; }
+    if ps_so[h] >= ps_prec[h] {
+        ps_const ps_b[1], $dst;
+        return 1;
+    }
     local bn = ps_cap + 1;
     local acc = ps_tmp();
     ps_const ps_b[bn], acc;
     local j = ps_cap - 1;
     until j < 0 {
         local t = ps_tmp();
-        local rm = ps_mul2(acc, h, t);
+        if ps_mul2(acc, h, t) == 0 { return 0; }
         local jj = j + 1;
         local c = ps_b[jj];
         if is_zero(c) == false {
             local tc = ps_tmp();
             ps_const c, tc;
             local t2 = ps_tmp();
-            local ra = ps_add2(t, tc, t2);
+            if ps_add2(t, tc, t2) == 0 { return 0; }
             ps_copy t2, t;
         }
         ps_copy t, acc;
@@ -1572,9 +2035,7 @@ func ps_node(n) {
         local a4 = nd_a[$n];
         local e4 = nd_b[$n];
         if ps_sg[a4] == 0 { return 0; }
-        lim_vname = ps_vname;
-        vm_hasx e4;
-        if vm_hasx == 0 {
+        if ps_has_var(e4, ps_vname) == 0 {
             if nd_kind[e4] == K.Num and nd_den[e4] == 1 {
                 return ps_pow(a4, nd_num[e4], $n);
             }
@@ -1591,25 +2052,54 @@ func ps_node(n) {
         local a5 = nd_a[$n];
         if ps_sg[a5] == 0 { return 0; }
         local og = ps_so[a5];
+        if og >= ps_prec[a5] {
+            ps_need_more = true;
+            return 0;
+        }
         if og % 2 != 0 { return 0; }
         local sh = floor(og / 2);
+        local odd_abs = 0;
+        if sh != 0 and abs(sh) % 2 == 1 {
+            odd_abs = 1;
+            if ps_side == 0 {
+                ps_abs_split = true;
+                return 0;
+            }
+        }
         local t = ps_tmp();
         ps_copy a5, t;
         ps_so[t] = 0;
+        local pt = ps_prec[a5] - og;
+        if pt > ps_cap + 1 { pt = ps_cap + 1; }
+        ps_prec[t] = pt;
         local r = ps_tmp();
         if ps_compose(K.Sqrt, t, r) == 0 { return 0; }
-        ps_copy r, $n;
-        ps_so[$n] = ps_so[r] + sh;
+        if odd_abs == 1 and ps_side == -1 {
+            local rl = ps_sl[r];
+            ps_new $n, ps_so[r] + sh, rl;
+            local qi = 0;
+            until qi >= rl {
+                mk_neg ps_val(r, qi);
+                if mk_neg == 0 or err != "" { err = ""; return 0; }
+                ps_put $n, qi, mk_neg;
+                qi++;
+            }
+        } else {
+            ps_copy r, $n;
+            ps_so[$n] = ps_so[r] + sh;
+        }
+        local pn = ps_prec[r] + sh;
+        if pn > ps_cap + 1 { pn = ps_cap + 1; }
+        ps_prec[$n] = pn;
         return 1;
     }
     if k == K.Exp or k == K.Ln or (k >= K.Sin and k <= K.Atan) {
         local a6 = nd_a[$n];
         if ps_sg[a6] == 0 { return 0; }
-        lim_vname = ps_vname;
-        vm_hasx a6;
-        if vm_hasx == 0 {
+        if ps_has_var(a6, ps_vname) == 0 {
             ps_new $n, 0, 1;
             ps_put $n, 0, $n;
+            ps_prec[$n] = ps_cap + 1;
             return 1;
         }
         return ps_compose(k, a6, $n);
@@ -1622,6 +2112,8 @@ func ps_solve(e, v, point, order) {
     ps_vname = $v;
     ps_point = $point;
     ps_why = "";
+    ps_abs_split = false;
+    ps_need_more = false;
     mk_num 0, 1;
     ps_z = mk_num;
     mk_num 1, 1;
@@ -1631,6 +2123,7 @@ func ps_solve(e, v, point, order) {
     delete ps_sl;
     delete ps_so;
     delete ps_sg;
+    delete ps_prec;
     delete ps_stk_n;
     delete ps_stk_s;
     local i = 1;
@@ -1639,6 +2132,7 @@ func ps_solve(e, v, point, order) {
         add 0 to ps_sl;
         add 0 to ps_so;
         add 0 to ps_sg;
+        add 0 to ps_prec;
         i++;
     }
     local sp = 1;
@@ -1677,6 +2171,7 @@ func ps_solve(e, v, point, order) {
 func ps_build(n, v, point, out_cap) {
     local o = ps_so[$n];
     local l = ps_sl[$n];
+    local prec = ps_prec[$n];
     mk_var $v;
     local xv = mk_var;
     mk_neg $point;
@@ -1688,7 +2183,7 @@ func ps_build(n, v, point, out_cap) {
     until i >= l {
         local c = ps_val($n, i);
         local e = o + i;
-        if is_zero(c) == false and e <= $out_cap {
+        if is_zero(c) == false and e <= $out_cap and e < prec {
             local term = c;
             if e != 0 {
                 mk_pow u, e;
@@ -1806,6 +2301,10 @@ func ps_shift(e) {
         local kk = nd_kind[n];
         if kk == K.Pow and nd_num[n] < 0 and nd_den[n] == 1 {
             k = k - nd_num[n];
+        } elif kk == K.Sqrt {
+            k = k + 4;
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[n] to ps_kstk; } else { ps_kstk[sp] = nd_a[n]; }
         } elif kk == K.Add or kk == K.Mul or kk == K.PowE {
             sp++;
             if sp > length(ps_kstk) { add nd_b[n] to ps_kstk; } else { ps_kstk[sp] = nd_b[n]; }
@@ -1824,31 +2323,55 @@ func series_ps(e, v, point, order) {
     local lim = MAX_NODES * 3 / 4;
     if $order > 12 or $order < 0 or node_count > lim { return 0; }
     local cap = $order + ps_shift($e);
-    if cap > 18 { cap = 18; }
-    if ps_solve($e, $v, $point, cap) == 0 { err = ""; return 0; }
+    if cap < $order { cap = $order; }
+    if cap > 24 { cap = 24; }
+    ps_side = 0;
+    if $v == "__tser" { ps_side = 1; }
+    local ok = 0;
+    local tries = 0;
+    until tries >= 3 or ok == 1 {
+        if ps_solve($e, $v, $point, cap) == 1 and ps_prec[$e] > $order {
+            ok = 1;
+        } elif ps_abs_split {
+            tries = 3;
+        } elif (ps_need_more or ps_prec[$e] <= $order) and cap < 24 {
+            cap = cap * 2;
+            if cap > 24 { cap = 24; }
+            tries++;
+        } else {
+            tries = 3;
+        }
+    }
+    if ok == 0 { err = ""; return 0; }
     local r = ps_build($e, $v, $point, $order);
-    if r == 0 { err = ""; return 0; }
     if r == 0 { err = ""; return 0; }
     rules_simplify r;
     if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
     return r;
 }
 
-# Limit at a finite point from the Laurent expansion.  ps_lim_ok tells the
-# caller whether the answer is available.
-func ps_limit(e, v, point) {
+func ps_limit_side(e, v, point, side) {
     ps_lim_ok = false;
     ps_lim_val = 0;
-    if $e == 0 { return 0; }
-    # Order 8 covers the usual 0/0 and pole limits; only when the expansion
-    # is still all-zero in that window is a longer one needed.
-    if ps_solve($e, $v, $point, 8) == 0 { err = ""; return 0; }
-    local o = ps_so[$e];
-    if o > ps_cap {
-        if ps_solve($e, $v, $point, 12) == 0 { err = ""; return 0; }
-        o = ps_so[$e];
+    local cap = 8;
+    local tries = 0;
+    local solved = 0;
+    until tries >= 3 or solved == 1 {
+        ps_side = $side;
+        if ps_solve($e, $v, $point, cap) == 1 and ps_so[$e] < ps_prec[$e] {
+            solved = 1;
+        } elif ps_abs_split {
+            tries = 3;
+        } elif (ps_need_more or ps_so[$e] >= ps_prec[$e]) and cap < 24 {
+            cap = cap + 8;
+            tries++;
+        } else {
+            tries = 3;
+        }
     }
-    if o > ps_cap { err = ""; return 0; }
+    ps_side = 0;
+    if solved == 0 { err = ""; return 0; }
+    local o = ps_so[$e];
     if o > 0 {
         mk_num 0, 1;
         ps_lim_val = mk_num;
@@ -1858,13 +2381,14 @@ func ps_limit(e, v, point) {
     local c = ps_val($e, 0);
     if o < 0 {
         local k = 0 - o;
-        if k % 2 == 1 {
+        if k % 2 == 1 and $side == 0 {
             set_err "极限不存在（两侧不同）";
             return 0;
         }
         sign_of c;
         local sg = sign_of;
-        if sg == 0 { err = ""; return 0; }
+        if sg == 0 or sg == 4 { err = ""; return 0; }
+        if k % 2 == 1 and $side == -1 { sg = 0 - sg; }
         mk_inf sg;
         ps_lim_val = mk_inf;
         ps_lim_ok = true;
@@ -1875,4 +2399,47 @@ func ps_limit(e, v, point) {
     ps_lim_val = c;
     ps_lim_ok = true;
     return c;
+}
+
+# Limit at a finite point from the Laurent expansion.  ps_lim_ok tells the
+# caller whether the answer is available.
+func ps_limit(e, v, point) {
+    ps_lim_ok = false;
+    ps_lim_val = 0;
+    if $e == 0 { return 0; }
+    local v0 = ps_limit_side($e, $v, $point, 0);
+    if ps_lim_ok { return v0; }
+    if ps_abs_split {
+        err = "";
+        local vp = ps_limit_side($e, $v, $point, 1);
+        local okp = ps_lim_ok;
+        err = "";
+        local vn = ps_limit_side($e, $v, $point, -1);
+        local okn = ps_lim_ok;
+        err = "";
+        ps_lim_ok = false;
+        ps_lim_val = 0;
+        if okp and okn {
+            if nd_kind[vp] == K.Inf or nd_kind[vn] == K.Inf {
+                if nd_kind[vp] == K.Inf and nd_kind[vn] == K.Inf and nd_num[vp] == nd_num[vn] {
+                    ps_lim_val = vp;
+                    ps_lim_ok = true;
+                    return vp;
+                }
+            } else {
+                mk_neg vn;
+                mk_add vp, mk_neg;
+                rules_simplify mk_add;
+                if err == "" and rules_simplify != 0 and is_zero(rules_simplify) {
+                    ps_lim_val = vp;
+                    ps_lim_ok = true;
+                    return vp;
+                }
+                err = "";
+            }
+        }
+        set_err "极限不存在（两侧不同）";
+        return 0;
+    }
+    return 0;
 }
