@@ -322,17 +322,37 @@ proc pf_split_terms s {
     local cur = "";
     local d = 0;
     local i = 1;
+    local n = length($s);
     local prev = "";
-    until i > length($s) {
+    until i > n {
         local ch = $s[i];
-        if ch == "(" or ch == "{" or ch == "[" { d += 1; cur &= ch; }
-        elif ch == ")" or ch == "}" or ch == "]" { d -= 1; cur &= ch; }
-        elif d == 0 and (ch == "+" or ch == "-") and cur != "" and not (prev in "+-*/^(,") and not ltx_is_sci_sign($s, i) {
+        if ch == "\\" and i < n {
+            local nx = $s[i + 1];
+            cur &= ch & nx;
+            if nx == "{" { d += 1; }
+            elif nx == "}" and d > 0 { d -= 1; }
+            prev = nx;
+            i += 2;
+        } elif ch == "(" or ch == "{" or ch == "[" {
+            d += 1;
+            cur &= ch;
+            prev = ch;
+            i += 1;
+        } elif ch == ")" or ch == "}" or ch == "]" {
+            if d > 0 { d -= 1; }
+            cur &= ch;
+            prev = ch;
+            i += 1;
+        } elif d == 0 and (ch == "+" or ch == "-") and cur != "" and not (prev in "+-*/^(,") and not ltx_is_sci_sign($s, i) {
             add cur to pf_terms;
             cur = ch;
-        } else { cur &= ch; }
-        prev = ch;
-        i += 1;
+            prev = ch;
+            i += 1;
+        } else {
+            cur &= ch;
+            prev = ch;
+            i += 1;
+        }
     }
     add cur to pf_terms;
 }
@@ -344,16 +364,32 @@ proc pf_split_factors s {
     local cur = "";
     local d = 0;
     local i = 1;
-    until i > length($s) {
+    local n = length($s);
+    until i > n {
         local ch = $s[i];
-        if ch == "(" or ch == "{" or ch == "[" { d += 1; cur &= ch; }
-        elif ch == ")" or ch == "}" or ch == "]" { d -= 1; cur &= ch; }
-        elif d == 0 and (ch == "*" or ch == "/") {
+        if ch == "\\" and i < n {
+            local nx = $s[i + 1];
+            cur &= ch & nx;
+            if nx == "{" { d += 1; }
+            elif nx == "}" and d > 0 { d -= 1; }
+            i += 2;
+        } elif ch == "(" or ch == "{" or ch == "[" {
+            d += 1;
+            cur &= ch;
+            i += 1;
+        } elif ch == ")" or ch == "}" or ch == "]" {
+            if d > 0 { d -= 1; }
+            cur &= ch;
+            i += 1;
+        } elif d == 0 and (ch == "*" or ch == "/") {
             add cur to ltx_pf_vals;
             add ch to pf_ops;
             cur = "";
-        } else { cur &= ch; }
-        i += 1;
+            i += 1;
+        } else {
+            cur &= ch;
+            i += 1;
+        }
     }
     add cur to ltx_pf_vals;
 }
@@ -367,10 +403,22 @@ func ltx_has_top_add(s) {
     local n = length($s);
     until i > n {
         local ch = $s[i];
-        if ch == "(" or ch == "[" or ch == "{" { d += 1; }
-        elif ch == ")" or ch == "]" or ch == "}" { d -= 1; }
-        elif d == 0 and i > 1 and (ch == "+" or ch == "-") and not ltx_is_sci_sign($s, i) { return true; }
-        i += 1;
+        if ch == "\\" and i < n {
+            local nx = $s[i + 1];
+            if nx == "{" { d += 1; }
+            elif nx == "}" and d > 0 { d -= 1; }
+            i += 2;
+        } elif ch == "(" or ch == "[" or ch == "{" {
+            d += 1;
+            i += 1;
+        } elif ch == ")" or ch == "]" or ch == "}" {
+            if d > 0 { d -= 1; }
+            i += 1;
+        } elif d == 0 and i > 1 and (ch == "+" or ch == "-") and not ltx_is_sci_sign($s, i) {
+            return true;
+        } else {
+            i += 1;
+        }
     }
     return false;
 }
@@ -388,6 +436,57 @@ func ltx_factor(s) {
     return inner;
 }
 
+var luc_core = "";
+var luc_tail = "";
+
+# Split trailing unmatched closing delimiters (\}, }, ), ]) out of a fraction
+# operand so stray/outer delimiters never leak into \frac{...}{den}.
+proc ltx_split_unmatched_closers s {
+    local n = length($s);
+    local d = 0;
+    local tail_start = 0;
+    local i = 1;
+    until i > n {
+        local ch = $s[i];
+        if ch == "\\" and i < n and ($s[i + 1] == "{" or $s[i + 1] == "}") {
+            if $s[i + 1] == "{" {
+                d += 1;
+                tail_start = 0;
+            } elif d > 0 {
+                d -= 1;
+                tail_start = 0;
+            } elif tail_start == 0 {
+                tail_start = i;
+            }
+            i += 2;
+        } elif ch == "(" or ch == "[" or ch == "{" {
+            d += 1;
+            tail_start = 0;
+            i += 1;
+        } elif ch == ")" or ch == "]" or ch == "}" {
+            if d > 0 {
+                d -= 1;
+                tail_start = 0;
+            } elif tail_start == 0 {
+                tail_start = i;
+            }
+            i += 1;
+        } elif ch == " " {
+            i += 1;
+        } else {
+            tail_start = 0;
+            i += 1;
+        }
+    }
+    if tail_start > 1 {
+        luc_core = ltx_trim(ltx_substr($s, 1, tail_start - 1));
+        luc_tail = ltx_substr($s, tail_start, n);
+    } else {
+        luc_core = $s;
+        luc_tail = "";
+    }
+}
+
 # one term: a/b*c is \frac{a}{b}\cdotc (division folds left, "*" multiplies)
 func latex_term(s, allow_fold) {
     if not ("/" in $s or "*" in $s) { return $s; }
@@ -396,16 +495,23 @@ func latex_term(s, allow_fold) {
     # A simple 1/b*x term reads better as x/b, matching f(x)=x/3.
     if $allow_fold == 1 and length(ltx_pf_vals) == 3 and pf_ops[1] == "/" and pf_ops[2] == "*" {
         if latex_strip_parens(ltx_pf_vals[1]) == "1" and not ("sqrt(" in ltx_pf_vals[3]) {
-            return "\\frac{" & latex_strip_parens(ltx_pf_vals[3]) & "}{" & latex_strip_parens(ltx_pf_vals[2]) & "}";
+            ltx_split_unmatched_closers ltx_pf_vals[3];
+            local fnum = latex_strip_parens(luc_core);
+            local ftail = luc_tail;
+            ltx_split_unmatched_closers ltx_pf_vals[2];
+            if luc_tail == "" {
+                return "\\frac{" & fnum & "}{" & latex_strip_parens(luc_core) & "}" & ftail;
+            }
         }
     }
     local out = ltx_factor(ltx_pf_vals[1]);
     local i = 2;
     until i > length(ltx_pf_vals) {
         if pf_ops[i - 1] == "/" {
-            local v = latex_strip_parens(ltx_pf_vals[i]);
+            ltx_split_unmatched_closers ltx_pf_vals[i];
+            local v = latex_strip_parens(luc_core);
             # The frac bar already groups the numerator.
-            out = "\\frac{" & latex_strip_parens(out) & "}{" & v & "}";
+            out = "\\frac{" & latex_strip_parens(out) & "}{" & v & "}" & luc_tail;
         } else {
             out = out & "\\cdot" & ltx_factor(ltx_pf_vals[i]);
         }
@@ -461,7 +567,7 @@ func latex_prefrac_multi(s) {
             i += 1;
             if i <= n {
                 if $s[i] == "{" { d += 1; }
-                elif $s[i] == "}" { d -= 1; }
+                elif $s[i] == "}" { if d > 0 { d -= 1; } }
                 cur &= $s[i];
                 i += 1;
             }
@@ -470,7 +576,7 @@ func latex_prefrac_multi(s) {
             cur &= c;
             i += 1;
         } elif c == ")" or c == "]" or c == "}" {
-            d -= 1;
+            if d > 0 { d -= 1; }
             cur &= c;
             i += 1;
         } elif d == 0 and c == "," {
