@@ -596,12 +596,6 @@ proc ng_interpolate_all mono_count {
     }
 }
 
-proc ng_min_extra p, q {
-    # common minimum exponent of extra variables in both polynomial ASTs
-    # computed from current poly terms is done in ng_setup; simple zero default
-    ng_cmin = 0;
-}
-
 var ng_cmin = 0;
 list ng_cmins;
 list ng_mins;
@@ -893,33 +887,6 @@ proc ng_try_cancel_fraction root {
     rules_simplify = saved_rs_tcf;
 }
 
-proc ng_lcm_roots p, q {
-    ng_setup $p, $q;
-    if ng_ok == false {
-        ng_lcm_roots = 0;
-    } else {
-        ng_run 1;
-        if ng_ok == false {
-            ng_lcm_roots = 0;
-        } else {
-            ng_build_ast; local g = ng_build_ast;
-            mk_mul $p, $q;
-            expand_expr mk_mul;
-            if err != "" {
-                ng_lcm_roots = 0;
-            } else {
-                rules_simplify expand_expr;
-                if err != "" {
-                    ng_lcm_roots = 0;
-                } else {
-                    ng_div_roots rules_simplify, g;
-                    ng_lcm_roots = ng_div_roots;
-                }
-            }
-        }
-    }
-}
-
 proc ng_monomial_lcm p, q {
     poly_reset;
     collect_vars_ast $p;
@@ -1059,6 +1026,194 @@ func ng_factor_gcd(p, q) {
     return out;
 }
 
+list ngc_keys;
+list ngc_e1;
+list ngc_e2;
+list ngc_basts;
+var ngc_cont = 0;
+var ngc_prim = 0;
+
+func ng_small_gcd(a, b) {
+    if $a == 0 or $b == 0 { return 0; }
+    if is_zero($a) { return $b; }
+    if is_zero($b) { return $a; }
+    local se = err;
+    err = "";
+    bp_begin $a, $b;
+    if bp_ok {
+        bp_dgy = bp_ay;
+        if bp_by < bp_dgy { bp_dgy = bp_by; }
+        bp_gcd_q;
+        if bp_ok {
+            bp_matrix_to_ast 2;
+            local res = bp_matrix_to_ast;
+            rules_simplify res;
+            if err == "" and rules_simplify != 0 { res = rules_simplify; }
+            err = se;
+            return res;
+        }
+    }
+    err = "";
+    poly_reset;
+    collect_vars_ast $a;
+    collect_vars_ast $b;
+    poly_from_ast $a;
+    local pa = poly_from_ast;
+    if pa != 0 and poly_ok {
+        poly_from_ast $b;
+        local pb = poly_from_ast;
+        if pb != 0 and poly_ok {
+            poly_gcd pa, pb;
+            if poly_ok and poly_gcd != 0 {
+                poly_to_ast poly_gcd;
+                local r2 = poly_to_ast;
+                if r2 != 0 {
+                    rules_simplify r2;
+                    if err == "" and rules_simplify != 0 { r2 = rules_simplify; }
+                    err = se;
+                    return r2;
+                }
+            }
+        }
+    }
+    err = se;
+    return 0;
+}
+
+proc ng_split_content_1 poly_ast, v1, v2 {
+    ngc_cont = 0;
+    ngc_prim = $poly_ast;
+    local se = err;
+    err = "";
+    poly_reset;
+    collect_vars_ast $poly_ast;
+    poly_from_ast $poly_ast;
+    local pid = poly_from_ast;
+    if pid == 0 or poly_ok == false or pv_count <= 2 {
+        err = se;
+        mk_num 1, 1;
+        ngc_cont = mk_num;
+        return 0;
+    }
+    local i1 = 0;
+    local i2 = 0;
+    local v = 1;
+    until v > pv_count {
+        if pv_name[v] == $v1 { i1 = v; }
+        elif pv_name[v] == $v2 { i2 = v; }
+        v++;
+    }
+    if i1 == 0 and i2 == 0 {
+        err = se;
+        ngc_cont = $poly_ast;
+        mk_num 1, 1;
+        ngc_prim = mk_num;
+        return 0;
+    }
+    delete ngc_keys;
+    delete ngc_e1;
+    delete ngc_e2;
+    delete ngc_basts;
+    local t = 1;
+    until t > pt_count or err != "" {
+        if pt_poly[t] == pid and pt_n[t] != 0 {
+            local e1 = 0;
+            local e2 = 0;
+            if i1 > 0 { e1 = pt_exp[(t - 1) * pv_count + i1]; }
+            if i2 > 0 { e2 = pt_exp[(t - 1) * pv_count + i2]; }
+            local key = e1 & "," & e2;
+            mk_num pt_n[t], pt_d[t];
+            local mono = mk_num;
+            v = 1;
+            until v > pv_count {
+                if v != i1 and v != i2 {
+                    local ev = pt_exp[(t - 1) * pv_count + v];
+                    if ev > 0 {
+                        mk_var pv_name[v];
+                        local vn = mk_var;
+                        if ev > 1 { mk_pow vn, ev; vn = mk_pow; }
+                        mk_mul mono, vn;
+                        mono = mk_mul;
+                    }
+                }
+                v++;
+            }
+            local idx = 0;
+            local bi = 1;
+            until bi > length(ngc_keys) or idx > 0 {
+                if ("#" & ngc_keys[bi]) == ("#" & key) { idx = bi; }
+                else { bi++; }
+            }
+            if idx > 0 {
+                mk_add ngc_basts[idx], mono;
+                ngc_basts[idx] = mk_add;
+            } else {
+                add key to ngc_keys;
+                add e1 to ngc_e1;
+                add e2 to ngc_e2;
+                add mono to ngc_basts;
+            }
+        }
+        t++;
+    }
+    if err != "" or length(ngc_basts) == 0 {
+        err = se;
+        mk_num 1, 1;
+        ngc_cont = mk_num;
+        return 0;
+    }
+    local cp = ngc_basts[1];
+    local k = 2;
+    until k > length(ngc_basts) or is_one(cp) or cp == 0 {
+        cp = ng_small_gcd(cp, ngc_basts[k]);
+        k++;
+    }
+    if cp == 0 or is_num_like(cp) {
+        err = se;
+        mk_num 1, 1;
+        ngc_cont = mk_num;
+        return 0;
+    }
+    local prim = 0;
+    local div_ok = true;
+    k = 1;
+    until k > length(ngc_basts) or not div_ok {
+        ng_div_roots ngc_basts[k], cp;
+        local qk = ng_div_roots;
+        if qk == 0 or err != "" {
+            div_ok = false;
+        } else {
+            local term = qk;
+            if ngc_e1[k] > 0 {
+                mk_var $v1;
+                local n1 = mk_var;
+                if ngc_e1[k] > 1 { mk_pow n1, ngc_e1[k]; n1 = mk_pow; }
+                mk_mul term, n1;
+                term = mk_mul;
+            }
+            if ngc_e2[k] > 0 {
+                mk_var $v2;
+                local n2 = mk_var;
+                if ngc_e2[k] > 1 { mk_pow n2, ngc_e2[k]; n2 = mk_pow; }
+                mk_mul term, n2;
+                term = mk_mul;
+            }
+            if prim == 0 { prim = term; }
+            else { mk_add prim, term; prim = mk_add; }
+        }
+        k++;
+    }
+    err = se;
+    if div_ok and prim != 0 {
+        ngc_cont = cp;
+        ngc_prim = prim;
+    } else {
+        mk_num 1, 1;
+        ngc_cont = mk_num;
+        ngc_prim = $poly_ast;
+    }
+}
+
 func ng_gcd_exact_ast(p, q) {
     local saved_rs_gcd = rules_simplify;
     poly_reset;
@@ -1090,21 +1245,77 @@ func ng_gcd_exact_ast(p, q) {
     }
     err = "";
     ng_setup $p, $q;
-    local ngcand = 0;
-    if ng_ok and ng_nv > 2 {
-        ng_run 1;
-        if ng_ok {
-            ng_build_ast;
-            if ng_build_ast != 0 {
-                rules_simplify ng_build_ast;
-                local sr2 = rules_simplify;
-                rules_simplify = saved_rs_gcd;
-                if err == "" and sr2 != 0 {
-                    if ng_verify_divides_both($p, $q, sr2) {
-                        ngcand = sr2;
-                        if is_one(ngcand) == false { return ngcand; }
+    if ng_nv > 2 {
+        local mv1 = ng_vars[1];
+        local mv2 = ng_vars[2];
+        ng_split_content_1 $p, mv1, mv2;
+        local cp = ngc_cont;
+        local p_prim = ngc_prim;
+        ng_split_content_1 $q, mv1, mv2;
+        local cq = ngc_cont;
+        local q_prim = ngc_prim;
+        local cg = 0;
+        if cp != 0 and cq != 0 and not is_one(cp) and not is_one(cq) {
+            cg = ng_small_gcd(cp, cq);
+        }
+        if cg == 0 { mk_num 1, 1; cg = mk_num; }
+        local g_prim = 0;
+        ng_setup p_prim, q_prim;
+        if ng_nv <= 2 {
+            g_prim = ng_small_gcd(p_prim, q_prim);
+        } else {
+            poly_reset;
+            collect_vars_ast p_prim;
+            collect_vars_ast q_prim;
+            poly_from_ast p_prim;
+            local pp2 = poly_from_ast;
+            if pp2 != 0 and poly_ok {
+                poly_from_ast q_prim;
+                local qq2 = poly_from_ast;
+                if qq2 != 0 and poly_ok {
+                    poly_gcd pp2, qq2;
+                    if err == "" and poly_ok and poly_gcd != 0 {
+                        poly_to_ast poly_gcd;
+                        if poly_to_ast != 0 {
+                            rules_simplify poly_to_ast;
+                            if err == "" and rules_simplify != 0 and ng_verify_divides_both(p_prim, q_prim, rules_simplify) {
+                                g_prim = rules_simplify;
+                            }
+                        }
                     }
                 }
+            }
+            if g_prim == 0 {
+                err = "";
+                ng_setup p_prim, q_prim;
+                if ng_ok and ng_nv > 2 {
+                    ng_run 1;
+                    if ng_ok {
+                        ng_build_ast;
+                        if ng_build_ast != 0 {
+                            rules_simplify ng_build_ast;
+                            if err == "" and rules_simplify != 0 and ng_verify_divides_both(p_prim, q_prim, rules_simplify) {
+                                g_prim = rules_simplify;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if g_prim != 0 {
+            local comb = g_prim;
+            if not is_one(cg) {
+                if is_one(g_prim) { comb = cg; }
+                else { mk_mul cg, g_prim; comb = mk_mul; }
+            }
+            expand_expr comb;
+            if err == "" and expand_expr != 0 { comb = expand_expr; } else { err = ""; }
+            rules_simplify comb;
+            local sr_c = comb;
+            if err == "" and rules_simplify != 0 { sr_c = rules_simplify; } else { err = ""; }
+            rules_simplify = saved_rs_gcd;
+            if ng_verify_divides_both($p, $q, sr_c) {
+                return sr_c;
             }
         }
     }
@@ -1112,6 +1323,5 @@ func ng_gcd_exact_ast(p, q) {
     local fg = ng_factor_gcd($p, $q);
     rules_simplify = saved_rs_gcd;
     if fg != 0 and ng_verify_divides_both($p, $q, fg) { return fg; }
-    if ngcand != 0 { return ngcand; }
     return 0;
 }

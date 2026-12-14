@@ -47,10 +47,11 @@ list rl_tok;
 var rl_total = 0;
 var rc_clear_pending = 0;
 list term_scrollx;
-var term_pending_latex = 0;
+var term_pending_latex = "";
 var term_pending_text = "";
 var term_pending_style = 2;
-var cas_tex = 0;
+var cas_tex = "";
+var cas_result = "";
 var term_total_h = 0;
 var app_ready = 0;
 var stage_ready = 0;
@@ -63,8 +64,8 @@ var drag_line = 0;
 # ---------------------------------------------------------------------------
 # Hand-written-UI API.
 # ---------------------------------------------------------------------------
-var ui_text = 0;          # linear input buffer (the UI owns the caret)
-var ui_input_tex = 0;     # LaTeX of ui_text, produced by on "ui_format" in main
+var ui_text = "";          # linear input buffer (the UI owns the caret)
+var ui_input_tex = "";     # LaTeX of ui_text, produced by on "ui_format" in printer
 var ui_result = 0;        # linear result of the last compute
 var ui_result_tex = 0;    # LaTeX result of the last compute
 var ui_error_en = 0;      # English error text (empty on success)

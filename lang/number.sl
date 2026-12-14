@@ -25,6 +25,7 @@ native nt_modsub(a, b, m);
 native nt_factor_reset();
 native nt_factor_push(p);
 native nt_factor_push_open(p);
+native nt_rho_fast(n, tries);
 native nt_factor_expr(sign);
 native nt_trial_factor(n, limit);
 native is_unlimited();
@@ -171,7 +172,7 @@ fn factor_rec(n) {
         factor_rec(nt_div(n, found));
         return 0;
     }
-    if (nt_cmp(n, "1000000000000000") >= 0) {
+    if (nt_cmp(n, "9007199254740991") >= 0) {
         let td = nt_trial_factor(n, "300000");
         if (td != "1") {
             factor_rec(td);
@@ -189,20 +190,13 @@ fn factor_rec(n) {
         nt_factor_push(n);
         return 0;
     }
-    let c = "1";
-    let f = "1";
-    let tries = 0;
-    while (tries < 8 && (nt_isone(f) == 1 || nt_cmp(f, n) == 0)) {
-        f = rho_find(n, c, 4000);
-        c = nt_add(c, "1");
-        tries = tries + 1;
-    }
-    if (nt_isone(f) == 1 || nt_cmp(f, n) == 0) {
-        nt_factor_push_open(n);
+    let rf = nt_rho_fast(n, 8);
+    if (nt_isone(rf) == 0 && nt_cmp(rf, n) != 0) {
+        factor_rec(rf);
+        factor_rec(nt_div(n, rf));
         return 0;
     }
-    factor_rec(f);
-    factor_rec(nt_div(n, f));
+    nt_factor_push_open(n);
     return 0;
 }
 
@@ -291,6 +285,9 @@ fn powmod(a, b, m) {
     }
     if (nt_cmp(bb, "0") < 0 || nt_cmp(mm, "0") <= 0) {
         return nt_err("powmod 需要非负指数和正模数");
+    }
+    if (is_unlimited() == 0 && (nt_len(bb) > 120 || nt_len(mm) > 120 || nt_len(aa) > 240)) {
+        return nt_err("表达式过大");
     }
     return nt_node(powmod_str(aa, bb, mm));
 }

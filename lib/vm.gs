@@ -20,6 +20,7 @@ var vm_nat_out = 0;
 var vm_steps = 0;
 var vm_timed_out = 0;
 var vm_depth = 0;
+var vm_nat_base = 0;
 list vm_bak_st;
 list vm_bak_rs;
 list vm_bak_meta;
@@ -52,6 +53,7 @@ proc vm_push_frame {
     add vm_timed_out to vm_bak_meta;
     add lim_vname to vm_bak_meta;
     add MAX_VM_STEPS to vm_bak_meta;
+    add vm_nat_base to vm_bak_meta;
     vm_depth++;
     delete vm_st;
     delete vm_rs;
@@ -68,7 +70,7 @@ proc vm_pop_frame {
     }
     vm_depth--;
     local mlen = length(vm_bak_meta);
-    local base = mlen - 10;
+    local base = mlen - 11;
     local stlen = vm_bak_meta[base];
     local rslen = vm_bak_meta[base + 1];
     local old_sp = vm_bak_meta[base + 2];
@@ -80,8 +82,9 @@ proc vm_pop_frame {
     local old_to = vm_bak_meta[base + 8];
     lim_vname = vm_bak_meta[base + 9];
     MAX_VM_STEPS = vm_bak_meta[base + 10];
+    vm_nat_base = vm_bak_meta[base + 11];
     local k = 1;
-    until k > 11 {
+    until k > 12 {
         delete vm_bak_meta[length(vm_bak_meta)];
         k++;
     }
@@ -298,431 +301,1010 @@ proc vm_isnode e {
 # ---------------------------------------------------------------- natives
 
 proc vm_native id, base {
-    local a = 0;
-    local b = 0;
-    if $id == NAT_NK {
-        vm_nat_out = nd_kind[vm_st[$base]];
-    } elif $id == NAT_NA {
-        vm_nat_out = nd_a[vm_st[$base]];
-    } elif $id == NAT_NB {
-        vm_nat_out = nd_b[vm_st[$base]];
-    } elif $id == NAT_NNUM {
-        vm_nat_out = nd_num[vm_st[$base]];
-    } elif $id == NAT_NDEN {
-        vm_nat_out = nd_den[vm_st[$base]];
-    } elif $id == NAT_NTXT {
-        vm_nat_out = nd_txt[vm_st[$base]];
-    } elif $id == NAT_ISVAR {
-        if nd_kind[vm_st[$base]] == K.Var and nd_txt[vm_st[$base]] == vm_st[$base + 1] { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_ISLIMVAR {
-        if nd_kind[vm_st[$base]] == K.Var and nd_txt[vm_st[$base]] == lim_vname { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_ISKIND {
-        if nd_kind[vm_st[$base]] == vm_st[$base + 1] { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_ISNUM {
-        local kk = nd_kind[vm_st[$base]];
-        if kk == K.Num or kk == K.Float or kk == K.Big or kk == K.BigFloat or kk == K.Pi or kk == K.E { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_ISINF {
-        if nd_kind[vm_st[$base]] == K.Inf { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_ISZERO {
-        vm_nat_out = is_zero(vm_st[$base]);
-    } elif $id == NAT_ISONE {
-        vm_nat_out = is_one(vm_st[$base]);
-    } elif $id == NAT_ISNODE {
-        vm_isnode vm_st[$base];
-        vm_nat_out = vm_isnode;
-    } elif $id == NAT_HASX {
-        vm_hasx vm_st[$base];
-        vm_nat_out = vm_hasx;
-    } elif $id == NAT_HASEXPLOG {
-        vm_hasexplog vm_st[$base];
-        vm_nat_out = vm_hasexplog;
-    } elif $id == NAT_SAME {
-        vm_same vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = vm_same;
-    } elif $id == NAT_SIMP {
-        err = "";
-        rules_simplify vm_st[$base];
-        if err != "" { vm_nat_out = 0; } else { vm_nat_out = rules_simplify; }
-    } elif $id == NAT_ALG {
-        vm_alg vm_st[$base];
-        vm_nat_out = vm_alg;
-    } elif $id == NAT_LIM_ALG {
-        vm_alg vm_st[$base];
-        vm_nat_out = vm_alg;
-    } elif $id == NAT_SIGN {
-        sign_of vm_st[$base];
-        vm_nat_out = sign_of;
-    } elif $id == NAT_PR {
-        pr_expr vm_st[$base];
-        vm_nat_out = pr_out;
-    } elif $id == NAT_MKNUM {
-        mk_num vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_num;
-    } elif $id == NAT_MKVAR {
-        mk_var vm_st[$base];
-        vm_nat_out = mk_var;
-    } elif $id == NAT_MKBIG {
-        mk_big vm_st[$base];
-        vm_nat_out = mk_big;
-    } elif $id == NAT_MKADD {
-        mk_add vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_add;
-    } elif $id == NAT_MKMUL {
-        mk_mul vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_mul;
-    } elif $id == NAT_MKPOW {
-        mk_pow vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_pow;
-    } elif $id == NAT_MKPOWEXPR {
-        mk_pow_expr vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_pow_expr;
-    } elif $id == NAT_MKLN {
-        mk_func K.Ln, vm_st[$base];
-        vm_nat_out = mk_func;
-    } elif $id == NAT_MKEXP {
-        mk_func K.Exp, vm_st[$base];
-        vm_nat_out = mk_func;
-    } elif $id == NAT_MKSQRT {
-        mk_func K.Sqrt, vm_st[$base];
-        vm_nat_out = mk_func;
-    } elif $id == NAT_MKNEG {
-        mk_neg vm_st[$base];
-        vm_nat_out = mk_neg;
-    } elif $id == NAT_LN1P {
-        vm_ln1p vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = vm_ln1p;
-    } elif $id == NAT_MKINF {
-        mk_inf vm_st[$base];
-        vm_nat_out = mk_inf;
-    } elif $id == NAT_CONST_E {
-        mk_var "e";
-        vm_nat_out = mk_var;
-    } elif $id == NAT_CONST_PI {
-        mk_var "pi";
-        vm_nat_out = mk_var;
-    } elif $id == NAT_DBG {
-        add vm_st[$base] to vm_dbg;
-        vm_nat_out = 0;
-    } elif $id == NAT_MKFACTOR {
-        mk_mul vm_st[$base], vm_st[$base + 1];
-        vm_nat_out = mk_mul;
-    } elif $id == NAT_DIV_ALG {
-        mk_pow vm_st[$base + 1], -1;
-        local inv = mk_pow;
-        mk_mul vm_st[$base], inv;
-        vm_nat_out = mk_mul;
-    } elif $id == NAT_SOLVE_N {
-        vm_nat_out = solve_neq;
-    } elif $id == NAT_SOLVE_EQ {
-        vm_nat_out = solve_eqs[vm_st[$base]];
-    } elif $id == NAT_SOLVE_VAR_N {
-        vm_nat_out = solve_nvars;
-    } elif $id == NAT_SOLVE_VAR {
-        vm_nat_out = solve_vars[vm_st[$base]];
-    } elif $id == NAT_POLY_PREP {
-        vm_nat_out = solve_prep_single(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_POLY_DEG {
-        vm_nat_out = solve_deg;
-    } elif $id == NAT_POLY_COEF {
-        vm_nat_out = solve_poly_coef(vm_st[$base]);
-    } elif $id == NAT_SYS_PREP {
-        vm_nat_out = solve_prep_system();
-    } elif $id == NAT_SYS_ROWS {
-        vm_nat_out = solve_rows;
-    } elif $id == NAT_SYS_COLS {
-        vm_nat_out = solve_cols;
-    } elif $id == NAT_SYS_GET {
-        local sr = vm_st[$base];
-        local sc = vm_st[$base + 1];
-        vm_nat_out = solve_mat[(sr - 1) * solve_cols + sc];
-    } elif $id == NAT_SYS_SET {
-        local sr = vm_st[$base];
-        local sc = vm_st[$base + 1];
-        solve_mat[(sr - 1) * solve_cols + sc] = vm_st[$base + 2];
-        vm_nat_out = 0;
-    } elif $id == NAT_SYS_RHS {
-        vm_nat_out = solve_rhs[vm_st[$base]];
-    } elif $id == NAT_SYS_SET_RHS {
-        solve_rhs[vm_st[$base]] = vm_st[$base + 1];
-        vm_nat_out = 0;
-    } elif $id == NAT_SYS_X_SET {
-        solve_x[vm_st[$base]] = vm_st[$base + 1];
-        vm_nat_out = 0;
-    } elif $id == NAT_SYS_X_GET {
-        vm_nat_out = solve_x[vm_st[$base]];
-    } elif $id == NAT_LIST_BEGIN {
-        ctb_begin K.List;
-        vm_nat_out = 0;
-    } elif $id == NAT_LIST_ADD {
-        ctb_add vm_st[$base];
-        vm_nat_out = 0;
-    } elif $id == NAT_LIST_END {
-        ctb_end;
-        vm_nat_out = ctb_out;
-    } elif $id == NAT_SOLVE_SIMP {
-        vm_nat_out = solve_simp(vm_st[$base]);
-    } elif $id == NAT_SOLVE_ERR {
-        set_err vm_st[$base];
-        vm_nat_out = 0;
-    } elif $id == NAT_SOLVE_FACTOR_PREP {
-        vm_nat_out = solve_factor_prep(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SOLVE_FACTOR_COUNT {
-        vm_nat_out = solve_factor_count();
-    } elif $id == NAT_SOLVE_FACTOR {
-        vm_nat_out = solve_factor(vm_st[$base]);
-    } elif $id == NAT_SOLVE_MERGE {
-        vm_nat_out = solve_merge(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SOLVE_SORT {
-        vm_nat_out = solve_sort(vm_st[$base]);
-    } elif $id == NAT_SOLVE_ROOT {
-        vm_nat_out = solve_root(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SOLVE_BEGIN {
-        solve_begin vm_st[$base];
-        vm_nat_out = 0;
-    } elif $id == NAT_SOLVE_PREP {
-        vm_nat_out = solve_prep(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_SOLVE_BRANCH_COUNT {
-        vm_nat_out = solve_branch_count(vm_st[$base]);
-    } elif $id == NAT_SOLVE_BRANCH {
-        vm_nat_out = solve_branch(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SOLVE_U {
-        vm_nat_out = solve_u();
-    } elif $id == NAT_SOLVE_SUBMODE {
-        vm_nat_out = solve_submode();
-    } elif $id == NAT_SOLVE_UVAL {
-        vm_nat_out = solve_uval();
-    } elif $id == NAT_SOLVE_RU {
-        vm_nat_out = solve_ru();
-    } elif $id == NAT_SOLVE_POLY_EXPR {
-        vm_nat_out = solve_poly_expr();
-    } elif $id == NAT_SOLVE_ATOM_COUNT {
-        vm_nat_out = solve_atom_count();
-    } elif $id == NAT_SOLVE_POLY_RESET {
-        vm_nat_out = solve_poly_reset();
-    } elif $id == NAT_SOLVE_ATOM_SUBST {
-        solve_atom_subst vm_st[$base];
-        vm_nat_out = solve_atom_subst;
-    } elif $id == NAT_SOLVE_NUMERIC {
-        vm_nat_out = solve_numeric(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SOLVE_NUMERIC_LIST {
-        vm_nat_out = solve_numeric_list();
-    } elif $id == NAT_SOLVE_UNSUPPORTED {
-        vm_nat_out = solve_unsupported();
-    } elif $id == NAT_SOLVE_DIRECT_COUNT {
-        vm_nat_out = solve_direct_count();
-    } elif $id == NAT_SOLVE_DIRECT_LIST {
-        vm_nat_out = solve_direct_list();
-    } elif $id == NAT_SOLVE_INVERT_ONE {
-        solve_invert_one vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3];
-        vm_nat_out = solve_invert_one;
-    } elif $id == NAT_SOLVE_INVERT_LIST {
-        solve_invert_list vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3];
-        vm_nat_out = solve_invert_list;
-    } elif $id == NAT_SOLVE_FILTER {
-        solve_filter vm_st[$base], vm_st[$base + 1], vm_st[$base + 2];
-        vm_nat_out = solve_filter;
-    } elif $id == NAT_SYS_SUBST {
-        vm_nat_out = sys_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_SYS_ISO {
-        vm_nat_out = sys_iso(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SYS_HAS_FLOAT {
-        vm_nat_out = sys_has_float(vm_st[$base]);
-    } elif $id == NAT_SYS_EVAL {
-        vm_nat_out = sys_eval(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3], vm_st[$base + 4]);
-    } elif $id == NAT_SYS_EVAL_OK {
-        vm_nat_out = sys_eval_ok();
-    } elif $id == NAT_SYS_LIST_AT {
-        vm_nat_out = sys_list_at(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SYS_MK_FLOAT {
-        vm_nat_out = sys_mk_float(vm_st[$base]);
-    } elif $id == NAT_SYS_HAS_TRIG {
-        vm_nat_out = sys_has_trig(vm_st[$base]);
-    } elif $id == NAT_SYM_PREP {
-        vm_nat_out = sym_prep(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SYM_DEG {
-        vm_nat_out = sym_deg();
-    } elif $id == NAT_SYM_COEF {
-        vm_nat_out = sym_coef(vm_st[$base]);
-    } elif $id == NAT_SYM_FAUL_COEF {
-        vm_nat_out = sym_faul_coef(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SYM_SIMP {
-        vm_nat_out = sym_simp(vm_st[$base]);
-    } elif $id == NAT_SYM_POW {
-        vm_nat_out = sym_pow(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_DEC {
-        vm_nat_out = nt_dec(vm_st[$base]);
-    } elif $id == NAT_NT_NODE {
-        vm_nat_out = nt_node(vm_st[$base]);
-    } elif $id == NAT_NT_BOOL {
-        vm_nat_out = nt_bool(vm_st[$base]);
-    } elif $id == NAT_NT_ERR {
-        vm_nat_out = nt_err(vm_st[$base]);
-    } elif $id == NAT_NT_ISZERO {
-        vm_nat_out = nt_iszero(vm_st[$base]);
-    } elif $id == NAT_NT_ISONE {
-        vm_nat_out = nt_isone(vm_st[$base]);
-    } elif $id == NAT_NT_ABS {
-        vm_nat_out = nt_abs(vm_st[$base]);
-    } elif $id == NAT_NT_CMP {
-        vm_nat_out = nt_cmp(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_CMP_ABS {
-        vm_nat_out = nt_cmp_abs(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_ADD {
-        vm_nat_out = nt_add(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_SUB {
-        vm_nat_out = nt_sub(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_MUL {
-        vm_nat_out = nt_mul(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_DIV {
-        vm_nat_out = nt_div(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_MOD {
-        vm_nat_out = nt_mod(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_GCD {
-        vm_nat_out = nt_gcd(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_NT_HALF {
-        vm_nat_out = nt_half(vm_st[$base]);
-    } elif $id == NAT_NT_ODD {
-        vm_nat_out = nt_odd(vm_st[$base]);
-    } elif $id == NAT_NT_MODMUL {
-        vm_nat_out = nt_modmul(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_NT_MODADD {
-        vm_nat_out = nt_modadd(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_NT_MODSUB {
-        vm_nat_out = nt_modsub(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_NT_FACTOR_RESET {
-        vm_nat_out = nt_factor_reset();
-    } elif $id == NAT_NT_FACTOR_PUSH {
-        vm_nat_out = nt_factor_push(vm_st[$base]);
-    } elif $id == NAT_NT_FACTOR_PUSH_OPEN {
-        vm_nat_out = nt_factor_push_open(vm_st[$base]);
-    } elif $id == NAT_NT_FACTOR_EXPR {
-        vm_nat_out = nt_factor_expr(vm_st[$base]);
-    } elif $id == NAT_NT_TRIAL_FACTOR {
-        vm_nat_out = nt_trial_factor(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SERIES_DIFF {
-        vm_nat_out = series_diff(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SERIES_AT {
-        vm_nat_out = series_at(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_SERIES_SIMP {
-        vm_nat_out = series_simp(vm_st[$base]);
-    } elif $id == NAT_SERIES_SUBST {
-        vm_nat_out = series_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_SERIES_COEFF {
-        vm_nat_out = series_coeff(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SERIES_SIMP_FULL {
-        vm_nat_out = series_simp_full(vm_st[$base]);
-    } elif $id == NAT_SERIES_HAS_EXP {
-        vm_nat_out = series_has_exp(vm_st[$base]);
-    } elif $id == NAT_SERIES_EXP_REWRITE {
-        vm_nat_out = series_exp_rewrite_val(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_SERIES_QUOT {
-        vm_nat_out = series_quot(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
-    } elif $id == NAT_SERIES_COMPOSED {
-        vm_nat_out = series_composed(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_SERIES_PS {
-        vm_nat_out = series_ps(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
-    } elif $id == NAT_INTEG_LIN_PREP {
-        vm_nat_out = integ_lin_prep(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_A {
-        vm_nat_out = integ_a();
-    } elif $id == NAT_INTEG_B {
-        vm_nat_out = integ_b();
-    } elif $id == NAT_INTEG_MONOMIAL {
-        vm_nat_out = integ_monomial(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_MONOCOEF {
-        vm_nat_out = integ_monocoef();
-    } elif $id == NAT_INTEG_FUNC {
-        vm_nat_out = integ_func(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_ABS {
-        vm_nat_out = integ_abs(vm_st[$base]);
-    } elif $id == NAT_INTEG_SIMP {
-        vm_nat_out = integ_simp(vm_st[$base]);
-    } elif $id == NAT_INTEG_EXPAND {
-        vm_nat_out = integ_expand(vm_st[$base]);
-    } elif $id == NAT_INTEG_DIFF {
-        vm_nat_out = integ_diff(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_DIV {
-        vm_nat_out = integ_div(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_RATIONAL_PARTIAL {
-        vm_nat_out = integ_rational_partial(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_LOG_DERIV_EXT {
-        vm_nat_out = integ_log_deriv_ext(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_EXP_RAT {
-        vm_nat_out = integ_exp_rat(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_SUBST {
-        vm_nat_out = integ_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
-    } elif $id == NAT_INTEG_ABS_TO_VAR {
-        vm_nat_out = integ_abs_to_var(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_GETVAR {
-        vm_nat_out = integ_getvar();
-    } elif $id == NAT_INTEG_SETVAR {
-        vm_nat_out = integ_setvar(vm_st[$base]);
-    } elif $id == NAT_INTEG_DEPTH_GET {
-        vm_nat_out = integ_depth_get();
-    } elif $id == NAT_INTEG_DEPTH_INC {
-        vm_nat_out = integ_depth_inc();
-    } elif $id == NAT_INTEG_DEPTH_DEC {
-        vm_nat_out = integ_depth_dec();
-    } elif $id == NAT_INTEG_HAS_SQRT {
-        vm_nat_out = integ_has_sqrt(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_HAS_EXP {
-        vm_nat_out = integ_has_exp(vm_st[$base]);
-    } elif $id == NAT_INTEG_HAS_LN {
-        vm_nat_out = integ_has_ln(vm_st[$base]);
-    } elif $id == NAT_INTEG_RULES {
-        vm_nat_out = integ_rules(vm_st[$base]);
-    } elif $id == NAT_INTEG_CLEAR_ERR {
-        vm_nat_out = integ_clear_err();
-    } elif $id == NAT_INTEG_COMBINE {
-        vm_nat_out = integ_combine(vm_st[$base]);
-    } elif $id == NAT_INTEG_ASIN_FORM {
-        vm_nat_out = integ_asin_form(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_SQRT_QUAD {
-        vm_nat_out = integ_sqrt_quad(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_ATAN_FORM {
-        vm_nat_out = integ_atan_form(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_INTEG_X_OVER_SQRT {
-        vm_nat_out = integ_x_over_sqrt(vm_st[$base], vm_st[$base + 1]);
-    } elif $id == NAT_LSOLVE_LOAD {
-        vm_nat_out = lsolve_load(vm_st[$base]);
-    } elif $id == NAT_SGN {
-        sign_of vm_st[$base];
-        vm_nat_out = sign_of;
-    } elif $id == NAT_IS_FINITE {
-        if is_finite_num(vm_st[$base]) { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_NUM_CMP_LT1 {
-        local cn = vm_st[$base];
-        local ck = nd_kind[cn];
-        if ck == K.Num {
-            if abs(nd_num[cn]) < nd_den[cn] { vm_nat_out = 1; } else { vm_nat_out = 0; }
-        } elif ck == K.Pi or ck == K.E {
-            vm_nat_out = 0;
-        } elif ck == K.Big {
-            if ("#" & nd_txt[cn]) == "#0" { vm_nat_out = 1; } else { vm_nat_out = 0; }
+    if $id <= 5 {
+        if $id == NAT_NK {
+            vm_nat_out = nd_kind[vm_st[$base]];
+        } elif $id == NAT_NA {
+            vm_nat_out = nd_a[vm_st[$base]];
+        } elif $id == NAT_NB {
+            vm_nat_out = nd_b[vm_st[$base]];
+        } elif $id == NAT_NNUM {
+            vm_nat_out = nd_num[vm_st[$base]];
+        } elif $id == NAT_NDEN {
+            vm_nat_out = nd_den[vm_st[$base]];
         } else {
-            local saved_err = err;
-            err = "";
-            eval_expr cn;
-            if err == "" and is_finite_num(eval_expr) {
-                local av = abs(eval_expr);
-                if av < 1 - 1e-12 { vm_nat_out = 1; }
-                elif av > 1 + 1e-12 { vm_nat_out = 0; }
-                else { vm_nat_out = -1; }
-            } else {
-                err = saved_err;
-                vm_nat_out = -1;
-            }
-            if saved_err != "" { err = saved_err; }
+            vm_nat_out = 0;
         }
-    } elif $id == NAT_IS_UNLIMITED {
-        if unlimited_mode { vm_nat_out = 1; } else { vm_nat_out = 0; }
-    } elif $id == NAT_NT_LEN {
-        vm_nat_out = length(vm_st[$base]);
-    } elif $id == NAT_SYS_CHECK_PARAM {
-        vm_nat_out = sys_check_param(vm_st[$base]);
-
-    } else {
+    } elif $id > 188 {
         vm_nat_out = 0;
+    } else {
+        if $id <= 90 {
+            if $id <= 48 {
+                if $id <= 27 {
+                    if $id <= 16 {
+                        if $id <= 11 {
+                            if $id <= 8 {
+                                if $id <= 7 {
+                                    if $id <= 6 {
+                                        # NAT_NTXT (6)
+                                        vm_nat_out = nd_txt[vm_st[$base]];
+                                    } else {
+                                        # NAT_ISVAR (7)
+                                        if nd_kind[vm_st[$base]] == K.Var and nd_txt[vm_st[$base]] == vm_st[$base + 1] { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                    }
+                                } else {
+                                    # NAT_ISLIMVAR (8)
+                                    if nd_kind[vm_st[$base]] == K.Var and nd_txt[vm_st[$base]] == lim_vname { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                }
+                            } else {
+                                if $id <= 10 {
+                                    if $id <= 9 {
+                                        # NAT_ISKIND (9)
+                                        if nd_kind[vm_st[$base]] == vm_st[$base + 1] { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                    } else {
+                                        # NAT_HASX (10)
+                                        vm_hasx vm_st[$base];
+                                        vm_nat_out = vm_hasx;
+                                    }
+                                } else {
+                                    # NAT_HASEXPLOG (11)
+                                    vm_hasexplog vm_st[$base];
+                                    vm_nat_out = vm_hasexplog;
+                                }
+                            }
+                        } else {
+                            if $id <= 14 {
+                                if $id <= 13 {
+                                    if $id <= 12 {
+                                        # NAT_SAME (12)
+                                        vm_same vm_st[$base], vm_st[$base + 1];
+                                        vm_nat_out = vm_same;
+                                    } else {
+                                        # NAT_ISNUM (13)
+                                        local kk = nd_kind[vm_st[$base]];
+                                        if kk == K.Num or kk == K.Float or kk == K.Big or kk == K.BigFloat or kk == K.Pi or kk == K.E { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                    }
+                                } else {
+                                    # NAT_ISINF (14)
+                                    if nd_kind[vm_st[$base]] == K.Inf { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                }
+                            } else {
+                                if $id <= 15 {
+                                    # NAT_ISZERO (15)
+                                    vm_nat_out = is_zero(vm_st[$base]);
+                                } else {
+                                    # NAT_ISONE (16)
+                                    vm_nat_out = is_one(vm_st[$base]);
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 22 {
+                            if $id <= 19 {
+                                if $id <= 18 {
+                                    if $id <= 17 {
+                                        # NAT_ISNODE (17)
+                                        vm_isnode vm_st[$base];
+                                        vm_nat_out = vm_isnode;
+                                    } else {
+                                        # NAT_SIMP (18)
+                                        err = "";
+                                        rules_simplify vm_st[$base];
+                                        if err != "" { vm_nat_out = 0; } else { vm_nat_out = rules_simplify; }
+                                    }
+                                } else {
+                                    # NAT_ALG (19)
+                                    vm_alg vm_st[$base];
+                                    vm_nat_out = vm_alg;
+                                }
+                            } else {
+                                if $id <= 21 {
+                                    if $id <= 20 {
+                                        # NAT_SIGN (20)
+                                        sign_of vm_st[$base];
+                                        vm_nat_out = sign_of;
+                                    } else {
+                                        # NAT_PR (21)
+                                        pr_expr vm_st[$base];
+                                        vm_nat_out = pr_out;
+                                    }
+                                } else {
+                                    # NAT_MKNUM (22)
+                                    mk_num vm_st[$base], vm_st[$base + 1];
+                                    vm_nat_out = mk_num;
+                                }
+                            }
+                        } else {
+                            if $id <= 25 {
+                                if $id <= 24 {
+                                    if $id <= 23 {
+                                        # NAT_MKVAR (23)
+                                        mk_var vm_st[$base];
+                                        vm_nat_out = mk_var;
+                                    } else {
+                                        # NAT_MKADD (24)
+                                        mk_add vm_st[$base], vm_st[$base + 1];
+                                        vm_nat_out = mk_add;
+                                    }
+                                } else {
+                                    # NAT_MKMUL (25)
+                                    mk_mul vm_st[$base], vm_st[$base + 1];
+                                    vm_nat_out = mk_mul;
+                                }
+                            } else {
+                                if $id <= 26 {
+                                    # NAT_MKPOW (26)
+                                    mk_pow vm_st[$base], vm_st[$base + 1];
+                                    vm_nat_out = mk_pow;
+                                } else {
+                                    # NAT_MKBIG (27)
+                                    mk_big vm_st[$base];
+                                    vm_nat_out = mk_big;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if $id <= 38 {
+                        if $id <= 33 {
+                            if $id <= 30 {
+                                if $id <= 29 {
+                                    if $id <= 28 {
+                                        # NAT_MKPOWEXPR (28)
+                                        mk_pow_expr vm_st[$base], vm_st[$base + 1];
+                                        vm_nat_out = mk_pow_expr;
+                                    } else {
+                                        # NAT_MKLN (29)
+                                        mk_func K.Ln, vm_st[$base];
+                                        vm_nat_out = mk_func;
+                                    }
+                                } else {
+                                    # NAT_MKEXP (30)
+                                    mk_func K.Exp, vm_st[$base];
+                                    vm_nat_out = mk_func;
+                                }
+                            } else {
+                                if $id <= 32 {
+                                    if $id <= 31 {
+                                        # NAT_MKSQRT (31)
+                                        mk_func K.Sqrt, vm_st[$base];
+                                        vm_nat_out = mk_func;
+                                    } else {
+                                        # NAT_MKNEG (32)
+                                        mk_neg vm_st[$base];
+                                        vm_nat_out = mk_neg;
+                                    }
+                                } else {
+                                    # NAT_LN1P (33)
+                                    vm_ln1p vm_st[$base], vm_st[$base + 1];
+                                    vm_nat_out = vm_ln1p;
+                                }
+                            }
+                        } else {
+                            if $id <= 36 {
+                                if $id <= 35 {
+                                    if $id <= 34 {
+                                        # NAT_MKINF (34)
+                                        mk_inf vm_st[$base];
+                                        vm_nat_out = mk_inf;
+                                    } else {
+                                        # NAT_CONST_E (35)
+                                        mk_var "e";
+                                        vm_nat_out = mk_var;
+                                    }
+                                } else {
+                                    # NAT_CONST_PI (36)
+                                    mk_var "pi";
+                                    vm_nat_out = mk_var;
+                                }
+                            } else {
+                                if $id <= 37 {
+                                    # NAT_DBG (37)
+                                    add vm_st[$base] to vm_dbg;
+                                    vm_nat_out = 0;
+                                } else {
+                                    # NAT_LIM_ALG (38)
+                                    vm_alg vm_st[$base];
+                                    vm_nat_out = vm_alg;
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 43 {
+                            if $id <= 41 {
+                                if $id <= 40 {
+                                    if $id <= 39 {
+                                        # NAT_MKFACTOR (39)
+                                        mk_mul vm_st[$base], vm_st[$base + 1];
+                                        vm_nat_out = mk_mul;
+                                    } else {
+                                        # NAT_DIV_ALG (40)
+                                        mk_pow vm_st[$base + 1], -1;
+                                        local inv = mk_pow;
+                                        mk_mul vm_st[$base], inv;
+                                        vm_nat_out = mk_mul;
+                                    }
+                                } else {
+                                    # NAT_SOLVE_N (41)
+                                    vm_nat_out = solve_neq;
+                                }
+                            } else {
+                                if $id <= 42 {
+                                    # NAT_SOLVE_EQ (42)
+                                    vm_nat_out = solve_eqs[vm_st[$base]];
+                                } else {
+                                    # NAT_SOLVE_VAR_N (43)
+                                    vm_nat_out = solve_nvars;
+                                }
+                            }
+                        } else {
+                            if $id <= 46 {
+                                if $id <= 45 {
+                                    if $id <= 44 {
+                                        # NAT_SOLVE_VAR (44)
+                                        vm_nat_out = solve_vars[vm_st[$base]];
+                                    } else {
+                                        # NAT_POLY_PREP (45)
+                                        vm_nat_out = solve_prep_single(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_POLY_DEG (46)
+                                    vm_nat_out = solve_deg;
+                                }
+                            } else {
+                                if $id <= 47 {
+                                    # NAT_POLY_COEF (47)
+                                    vm_nat_out = solve_poly_coef(vm_st[$base]);
+                                } else {
+                                    # NAT_SYS_PREP (48)
+                                    vm_nat_out = solve_prep_system();
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if $id <= 69 {
+                    if $id <= 59 {
+                        if $id <= 54 {
+                            if $id <= 51 {
+                                if $id <= 50 {
+                                    if $id <= 49 {
+                                        # NAT_SYS_ROWS (49)
+                                        vm_nat_out = solve_rows;
+                                    } else {
+                                        # NAT_SYS_COLS (50)
+                                        vm_nat_out = solve_cols;
+                                    }
+                                } else {
+                                    # NAT_SYS_GET (51)
+                                    local sr = vm_st[$base];
+                                    local sc = vm_st[$base + 1];
+                                    vm_nat_out = solve_mat[(sr - 1) * solve_cols + sc];
+                                }
+                            } else {
+                                if $id <= 53 {
+                                    if $id <= 52 {
+                                        # NAT_SYS_SET (52)
+                                        local sr = vm_st[$base];
+                                        local sc = vm_st[$base + 1];
+                                        solve_mat[(sr - 1) * solve_cols + sc] = vm_st[$base + 2];
+                                        vm_nat_out = 0;
+                                    } else {
+                                        # NAT_SYS_RHS (53)
+                                        vm_nat_out = solve_rhs[vm_st[$base]];
+                                    }
+                                } else {
+                                    # NAT_SYS_SET_RHS (54)
+                                    solve_rhs[vm_st[$base]] = vm_st[$base + 1];
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        } else {
+                            if $id <= 57 {
+                                if $id <= 56 {
+                                    if $id <= 55 {
+                                        # NAT_SYS_X_SET (55)
+                                        solve_x[vm_st[$base]] = vm_st[$base + 1];
+                                        vm_nat_out = 0;
+                                    } else {
+                                        # NAT_SYS_X_GET (56)
+                                        vm_nat_out = solve_x[vm_st[$base]];
+                                    }
+                                } else {
+                                    # NAT_LIST_BEGIN (57)
+                                    ctb_begin K.List;
+                                    vm_nat_out = 0;
+                                }
+                            } else {
+                                if $id <= 58 {
+                                    # NAT_LIST_ADD (58)
+                                    ctb_add vm_st[$base];
+                                    vm_nat_out = 0;
+                                } else {
+                                    # NAT_LIST_END (59)
+                                    ctb_end;
+                                    vm_nat_out = ctb_out;
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 64 {
+                            if $id <= 62 {
+                                if $id <= 61 {
+                                    if $id <= 60 {
+                                        # NAT_SOLVE_SIMP (60)
+                                        vm_nat_out = solve_simp(vm_st[$base]);
+                                    } else {
+                                        # NAT_SOLVE_ERR (61)
+                                        set_err vm_st[$base];
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_SOLVE_FACTOR_PREP (62)
+                                    vm_nat_out = solve_factor_prep(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 63 {
+                                    # NAT_SOLVE_FACTOR_COUNT (63)
+                                    vm_nat_out = solve_factor_count();
+                                } else {
+                                    # NAT_SOLVE_FACTOR (64)
+                                    vm_nat_out = solve_factor(vm_st[$base]);
+                                }
+                            }
+                        } else {
+                            if $id <= 67 {
+                                if $id <= 66 {
+                                    if $id <= 65 {
+                                        # NAT_SOLVE_MERGE (65)
+                                        vm_nat_out = solve_merge(vm_st[$base], vm_st[$base + 1]);
+                                    } else {
+                                        # NAT_SOLVE_SORT (66)
+                                        vm_nat_out = solve_sort(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_SOLVE_ROOT (67)
+                                    vm_nat_out = solve_root(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 68 {
+                                    # NAT_SOLVE_BEGIN (68)
+                                    solve_begin vm_st[$base];
+                                    vm_nat_out = 0;
+                                } else {
+                                    # NAT_SOLVE_PREP (69) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if $id <= 80 {
+                        if $id <= 75 {
+                            if $id <= 72 {
+                                if $id <= 71 {
+                                    if $id <= 70 {
+                                        # NAT_SOLVE_BRANCH_COUNT (70)
+                                        vm_nat_out = solve_branch_count(vm_st[$base]);
+                                    } else {
+                                        # NAT_SOLVE_BRANCH (71)
+                                        vm_nat_out = solve_branch(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_SOLVE_U (72)
+                                    vm_nat_out = solve_u();
+                                }
+                            } else {
+                                if $id <= 74 {
+                                    if $id <= 73 {
+                                        # NAT_SOLVE_SUBMODE (73)
+                                        vm_nat_out = solve_submode();
+                                    } else {
+                                        # NAT_SOLVE_UVAL (74)
+                                        vm_nat_out = solve_uval();
+                                    }
+                                } else {
+                                    # NAT_SOLVE_RU (75)
+                                    vm_nat_out = solve_ru();
+                                }
+                            }
+                        } else {
+                            if $id <= 78 {
+                                if $id <= 77 {
+                                    if $id <= 76 {
+                                        # NAT_SOLVE_POLY_EXPR (76)
+                                        vm_nat_out = solve_poly_expr();
+                                    } else {
+                                        # NAT_SOLVE_ATOM_COUNT (77)
+                                        vm_nat_out = solve_atom_count();
+                                    }
+                                } else {
+                                    # NAT_SOLVE_ATOM_SUBST (78) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            } else {
+                                if $id <= 79 {
+                                    # NAT_SOLVE_POLY_RESET (79)
+                                    vm_nat_out = solve_poly_reset();
+                                } else {
+                                    # NAT_SOLVE_NUMERIC (80)
+                                    vm_nat_out = solve_numeric(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 85 {
+                            if $id <= 83 {
+                                if $id <= 82 {
+                                    if $id <= 81 {
+                                        # NAT_SOLVE_NUMERIC_LIST (81)
+                                        vm_nat_out = solve_numeric_list();
+                                    } else {
+                                        # NAT_SOLVE_UNSUPPORTED (82)
+                                        vm_nat_out = solve_unsupported();
+                                    }
+                                } else {
+                                    # NAT_SOLVE_DIRECT_COUNT (83)
+                                    vm_nat_out = solve_direct_count();
+                                }
+                            } else {
+                                if $id <= 84 {
+                                    # NAT_SOLVE_DIRECT_LIST (84)
+                                    vm_nat_out = solve_direct_list();
+                                } else {
+                                    # NAT_SOLVE_INVERT_ONE (85) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        } else {
+                            if $id <= 88 {
+                                if $id <= 87 {
+                                    if $id <= 86 {
+                                        # NAT_SOLVE_INVERT_LIST (86) - moved to .sl
+                                        vm_nat_out = 0;
+                                    } else {
+                                        # NAT_SOLVE_FILTER (87) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_SYS_SUBST (88)
+                                    vm_nat_out = sys_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                }
+                            } else {
+                                if $id <= 89 {
+                                    # NAT_SYS_EVAL (89)
+                                    vm_nat_out = sys_eval(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3], vm_st[$base + 4]);
+                                } else {
+                                    # NAT_SYS_EVAL_OK (90)
+                                    vm_nat_out = sys_eval_ok();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if $id <= 133 {
+                if $id <= 112 {
+                    if $id <= 101 {
+                        if $id <= 96 {
+                            if $id <= 93 {
+                                if $id <= 92 {
+                                    if $id <= 91 {
+                                        # NAT_SYS_LIST_AT (91)
+                                        vm_nat_out = sys_list_at(vm_st[$base], vm_st[$base + 1]);
+                                    } else {
+                                        # NAT_SYS_MK_FLOAT (92)
+                                        vm_nat_out = sys_mk_float(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_SYS_ISO (93)
+                                    vm_nat_out = sys_iso(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 95 {
+                                    if $id <= 94 {
+                                        # NAT_SYS_HAS_FLOAT (94)
+                                        vm_nat_out = sys_has_float(vm_st[$base]);
+                                    } else {
+                                        # NAT_SYS_HAS_TRIG (95)
+                                        vm_nat_out = sys_has_trig(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_SYM_PREP (96)
+                                    vm_nat_out = sym_prep(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            }
+                        } else {
+                            if $id <= 99 {
+                                if $id <= 98 {
+                                    if $id <= 97 {
+                                        # NAT_SYM_DEG (97)
+                                        vm_nat_out = sym_deg();
+                                    } else {
+                                        # NAT_SYM_COEF (98)
+                                        vm_nat_out = sym_coef(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_SYM_FAUL_COEF (99)
+                                    vm_nat_out = sym_faul_coef(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 100 {
+                                    # NAT_SYM_SIMP (100)
+                                    vm_nat_out = sym_simp(vm_st[$base]);
+                                } else {
+                                    # NAT_SYM_POW (101)
+                                    vm_nat_out = sym_pow(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 107 {
+                            if $id <= 104 {
+                                if $id <= 103 {
+                                    if $id <= 102 {
+                                        # NAT_SERIES_DIFF (102)
+                                        vm_nat_out = series_diff(vm_st[$base], vm_st[$base + 1]);
+                                    } else {
+                                        # NAT_SERIES_AT (103)
+                                        vm_nat_out = series_at(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                    }
+                                } else {
+                                    # NAT_SERIES_SIMP (104)
+                                    vm_nat_out = series_simp(vm_st[$base]);
+                                }
+                            } else {
+                                if $id <= 106 {
+                                    if $id <= 105 {
+                                        # NAT_SERIES_SUBST (105)
+                                        vm_nat_out = series_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                    } else {
+                                        # NAT_SERIES_HAS_EXP (106) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_SERIES_EXP_REWRITE (107) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        } else {
+                            if $id <= 110 {
+                                if $id <= 109 {
+                                    if $id <= 108 {
+                                        # NAT_SERIES_COEFF (108)
+                                        vm_nat_out = series_coeff(vm_st[$base], vm_st[$base + 1]);
+                                    } else {
+                                        # NAT_SERIES_SIMP_FULL (109)
+                                        vm_nat_out = series_simp_full(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_SERIES_QUOT (110) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            } else {
+                                if $id <= 111 {
+                                    # NAT_SERIES_COMPOSED (111) - moved to .sl
+                                    vm_nat_out = 0;
+                                } else {
+                                    # NAT_SERIES_PS (112) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if $id <= 123 {
+                        if $id <= 118 {
+                            if $id <= 115 {
+                                if $id <= 114 {
+                                    if $id <= 113 {
+                                        # NAT_NT_DEC (113)
+                                        vm_nat_out = nt_dec(vm_st[$base]);
+                                    } else {
+                                        # NAT_NT_NODE (114)
+                                        vm_nat_out = nt_node(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_NT_BOOL (115)
+                                    vm_nat_out = nt_bool(vm_st[$base]);
+                                }
+                            } else {
+                                if $id <= 117 {
+                                    if $id <= 116 {
+                                        # NAT_NT_ERR (116)
+                                        vm_nat_out = nt_err(vm_st[$base]);
+                                    } else {
+                                        # NAT_NT_ISZERO (117)
+                                        vm_nat_out = nt_iszero(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_NT_ISONE (118)
+                                    vm_nat_out = nt_isone(vm_st[$base]);
+                                }
+                            }
+                        } else {
+                            if $id <= 121 {
+                                if $id <= 120 {
+                                    if $id <= 119 {
+                                        # NAT_NT_ABS (119)
+                                        vm_nat_out = nt_abs(vm_st[$base]);
+                                    } else {
+                                        # NAT_NT_CMP (120)
+                                        vm_nat_out = nt_cmp(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_NT_CMP_ABS (121)
+                                    vm_nat_out = nt_cmp_abs(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 122 {
+                                    # NAT_NT_ADD (122)
+                                    vm_nat_out = nt_add(vm_st[$base], vm_st[$base + 1]);
+                                } else {
+                                    # NAT_NT_SUB (123)
+                                    vm_nat_out = nt_sub(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 128 {
+                            if $id <= 126 {
+                                if $id <= 125 {
+                                    if $id <= 124 {
+                                        # NAT_NT_MUL (124)
+                                        vm_nat_out = nt_mul(vm_st[$base], vm_st[$base + 1]);
+                                    } else {
+                                        # NAT_NT_DIV (125)
+                                        vm_nat_out = nt_div(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_NT_MOD (126)
+                                    vm_nat_out = nt_mod(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 127 {
+                                    # NAT_NT_GCD (127)
+                                    vm_nat_out = nt_gcd(vm_st[$base], vm_st[$base + 1]);
+                                } else {
+                                    # NAT_NT_HALF (128)
+                                    vm_nat_out = nt_half(vm_st[$base]);
+                                }
+                            }
+                        } else {
+                            if $id <= 131 {
+                                if $id <= 130 {
+                                    if $id <= 129 {
+                                        # NAT_NT_ODD (129)
+                                        vm_nat_out = nt_odd(vm_st[$base]);
+                                    } else {
+                                        # NAT_NT_MODMUL (130)
+                                        vm_nat_out = nt_modmul(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                    }
+                                } else {
+                                    # NAT_NT_MODADD (131)
+                                    vm_nat_out = nt_modadd(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                }
+                            } else {
+                                if $id <= 132 {
+                                    # NAT_NT_MODSUB (132)
+                                    vm_nat_out = nt_modsub(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                } else {
+                                    # NAT_NT_FACTOR_RESET (133)
+                                    vm_nat_out = nt_factor_reset();
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if $id <= 154 {
+                    if $id <= 144 {
+                        if $id <= 139 {
+                            if $id <= 136 {
+                                if $id <= 135 {
+                                    if $id <= 134 {
+                                        # NAT_NT_FACTOR_PUSH (134)
+                                        vm_nat_out = nt_factor_push(vm_st[$base]);
+                                    } else {
+                                        # NAT_NT_FACTOR_EXPR (135)
+                                        vm_nat_out = nt_factor_expr(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_NT_TRIAL_FACTOR (136)
+                                    vm_nat_out = nt_trial_factor(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 138 {
+                                    if $id <= 137 {
+                                        # NAT_NT_FACTOR_PUSH_OPEN (137)
+                                        vm_nat_out = nt_factor_push_open(vm_st[$base]);
+                                    } else {
+                                        # NAT_INTEG_LIN_PREP (138)
+                                        vm_nat_out = integ_lin_prep(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_INTEG_A (139)
+                                    vm_nat_out = integ_a();
+                                }
+                            }
+                        } else {
+                            if $id <= 142 {
+                                if $id <= 141 {
+                                    if $id <= 140 {
+                                        # NAT_INTEG_B (140)
+                                        vm_nat_out = integ_b();
+                                    } else {
+                                        # NAT_INTEG_MONOMIAL (141) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_INTEG_MONOCOEF (142) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            } else {
+                                if $id <= 143 {
+                                    # NAT_INTEG_FUNC (143)
+                                    vm_nat_out = integ_func(vm_st[$base], vm_st[$base + 1]);
+                                } else {
+                                    # NAT_INTEG_ABS (144)
+                                    vm_nat_out = integ_abs(vm_st[$base]);
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 149 {
+                            if $id <= 147 {
+                                if $id <= 146 {
+                                    if $id <= 145 {
+                                        # NAT_INTEG_SIMP (145)
+                                        vm_nat_out = integ_simp(vm_st[$base]);
+                                    } else {
+                                        # NAT_INTEG_EXPAND (146)
+                                        vm_nat_out = integ_expand(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_INTEG_DIFF (147)
+                                    vm_nat_out = integ_diff(vm_st[$base], vm_st[$base + 1]);
+                                }
+                            } else {
+                                if $id <= 148 {
+                                    # NAT_INTEG_DIV (148)
+                                    vm_nat_out = integ_div(vm_st[$base], vm_st[$base + 1]);
+                                } else {
+                                    # NAT_INTEG_RATIONAL_PARTIAL (149) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        } else {
+                            if $id <= 152 {
+                                if $id <= 151 {
+                                    if $id <= 150 {
+                                        # NAT_INTEG_LOG_DERIV_EXT (150) - moved to .sl
+                                        vm_nat_out = 0;
+                                    } else {
+                                        # NAT_INTEG_EXP_RAT (151) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_INTEG_SUBST (152)
+                                    vm_nat_out = integ_subst(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                }
+                            } else {
+                                if $id <= 153 {
+                                    # NAT_INTEG_ABS_TO_VAR (153) - moved to .sl
+                                    vm_nat_out = 0;
+                                } else {
+                                    # NAT_INTEG_GETVAR (154)
+                                    vm_nat_out = integ_getvar();
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if $id <= 165 {
+                        if $id <= 160 {
+                            if $id <= 157 {
+                                if $id <= 156 {
+                                    if $id <= 155 {
+                                        # NAT_INTEG_SETVAR (155)
+                                        vm_nat_out = integ_setvar(vm_st[$base]);
+                                    } else {
+                                        # NAT_INTEG_DEPTH_GET (156)
+                                        vm_nat_out = integ_depth_get();
+                                    }
+                                } else {
+                                    # NAT_INTEG_DEPTH_INC (157)
+                                    vm_nat_out = integ_depth_inc();
+                                }
+                            } else {
+                                if $id <= 159 {
+                                    if $id <= 158 {
+                                        # NAT_INTEG_DEPTH_DEC (158)
+                                        vm_nat_out = integ_depth_dec();
+                                    } else {
+                                        # NAT_INTEG_HAS_SQRT (159)
+                                        vm_nat_out = integ_has_sqrt(vm_st[$base], vm_st[$base + 1]);
+                                    }
+                                } else {
+                                    # NAT_INTEG_HAS_EXP (160)
+                                    vm_nat_out = integ_has_exp(vm_st[$base]);
+                                }
+                            }
+                        } else {
+                            if $id <= 163 {
+                                if $id <= 162 {
+                                    if $id <= 161 {
+                                        # NAT_INTEG_HAS_LN (161)
+                                        vm_nat_out = integ_has_ln(vm_st[$base]);
+                                    } else {
+                                        # NAT_INTEG_RULES (162)
+                                        vm_nat_out = integ_rules(vm_st[$base]);
+                                    }
+                                } else {
+                                    # NAT_INTEG_CLEAR_ERR (163)
+                                    vm_nat_out = integ_clear_err();
+                                }
+                            } else {
+                                if $id <= 164 {
+                                    # NAT_INTEG_COMBINE (164)
+                                    vm_nat_out = integ_combine(vm_st[$base]);
+                                } else {
+                                    # NAT_INTEG_ASIN_FORM (165) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            }
+                        }
+                    } else {
+                        if $id <= 170 {
+                            if $id <= 168 {
+                                if $id <= 167 {
+                                    if $id <= 166 {
+                                        # NAT_INTEG_SQRT_QUAD (166) - moved to .sl
+                                        vm_nat_out = 0;
+                                    } else {
+                                        # NAT_INTEG_ATAN_FORM (167) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } else {
+                                    # NAT_INTEG_X_OVER_SQRT (168) - moved to .sl
+                                    vm_nat_out = 0;
+                                }
+                            } else {
+                                if $id <= 169 {
+                                    # NAT_LSOLVE_LOAD (169)
+                                    vm_nat_out = lsolve_load(vm_st[$base]);
+                                } else {
+                                    # NAT_SGN (170)
+                                    sign_of vm_st[$base];
+                                    vm_nat_out = sign_of;
+                                }
+                            }
+                        } else {
+                            if $id <= 173 {
+                                if $id <= 172 {
+                                    if $id <= 171 {
+                                        # NAT_IS_FINITE (171)
+                                        if is_finite_num(vm_st[$base]) { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                    } else {
+                                        # NAT_NUM_CMP_LT1 (172)
+                                        local cn = vm_st[$base];
+                                        local ck = nd_kind[cn];
+                                        if ck == K.Num {
+                                            if abs(nd_num[cn]) < nd_den[cn] { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                        } elif ck == K.Pi or ck == K.E {
+                                            vm_nat_out = 0;
+                                        } elif ck == K.Big {
+                                            if ("#" & nd_txt[cn]) == "#0" { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                        } else {
+                                            local saved_err = err;
+                                            err = "";
+                                            eval_expr cn;
+                                            if err == "" and is_finite_num(eval_expr) {
+                                                local av = abs(eval_expr);
+                                                if av < 1 - 1e-12 { vm_nat_out = 1; }
+                                                elif av > 1 + 1e-12 { vm_nat_out = 0; }
+                                                else { vm_nat_out = -1; }
+                                            } else {
+                                                err = saved_err;
+                                                vm_nat_out = -1;
+                                            }
+                                            if saved_err != "" { err = saved_err; }
+                                        }
+                                    }
+                                } else {
+                                    # NAT_IS_UNLIMITED (173)
+                                    if unlimited_mode { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                }
+                            } else {
+                                if $id <= 175 {
+                                    if $id <= 174 {
+                                        # NAT_NT_LEN (174)
+                                        vm_nat_out = length(vm_st[$base]);
+                                    } else {
+                                        # NAT_SYS_CHECK_PARAM (175) - moved to .sl
+                                        vm_nat_out = 0;
+                                    }
+                                } elif $id <= 176 {
+                                    # NAT_EVAL_SGN (176)
+                                    local es_n = vm_st[$base];
+                                    sign_of es_n;
+                                    vm_nat_out = sign_of;
+                                    if vm_nat_out == 4 {
+                                        local es_err = err;
+                                        err = "";
+                                        env_clear;
+                                        eval_expr es_n;
+                                        if err == "" and is_finite_num(eval_expr) {
+                                            if eval_expr > 1e-12 { vm_nat_out = 1; }
+                                            elif eval_expr < -1e-12 { vm_nat_out = -1; }
+                                            else { vm_nat_out = 0; }
+                                        }
+                                        err = es_err;
+                                    }
+                                } elif $id <= 177 {
+                                    # NAT_VM_NODE_BUDGET (177)
+                                    local b_n0 = vm_st[$base];
+                                    local b_lim = vm_st[$base + 1];
+                                    if b_n0 <= 0 {
+                                        vm_nat_out = node_count;
+                                    } elif unlimited_mode {
+                                        vm_nat_out = 0;
+                                    } elif node_count - b_n0 > b_lim or node_count > 24000 {
+                                        set_err "表达式过大";
+                                        vm_nat_out = 1;
+                                    } else {
+                                        vm_nat_out = 0;
+                                    }
+                                } elif $id <= 178 {
+                                    # NAT_NT_RHO_FAST (178)
+                                    vm_nat_out = nt_rho_fast(vm_st[$base], vm_st[$base + 1]);
+                                } elif $id <= 179 {
+                                    # NAT_RISCH_INTEGRATE (179) - moved to .sl
+                                    vm_nat_out = 0;
+                                } elif $id <= 180 {
+                                    # NAT_LIM_EXPAND_SIMP (180)
+                                    local les_cur = vm_st[$base];
+                                    local les_err = err;
+                                    err = "";
+                                    expand_expr les_cur;
+                                    if err == "" and expand_expr != 0 { les_cur = expand_expr; } else { err = ""; }
+                                    rules_simplify les_cur;
+                                    if err == "" and rules_simplify != 0 { les_cur = rules_simplify; } else { err = ""; }
+                                    err = les_err;
+                                    vm_nat_out = les_cur;
+                                } elif $id <= 181 {
+                                    # NAT_IS_ZERO_STRONG (181)
+                                    if is_zero_strong(vm_st[$base]) { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                } elif $id <= 182 {
+                                    # NAT_GB_OP (182)
+                                    vm_nat_out = gb_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2]);
+                                } elif $id <= 183 {
+                                    # NAT_SYS_NL_OP (183)
+                                    vm_nat_out = sys_nl_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 184 {
+                                    # NAT_RISCH_OP (184)
+                                    vm_nat_out = risch_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 185 {
+                                    # NAT_ALG_OP (185)
+                                    vm_nat_out = alg_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 186 {
+                                    # NAT_CS_OP (186)
+                                    vm_nat_out = cs_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 187 {
+                                    # NAT_SER_OP (187)
+                                    vm_nat_out = ser_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } else {
+                                    # NAT_SX_OP (188)
+                                    vm_nat_out = sx_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -823,13 +1405,13 @@ proc vm_run fi {
                 vm_sp--;
                 vm_st[vm_sp] = vm_st[vm_sp] / b;
             } elif op == OP_NATIVE {
-                na = vm_sp - vm_nat_argc[arg] + 1;
-                vm_native arg, na;
+                vm_nat_base = vm_sp - vm_nat_argc[arg] + 1;
+                vm_native arg, vm_nat_base;
                 if err != "" {
                     vm_ret = 0;
                     vm_pc = 0;
                 } else {
-                    vm_sp = na;
+                    vm_sp = vm_nat_base;
                     if vm_sp > length(vm_st) { add vm_nat_out to vm_st; } else { vm_st[vm_sp] = vm_nat_out; }
                 }
             } elif op == OP_JMP {
@@ -1000,6 +1582,59 @@ func vm_number(op, a, b, c) {
     vm_ret = 0;
     err = "";
     vm_run VM_ENTRY_NUMBER;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
+}
+
+func vm_groebner() {
+    vm_push_frame;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_GROEBNER;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
+}
+
+func vm_alg_run(op, a, b, c) {
+    vm_push_frame;
+    add $op to vm_st;
+    add $a to vm_st;
+    add $b to vm_st;
+    add $c to vm_st;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_ALG_MAIN;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
+}
+
+func vm_csolve(e, v) {
+    vm_push_frame;
+    add $e to vm_st;
+    add $v to vm_st;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_CSOLVE;
+    local res = vm_ret;
+    vm_pop_frame;
+    return res;
+}
+
+func vm_series_aux(op, a, b, c) {
+    vm_push_frame;
+    if MAX_VM_STEPS < 500000 {
+        MAX_VM_STEPS = 500000;
+    }
+    add $op to vm_st;
+    add $a to vm_st;
+    add $b to vm_st;
+    add $c to vm_st;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_SERIES_AUX;
     local res = vm_ret;
     vm_pop_frame;
     return res;

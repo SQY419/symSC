@@ -7,10 +7,10 @@ proc set_err msg {
 func trim(s) {
     local a = 1;
     local b = length($s);
-    until a > b or $s[a] != " " {
+    until a > b or not is_space($s[a]) {
         a++;
     }
-    until b < a or $s[b] != " " {
+    until b < a or not is_space($s[b]) {
         b--;
     }
     local buf = "";

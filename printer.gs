@@ -1,7 +1,7 @@
 costumes "assets/glyphs/ascii_032.svg" as "space", "assets/glyphs/ascii_033.svg" as "!", "assets/glyphs/ascii_034.svg" as "\"", "assets/glyphs/ascii_035.svg" as "#", "assets/glyphs/ascii_036.svg" as "$", "assets/glyphs/ascii_037.svg" as "%", "assets/glyphs/ascii_038.svg" as "&", "assets/glyphs/ascii_039.svg" as "'", "assets/glyphs/ascii_040.svg" as "(", "assets/glyphs/ascii_041.svg" as ")", "assets/glyphs/ascii_042.svg" as "*", "assets/glyphs/ascii_043.svg" as "+", "assets/glyphs/ascii_044.svg" as ",", "assets/glyphs/ascii_045.svg" as "-", "assets/glyphs/ascii_046.svg" as ".", "assets/glyphs/ascii_047.svg" as "/", "assets/glyphs/ascii_048.svg" as "0", "assets/glyphs/ascii_049.svg" as "1", "assets/glyphs/ascii_050.svg" as "2", "assets/glyphs/ascii_051.svg" as "3", "assets/glyphs/ascii_052.svg" as "4", "assets/glyphs/ascii_053.svg" as "5", "assets/glyphs/ascii_054.svg" as "6", "assets/glyphs/ascii_055.svg" as "7", "assets/glyphs/ascii_056.svg" as "8", "assets/glyphs/ascii_057.svg" as "9", "assets/glyphs/ascii_058.svg" as ":", "assets/glyphs/ascii_059.svg" as ";", "assets/glyphs/ascii_060.svg" as "<", "assets/glyphs/ascii_061.svg" as "=", "assets/glyphs/ascii_062.svg" as ">", "assets/glyphs/ascii_063.svg" as "?", "assets/glyphs/ascii_064.svg" as "@", "assets/glyphs/ascii_065.svg" as "A", "assets/glyphs/ascii_066.svg" as "B", "assets/glyphs/ascii_067.svg" as "C", "assets/glyphs/ascii_068.svg" as "D", "assets/glyphs/ascii_069.svg" as "E", "assets/glyphs/ascii_070.svg" as "F", "assets/glyphs/ascii_071.svg" as "G", "assets/glyphs/ascii_072.svg" as "H", "assets/glyphs/ascii_073.svg" as "I", "assets/glyphs/ascii_074.svg" as "J", "assets/glyphs/ascii_075.svg" as "K", "assets/glyphs/ascii_076.svg" as "L", "assets/glyphs/ascii_077.svg" as "M", "assets/glyphs/ascii_078.svg" as "N", "assets/glyphs/ascii_079.svg" as "O", "assets/glyphs/ascii_080.svg" as "P", "assets/glyphs/ascii_081.svg" as "Q", "assets/glyphs/ascii_082.svg" as "R", "assets/glyphs/ascii_083.svg" as "S", "assets/glyphs/ascii_084.svg" as "T", "assets/glyphs/ascii_085.svg" as "U", "assets/glyphs/ascii_086.svg" as "V", "assets/glyphs/ascii_087.svg" as "W", "assets/glyphs/ascii_088.svg" as "X", "assets/glyphs/ascii_089.svg" as "Y", "assets/glyphs/ascii_090.svg" as "Z", "assets/glyphs/ascii_091.svg" as "[", "assets/glyphs/ascii_092.svg" as "\\", "assets/glyphs/ascii_093.svg" as "]", "assets/glyphs/ascii_094.svg" as "^", "assets/glyphs/ascii_095.svg" as "_", "assets/glyphs/ascii_096.svg" as "`", "assets/glyphs/ascii_097.svg" as "a", "assets/glyphs/ascii_098.svg" as "b", "assets/glyphs/ascii_099.svg" as "c", "assets/glyphs/ascii_100.svg" as "d", "assets/glyphs/ascii_101.svg" as "e", "assets/glyphs/ascii_102.svg" as "f", "assets/glyphs/ascii_103.svg" as "g", "assets/glyphs/ascii_104.svg" as "h", "assets/glyphs/ascii_105.svg" as "i", "assets/glyphs/ascii_106.svg" as "j", "assets/glyphs/ascii_107.svg" as "k", "assets/glyphs/ascii_108.svg" as "l", "assets/glyphs/ascii_109.svg" as "m", "assets/glyphs/ascii_110.svg" as "n", "assets/glyphs/ascii_111.svg" as "o", "assets/glyphs/ascii_112.svg" as "p", "assets/glyphs/ascii_113.svg" as "q", "assets/glyphs/ascii_114.svg" as "r", "assets/glyphs/ascii_115.svg" as "s", "assets/glyphs/ascii_116.svg" as "t", "assets/glyphs/ascii_117.svg" as "u", "assets/glyphs/ascii_118.svg" as "v", "assets/glyphs/ascii_119.svg" as "w", "assets/glyphs/ascii_120.svg" as "x", "assets/glyphs/ascii_121.svg" as "y", "assets/glyphs/ascii_122.svg" as "z", "assets/glyphs/ascii_123.svg" as "{", "assets/glyphs/ascii_124.svg" as "|", "assets/glyphs/ascii_125.svg" as "}", "assets/glyphs/ascii_126.svg" as "~", "assets/glyphs/cdot.svg" as "cdot", "assets/glyphs/pi.svg" as "pi", "assets/glyphs/big_int.svg" as "big_int", "assets/glyphs/parenL2.svg" as "parenL2", "assets/glyphs/parenR2.svg" as "parenR2", "assets/glyphs/parenL3.svg" as "parenL3", "assets/glyphs/parenR3.svg" as "parenR3", "assets/glyphs/sym_sqrt.svg" as "√", "assets/glyphs/sym_int.svg" as "∫", "assets/glyphs/sym_sum.svg" as "Σ", "assets/glyphs/sym_prod.svg" as "∏", "assets/glyphs/sym_inf.svg" as "∞", "assets/glyphs/sym_pi.svg" as "π", "assets/glyphs/sym_partial.svg" as "∂", "assets/glyphs/sym_arrow.svg" as "→", "assets/glyphs/sym_back.svg" as "←", "assets/glyphs/infty.svg" as "infty", "assets/glyphs/complex_i.svg" as "complex_i";
 
-%include lib/stex
 %include lib/restex
+%include lib/latex
 
 
 # Terminal print engine.  The sprite is hidden; stamp still draws hidden sprites.
@@ -412,6 +412,18 @@ on "app_init" {
     print_clip_on = 0;
     print_clip_lo = 0 - term_clip_x;
     print_clip_hi = term_clip_x;
+    delete ui_c_tex;
+    delete ui_c_bsize;
+    delete ui_c_maxw;
+    delete ui_c_maxh;
+    delete ui_c_size;
+    delete ui_c_w;
+    delete ui_c_h;
+    delete ui_c_up;
+    delete ui_c_off;
+    delete ui_c_cnt;
+    delete ui_c_tok;
+    ui_c_next = 1;
     printer_ready = 1;
     if main_ready == 1 {
         app_ready = 1;
@@ -494,272 +506,7 @@ on "term_render" {
 }
 
 # ---------------------------------------------------------------------------
-# TeX renderer: consumes the render_stex command stream from lib/stex.gs
-# and draws it with the terminal's ASCII glyphs + pen.
-# ---------------------------------------------------------------------------
-var tex_origin_x = 0;
-var tex_origin_y = 120;
-var tex_style = 2;
-var tex_height = 0;
-var tex_draw_i = 1;
-
-proc tex_pen_style style {
-    if $style == 3 {
-        set_pen_color "#cc2222";
-    } elif $style == 1 {
-        set_pen_color "#111111";
-    } else {
-        set_pen_color "#1f4fd1";
-    }
-    set_pen_hue 0;
-}
-
-proc tex_draw_line x1, y1, x2, y2, w {
-    pen_up;
-    goto $x1, $y1;
-    pen_down;
-    set_pen_size $w;
-    goto $x2, $y2;
-    pen_up;
-}
-
-proc tex_draw_fence bx, by, h, d, dir, kind, fsz {
-    local top = $by + $h;
-    local bottom = $by - $d;
-    local mid = (top + bottom) / 2;
-    local penw = $fsz / 110;
-    tex_pen_style tex_style;
-    if $kind == "|" {
-        tex_draw_line $bx, top, $bx, bottom, penw;
-    } elif $kind == "[" or $kind == "]" {
-        local tick = $fsz * 0.10;
-        local sx = $bx + tick;
-        if $kind == "]" { sx = $bx - tick; }
-        tex_draw_line $bx, top, $bx, bottom, penw;
-        tex_draw_line $bx, top, sx, top, penw;
-        tex_draw_line $bx, bottom, sx, bottom, penw;
-    } elif $kind == "f" or $kind == "r" {
-        local tick = $fsz * 0.10;
-        local sx = $bx + $dir * tick;
-        tex_draw_line $bx, top, $bx, bottom, penw;
-        if $kind == "f" {
-            tex_draw_line $bx, bottom, sx, bottom, penw;
-        } else {
-            tex_draw_line $bx, top, sx, top, penw;
-        }
-    } elif $kind == "<" or $kind == ">" {
-        local w = $fsz * 0.16;
-        tex_draw_line $bx, top, $bx + $dir * w, mid, penw;
-        tex_draw_line $bx + $dir * w, mid, $bx, bottom, penw;
-    } elif $kind == "{" or $kind == "}" {
-        local w = $fsz * 0.12;
-        local steps = 8;
-        local i = 0;
-        pen_up;
-        goto $bx, top;
-        pen_down;
-        set_pen_size penw;
-        repeat steps {
-            i += 1;
-            local t = i / steps;
-            goto $bx + $dir * w * sin(180 * t), top - (top - mid) * t;
-        }
-        goto $bx, mid;
-        i = 0;
-        repeat steps {
-            i += 1;
-            local t = i / steps;
-            goto $bx + $dir * w * sin(180 * (1 - t)), mid - (mid - bottom) * t;
-        }
-        pen_up;
-    } else {
-        local rx = $fsz * 0.13;
-        local ry = (top - bottom) / 2;
-        local steps = 14;
-        local i = 0;
-        pen_up;
-        goto $bx, top;
-        pen_down;
-        set_pen_size penw;
-        repeat steps {
-            i += 1;
-            local a = 90 - 180 * i / steps;
-            goto $bx + $dir * rx * cos(a), mid + ry * sin(a);
-        }
-        pen_up;
-    }
-}
-
-proc tex_draw_root bx, by, h, d, width, fsz {
-    local penw = $fsz / 120;
-    local x0 = $bx + $fsz * 0.04;
-    local x1 = $bx + $fsz * 0.16;
-    local x2 = $bx + $fsz * 0.30;
-    local ytop = $by + $h + 1;
-    tex_pen_style tex_style;
-    tex_draw_line x0, $by + $fsz * 0.08, x1, $by - $d, penw;
-    tex_draw_line x1, $by - $d, x2, ytop, penw;
-    tex_draw_line x2, ytop, $bx + $width, ytop, penw;
-}
-
-proc tex_draw_over bx, by, h, d, width, fsz, kind {
-    tex_pen_style tex_style;
-    local y = $by + $h + 2;
-    local x2 = $bx + $width;
-    local ax = x2 - ($fsz * 0.08);
-    local ay1 = y + ($fsz * 0.05);
-    local ay2 = y - ($fsz * 0.05);
-    tex_draw_line $bx, y, x2, y, $fsz / 120;
-    if $kind == 0 {
-        tex_draw_line x2, y, ax, ay1, $fsz / 120;
-        tex_draw_line x2, y, ax, ay2, $fsz / 120;
-    }
-}
-
-proc tex_draw {
-    tex_draw_i = 1;
-    until tex_draw_i > length(render_stex) {
-        local kind = render_stex[tex_draw_i];
-        if kind == "Text" {
-            tex_draw_i += 1;
-            local fsz = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local units = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local text = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local x = tex_origin_x + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local y = tex_origin_y + render_stex[tex_draw_i];
-            tex_draw_i += 4;
-            set_style tex_style;
-            print_text text, fsz, x - fsz / 10, y;
-        } elif kind == "FracLine" {
-            tex_draw_i += 1;
-            local fsz = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local units = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local x = tex_origin_x + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local y = tex_origin_y + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local width = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            tex_pen_style tex_style;
-            tex_draw_line x, y + fsz * 0.0875, x + width, y + fsz * 0.0875, fsz / 120;
-        } elif kind == "RootSym" {
-            tex_draw_i += 1;
-            local fsz = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local units = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local x = tex_origin_x + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local y = tex_origin_y + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local h = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local d = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local width = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            tex_draw_root x, y, h, d, width, fsz;
-        } elif kind == "()" {
-            tex_draw_i += 1;
-            local fsz = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local units = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local x = tex_origin_x + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local y = tex_origin_y + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local h = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local width = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local dir = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local fkind = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local d = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            tex_draw_fence x, y, h, d, dir, fkind, fsz;
-        } elif kind == "gb" {
-            tex_draw_i += 3;
-        } elif "-over" in kind {
-            tex_draw_i += 1;
-            local fsz = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local units = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local x = tex_origin_x + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local y = tex_origin_y + render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local h = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local d = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            local width = render_stex[tex_draw_i];
-            tex_draw_i += 1;
-            tex_draw_over x, y, h, d, width, fsz, 1 - (kind == "-over0");
-        } else {
-            tex_draw_i += 1;
-        }
-    }
-}
-
-proc tex_measure latex, fsz {
-    tex3 = $fsz;
-    tex_error = "";
-    latexstex $latex, 1;
-    tex_height = 0;
-    if length(tex_error) > 0 {
-        tex_height = 0;
-    } else {
-        _457;
-        if length(tex_error) > 0 {
-            tex_height = 0;
-        } else {
-            local i = 1;
-            local m = 0;
-            until i > length(temp24) {
-                local hh = temp24[i] + temp26[i];
-                if hh > m { m = hh; }
-                i += 1;
-            }
-            tex_height = m;
-        }
-    }
-}
-
-proc tex_render latex, fsz, x, y, style {
-    tex3 = $fsz;
-    tex_style = $style;
-    tex_origin_x = $x;
-    tex_origin_y = $y;
-    tex_error = 0;
-    latexstex $latex, 1;
-    if length(tex_error) > 0 {
-        return 0;
-    }
-    _457;
-    if length(tex_error) > 0 {
-        return 0;
-    }
-    tex_height = temp24[1] + temp26[1];
-    tex_draw;
-    return 1;
-}
-
-# ---------------------------------------------------------------------------
-# Free-canvas reSTeX rendering service for hand-written UIs.
-#
-# A UI sprite sets ui_req_* on the Stage and broadcasts "ui_draw_formula";
-# printer.gs owns all glyph costumes, so the actual drawing happens here.
-# Coordinates are page coordinates (0..480, 0..360 from the top).
+# Free-canvas reSTeX rendering + LaTeX formatting service for hand-written UIs.
 # ---------------------------------------------------------------------------
 
 var ui_math_ok = 0;
@@ -767,40 +514,218 @@ var ui_math_w = 0;
 var ui_math_h = 0;
 var ui_math_size = 0;
 
+# 2-slot exact-key UI preview draw-list cache (Parse-Once -> Scale -> Direct-Draw).
+list ui_c_tex;
+list ui_c_bsize;
+list ui_c_maxw;
+list ui_c_maxh;
+list ui_c_size;
+list ui_c_w;
+list ui_c_h;
+list ui_c_up;
+list ui_c_off;
+list ui_c_cnt;
+list ui_c_tok;
+list ui_c_kept;
+var ui_c_next = 1;
+
+func ui_bal(s) {
+    local out = $s;
+    local stack = "";
+    local i = 1;
+    until i > length(out) {
+        local c = out[i];
+        if c == "(" { stack &= ")"; }
+        elif c == "[" { stack &= "]"; }
+        elif c == "{" { stack &= "}"; }
+        elif c == ")" or c == "]" or c == "}" {
+            local n = length(stack);
+            if n > 0 and stack[n] == c {
+                if n > 1 { stack = ltx_substr(stack, 1, n - 1); }
+                else { stack = ""; }
+            }
+        }
+        i++;
+    }
+    until length(stack) == 0 {
+        out &= stack[length(stack)];
+        local n2 = length(stack);
+        if n2 > 1 { stack = ltx_substr(stack, 1, n2 - 1); }
+        else { stack = ""; }
+    }
+    return out;
+}
+
+on "ui_format" {
+    if length(ui_text) == 0 {
+        ui_input_tex = "";
+    } else {
+        latex_result ui_bal(ui_text);
+        ui_input_tex = lmx_tex;
+    }
+}
+
+on "latex_from_result" {
+    latex_result cas_result;
+    cas_tex = lmx_tex;
+}
+
+on "latex_from_input" {
+    latex_result ui_input;
+    ui_input_tex = lmx_tex;
+}
+
+func ui_cache_find(tex, bsize, maxw, maxh) {
+    local i = 1;
+    until i > length(ui_c_tex) {
+        if ui_c_bsize[i] == $bsize and ui_c_maxw[i] == $maxw and ui_c_maxh[i] == $maxh and rt_str_exact_eq(ui_c_tex[i], $tex) {
+            return i;
+        }
+        i += 1;
+    }
+    return 0;
+}
+
+proc ui_cache_compact keep_slot {
+    if length(ui_c_tex) < 2 {
+        delete ui_c_tok;
+        return 0;
+    }
+    local k = $keep_slot;
+    local start = ui_c_off[k];
+    local cnt = ui_c_cnt[k];
+    delete ui_c_kept;
+    local i = 0;
+    until i >= cnt {
+        add ui_c_tok[start + i] to ui_c_kept;
+        i += 1;
+    }
+    delete ui_c_tok;
+    i = 1;
+    until i > length(ui_c_kept) {
+        add ui_c_kept[i] to ui_c_tok;
+        i += 1;
+    }
+    delete ui_c_kept;
+    ui_c_off[k] = 1;
+}
+
+proc ui_replay_slot slot, x, top, style {
+    delete restex_debug;
+    add "RESTEX" to restex_debug;
+    rt_size = ui_c_size[$slot];
+    rt_track_depth = 0;
+    local saved_clip_on = print_clip_on;
+    local saved_clip_lo = print_clip_lo;
+    local saved_clip_hi = print_clip_hi;
+    print_clip_on = 0;
+    print_clip_lo = 0 - 400;
+    print_clip_hi = 400;
+    local base = $top - ui_c_up[$slot];
+    local ox = $x + 1;
+    local i = ui_c_off[$slot];
+    local e = i + ui_c_cnt[$slot] - 1;
+    until i > e {
+        local k = ui_c_tok[i];
+        if k == "T" {
+            local tx = ui_c_tok[i + 1];
+            local ax = ox + ui_c_tok[i + 2];
+            local ty = base + ui_c_tok[i + 3];
+            local ts = ui_c_tok[i + 4];
+            add "T" to restex_debug;
+            add tx to restex_debug;
+            add ax to restex_debug;
+            add ty to restex_debug;
+            add ts to restex_debug;
+            add $style to restex_debug;
+            if rt_capture == 0 {
+                rt_style $style;
+                set_style $style;
+                print_text tx, ts, ax, ty + ts * 0.25;
+            }
+            i += 6;
+        } elif k == "L" {
+            rt_style $style;
+            rt_line ox + ui_c_tok[i + 1], base + ui_c_tok[i + 2], ox + ui_c_tok[i + 3], base + ui_c_tok[i + 4], ui_c_tok[i + 5];
+            i += 6;
+        } elif k == "F" {
+            rt_style $style;
+            rt_fence ox + ui_c_tok[i + 1], base + ui_c_tok[i + 2], ui_c_tok[i + 3], ui_c_tok[i + 4], ui_c_tok[i + 5], ui_c_tok[i + 6], ui_c_tok[i + 7];
+            i += 8;
+        } elif k == "G" {
+            local gn = ui_c_tok[i + 1];
+            local gx = ox + ui_c_tok[i + 2];
+            local gy = base + ui_c_tok[i + 3];
+            local gw = ui_c_tok[i + 4];
+            local gh = ui_c_tok[i + 5];
+            local gp = ui_c_tok[i + 6];
+            add "G" to restex_debug;
+            add gn to restex_debug;
+            add gx to restex_debug;
+            add gy to restex_debug;
+            add gw to restex_debug;
+            add gh to restex_debug;
+            add gp to restex_debug;
+            add $style to restex_debug;
+            if rt_capture == 0 {
+                rt_style $style;
+                set_style $style;
+                switch_costume gn;
+                set_size gp;
+                pen_up;
+                goto gx, gy;
+                stamp;
+            }
+            i += 8;
+        } else {
+            i += 1;
+        }
+    }
+    print_clip_on = saved_clip_on;
+    print_clip_lo = saved_clip_lo;
+    print_clip_hi = saved_clip_hi;
+}
+
+proc ui_layout_fit root, base_size, max_w, max_h {
+    local size = $base_size;
+    rt_root_size = $base_size;
+    rt_layout $root, size;
+    local w = rt_w[$root];
+    local h = rt_up[$root] + rt_dn[$root];
+    if w > $max_w and w > 0 {
+        size = size * $max_w / w;
+        if size < 8 { size = 8; }
+        rt_layout $root, size;
+        w = rt_w[$root];
+        h = rt_up[$root] + rt_dn[$root];
+    }
+    if h > $max_h and h > 0 {
+        size = size * $max_h / h;
+        if size < 8 { size = 8; }
+        rt_layout $root, size;
+        w = rt_w[$root];
+        h = rt_up[$root] + rt_dn[$root];
+    }
+    ui_math_size = size;
+    ui_math_w = w;
+    ui_math_h = h;
+    rt_height = h;
+}
+
 proc ui_measure_formula tex, base_size, max_w, max_h {
     ui_math_ok = 0;
     ui_math_w = 0;
     ui_math_h = 0;
     ui_math_size = $base_size;
-    local size = $base_size;
-    restex_measure_only $tex, size;
+    delete restex_debug;
+    rt_size = $base_size;
+    rt_track_depth = 0;
+    rt_fdepth = 0;
+    rt_frac_seen = 0;
+    rt_parse $tex;
     if length(rt_err) == 0 {
-        local w = rt_ew[rt_ret];
-        local h = rt_height;
-        if w > $max_w {
-            size = size * $max_w / w;
-            if size < 8 { size = 8; }
-            restex_measure_only $tex, size;
-            if length(rt_err) == 0 {
-                w = rt_ew[rt_ret];
-                h = rt_height;
-            }
-        }
-        if length(rt_err) == 0 and h > $max_h {
-            size = size * $max_h / h;
-            if size < 8 { size = 8; }
-            restex_measure_only $tex, size;
-            if length(rt_err) == 0 {
-                w = rt_ew[rt_ret];
-                h = rt_height;
-            }
-        }
-        if length(rt_err) == 0 {
-            ui_math_ok = 1;
-            ui_math_w = w;
-            ui_math_h = h;
-            ui_math_size = size;
-        }
+        ui_layout_fit rt_ret, $base_size, $max_w, $max_h;
+        ui_math_ok = 1;
     }
 }
 
@@ -815,7 +740,6 @@ proc restex_render_ui latex, size, x, top, style {
     if length(rt_err) == 0 {
         rt_root_size = $size;
         rt_layout rt_ret, $size;
-        rt_est_widths rt_ret;
         rt_height = rt_up[rt_ret] + rt_dn[rt_ret];
         local saved_clip_on = print_clip_on;
         local saved_clip_lo = print_clip_lo;
@@ -832,9 +756,67 @@ proc restex_render_ui latex, size, x, top, style {
 }
 
 proc ui_draw_formula_top tex, base_size, max_w, max_h, x, top_y, style {
+    local slot = ui_cache_find($tex, $base_size, $max_w, $max_h);
+    if slot > 0 {
+        ui_math_ok = 1;
+        ui_math_w = ui_c_w[slot];
+        ui_math_h = ui_c_h[slot];
+        ui_math_size = ui_c_size[slot];
+        ui_replay_slot slot, $x - 240, 180 - $top_y, $style;
+        return 0;
+    }
     ui_measure_formula $tex, $base_size, $max_w, $max_h;
     if ui_math_ok == 1 {
-        restex_render_ui $tex, ui_math_size, $x - 240, 180 - $top_y, $style;
+        local root = rt_ret;
+        local up = rt_up[root];
+        local saved_clip_on = print_clip_on;
+        local saved_clip_lo = print_clip_lo;
+        local saved_clip_hi = print_clip_hi;
+        rt_capture = 1;
+        rt_cap_fence = 0;
+        print_clip_on = 0;
+        delete restex_debug;
+        rt_draw root, 0, 0, 2;
+        rt_capture = 0;
+        print_clip_on = saved_clip_on;
+        print_clip_lo = saved_clip_lo;
+        print_clip_hi = saved_clip_hi;
+        local dst = 0;
+        if length(ui_c_tex) < 2 {
+            add "" to ui_c_tex;
+            add 0 to ui_c_bsize;
+            add 0 to ui_c_maxw;
+            add 0 to ui_c_maxh;
+            add 0 to ui_c_size;
+            add 0 to ui_c_w;
+            add 0 to ui_c_h;
+            add 0 to ui_c_up;
+            add 1 to ui_c_off;
+            add 0 to ui_c_cnt;
+            dst = length(ui_c_tex);
+        } else {
+            dst = ui_c_next;
+            ui_c_next = 3 - ui_c_next;
+            if length(ui_c_tok) + length(restex_debug) > 2000 {
+                ui_cache_compact (3 - dst);
+            }
+        }
+        ui_c_tex[dst] = $tex;
+        ui_c_bsize[dst] = $base_size;
+        ui_c_maxw[dst] = $max_w;
+        ui_c_maxh[dst] = $max_h;
+        ui_c_size[dst] = ui_math_size;
+        ui_c_w[dst] = ui_math_w;
+        ui_c_h[dst] = ui_math_h;
+        ui_c_up[dst] = up;
+        ui_c_off[dst] = length(ui_c_tok) + 1;
+        ui_c_cnt[dst] = length(restex_debug);
+        local ti = 1;
+        until ti > length(restex_debug) {
+            add restex_debug[ti] to ui_c_tok;
+            ti += 1;
+        }
+        ui_replay_slot dst, $x - 240, 180 - $top_y, $style;
     }
 }
 

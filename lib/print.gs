@@ -1,4 +1,6 @@
 var pr_out = 0;
+var cas_last_root = 0;
+var cas_have_root = false;
 
 list pr_parts;
 
@@ -47,11 +49,16 @@ func pr_func_name(k) {
 func pr_node_prec(id) {
     if $id == 0 {
         return 4;
+    } elif nd_kind[$id] == K.Num and nd_den[$id] != 1 {
+        return 2;
     } elif nd_kind[$id] == K.Add {
         return 1;
     } elif nd_kind[$id] == K.Mul {
         return 2;
-    } elif nd_kind[$id] == K.Pow or nd_kind[$id] == K.PowE {
+    } elif nd_kind[$id] == K.Pow {
+        if nd_num[$id] < 0 { return 2; }
+        return 3;
+    } elif nd_kind[$id] == K.PowE {
         return 3;
     } elif nd_kind[$id] == K.Cmp {
         return 1;
@@ -102,8 +109,11 @@ func pr_is_neg(id) {
     if $id == 0 {
         return false;
     }
-    if nd_kind[$id] == K.Num or nd_kind[$id] == K.Float {
+    if nd_kind[$id] == K.Num or nd_kind[$id] == K.Float or nd_kind[$id] == K.BigFloat {
         return nd_num[$id] < 0;
+    }
+    if nd_kind[$id] == K.Big {
+        return length(nd_txt[$id]) > 0 and nd_txt[$id][1] == "-";
     }
     if nd_kind[$id] == K.Mul {
         local x = $id;
@@ -111,7 +121,9 @@ func pr_is_neg(id) {
             x = nd_a[x];
         }
         local k = nd_kind[x];
-        return (k == K.Num or k == K.Float) and nd_num[x] < 0;
+        if (k == K.Num or k == K.Float or k == K.BigFloat) and nd_num[x] < 0 { return true; }
+        if k == K.Big and length(nd_txt[x]) > 0 and nd_txt[x][1] == "-" { return true; }
+        return false;
     }
     return false;
 }
@@ -288,9 +300,14 @@ proc pr_handle id {
     } elif nd_kind[$id] == K.Inf {
         if nd_num[$id] < 0 { pr_emit "-oo"; } else { pr_emit "oo"; }
     } elif nd_kind[$id] == K.Unknown {
-        pr_text ")";
-        pr_node nd_a[$id], 0;
-        pr_text nd_txt[$id] & "(";
+        local ua = nd_a[$id];
+        if nd_txt[$id] == "hold" and ua != 0 and nd_kind[ua] == K.Var and length(nd_txt[ua]) >= 3 and substr(nd_txt[ua], 1, 3) == "__h" and nd_num[ua] > 0 and nd_num[ua] <= length(hold_raw_txt) {
+            pr_emit "hold(" & hold_raw_txt[nd_num[ua]] & ")";
+        } else {
+            pr_text ")";
+            pr_node ua, 0;
+            pr_text nd_txt[$id] & "(";
+        }
     } elif nd_kind[$id] == K.Sgn {
         pr_text ")";
         pr_node nd_a[$id], 0;
@@ -349,7 +366,11 @@ proc pr_handle id {
                     add nd_a[f] to pr_den_facs;
                 } else {
                     local rp = new_node(K.Pow, nd_a[f], 0, eabs, 1, "");
-                    if rp != 0 { add rp to pr_den_facs; }
+                    if rp != 0 {
+                        nd_sig[rp] = "P(" & nd_sig[nd_a[f]] & "," & eabs & ")";
+                        nd_deg[rp] = nd_deg[nd_a[f]] * eabs;
+                        add rp to pr_den_facs;
+                    }
                 }
             } elif nd_kind[f] == K.PowE and nd_kind[nd_b[f]] == K.Num and nd_num[nd_b[f]] < 0 {
                 if nd_num[nd_b[f]] == -1 and nd_den[nd_b[f]] == 1 {
@@ -358,7 +379,9 @@ proc pr_handle id {
                     mk_num 0 - nd_num[nd_b[f]], nd_den[nd_b[f]];
                     local epos = mk_num;
                     local rq = new_node(K.PowE, nd_a[f], epos, 0, 1, "");
-                    if rq != 0 { add rq to pr_den_facs; }
+                    if rq != 0 {
+                        add rq to pr_den_facs;
+                    }
                 }
             } else {
                 add f to pr_num_facs;
@@ -371,26 +394,33 @@ proc pr_handle id {
             # (1/3*(x+1))/a prints as (x + 1)/(3*a).
             local coef_n = 1;
             local coef_d = 1;
+            local coef_ok = true;
             delete pr_num_keep;
             local nf = 1;
             until nf > length(pr_num_facs) {
                 local cf = pr_num_facs[nf];
-                if nd_kind[cf] == K.Num {
-                    coef_n = coef_n * nd_num[cf];
-                    coef_d = coef_d * nd_den[cf];
+                if coef_ok and nd_kind[cf] == K.Num {
+                    local ann = abs(nd_num[cf]);
+                    local andd = nd_den[cf];
+                    if (ann > 0 and abs(coef_n) > floor(1000000000 / ann)) or (andd > 0 and coef_d > floor(1000000000 / andd)) {
+                        coef_ok = false;
+                    } else {
+                        coef_n = coef_n * nd_num[cf];
+                        coef_d = coef_d * nd_den[cf];
+                    }
                 } else {
                     add cf to pr_num_keep;
                 }
                 nf++;
             }
-            if coef_d > 1 {
+            if coef_ok and coef_d > 1 {
                 local cg = gcd_i(coef_n, coef_d);
                 if cg > 1 {
                     coef_n = floor(coef_n / cg);
                     coef_d = floor(coef_d / cg);
                 }
             }
-            if coef_d > 1 and abs(coef_n) < 1000000000 and coef_d < 1000000000 {
+            if coef_ok and coef_d > 1 and abs(coef_n) < 1000000000 and coef_d < 1000000000 {
                 local num2 = 0;
                 if coef_n != 1 or length(pr_num_keep) == 0 {
                     mk_num coef_n, 1;

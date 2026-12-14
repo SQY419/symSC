@@ -1,15 +1,7 @@
 # pow2exp: rewrite every power a^b as e^(b*ln(a)).
-#
-# The rewrite is structural and keeps the exponential form: building the
-# result through mk_pow_expr would immediately collapse e^(b*ln(a)) back to
-# a^b (the arena does that on purpose), so the e^(...) node is created
-# directly here.
+# AST walker lives in lang/alg.sl; this file holds the raw PowE builder and
+# the shared alg_op() native bridge for lang/alg.sl.
 
-list p2e_val;
-list p2e_node;
-list p2e_state;
-
-# Build e^ex without folding it back to a power.
 func p2e_make_exp(ex) {
     if $ex == 0 { return 0; }
     if is_zero($ex) {
@@ -27,117 +19,298 @@ func p2e_make_exp(ex) {
 }
 
 func pow2exp_rewrite(root) {
-    if $root == 0 {
-        return 0;
-    }
-    delete p2e_val;
-    delete p2e_node;
-    delete p2e_state;
-    local i = 1;
-    until i > node_count {
-        add 0 to p2e_val;
-        i++;
-    }
-    local sp = 1;
-    add $root to p2e_node;
-    add 0 to p2e_state;
-    until sp == 0 or err != "" {
-        local n = p2e_node[sp];
-        local st = p2e_state[sp];
-        sp--;
-        if st == 0 {
-            sp++;
-            if sp > length(p2e_node) { add n to p2e_node; add 1 to p2e_state; }
-            else { p2e_node[sp] = n; p2e_state[sp] = 1; }
-            local k0 = nd_kind[n];
-            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE {
-                sp++;
-                if sp > length(p2e_node) { add nd_b[n] to p2e_node; add 0 to p2e_state; }
-                else { p2e_node[sp] = nd_b[n]; p2e_state[sp] = 0; }
-                sp++;
-                if sp > length(p2e_node) { add nd_a[n] to p2e_node; add 0 to p2e_state; }
-                else { p2e_node[sp] = nd_a[n]; p2e_state[sp] = 0; }
-            } elif k0 == K.Pow or k0 == K.Sqrt or k0 == K.Exp or k0 == K.Ln or k0 == K.Abs or (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Unknown {
-                sp++;
-                if sp > length(p2e_node) { add nd_a[n] to p2e_node; add 0 to p2e_state; }
-                else { p2e_node[sp] = nd_a[n]; p2e_state[sp] = 0; }
-            }
-        } else {
-            local k = nd_kind[n];
-            local r = n;
-            if k == K.Add {
-                mk_add p2e_val[nd_a[n]], p2e_val[nd_b[n]];
-                r = mk_add;
-            } elif k == K.Mul {
-                mk_mul p2e_val[nd_a[n]], p2e_val[nd_b[n]];
-                r = mk_mul;
-            } elif k == K.Pow {
-                local b = p2e_val[nd_a[n]];
-                if b != 0 and is_zero(b) == false and is_one(b) == false {
-                    if nd_num[n] == 0 {
-                        mk_num 1, 1;
-                        r = mk_num;
-                    } elif nd_num[n] == 1 and nd_den[n] == 1 {
-                        r = b;
-                    } else {
-                        mk_num nd_num[n], nd_den[n];
-                        local en = mk_num;
-                        mk_func K.Ln, b;
-                        local lb = mk_func;
-                        mk_mul en, lb;
-                        local ex = mk_mul;
-                        r = p2e_make_exp(ex);
-                    }
-                }
-            } elif k == K.PowE {
-                local b2 = p2e_val[nd_a[n]];
-                local e2 = p2e_val[nd_b[n]];
-                if b2 == 0 or e2 == 0 {
-                    r = n;
-                } elif nd_kind[b2] == K.E {
-                    mk_pow_expr b2, e2;
-                    r = mk_pow_expr;
-                } elif is_one(b2) {
-                    mk_num 1, 1;
-                    r = mk_num;
-                } elif is_zero(e2) {
-                    mk_num 1, 1;
-                    r = mk_num;
-                } elif is_one(e2) {
-                    r = b2;
-                } else {
-                    mk_func K.Ln, b2;
-                    local lb3 = mk_func;
-                    mk_mul e2, lb3;
-                    local ex2 = mk_mul;
-                    r = p2e_make_exp(ex2);
-                }
-            } elif k == K.Sqrt {
-                local b3 = p2e_val[nd_a[n]];
-                if b3 != 0 and is_one(b3) == false {
-                    mk_num 1, 2;
-                    local half = mk_num;
-                    mk_func K.Ln, b3;
-                    local lb4 = mk_func;
-                    mk_mul half, lb4;
-                    local ex3 = mk_mul;
-                    r = p2e_make_exp(ex3);
-                }
-            } elif k == K.Exp or k == K.Ln or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
-                mk_func k, p2e_val[nd_a[n]];
-                r = mk_func;
-            } elif k == K.Unknown {
-                mk_genfunc nd_txt[n], p2e_val[nd_a[n]];
-                r = mk_genfunc;
-            }
-            if err != "" {
-                return 0;
-            }
-            p2e_val[n] = r;
+    if $root == 0 { return 0; }
+    return vm_alg_run(1, $root, 0, 0);
+}
+
+func alg_op(op, a, b, c) {
+    local res = 0;
+    if $op == 1 {
+        mk_func $a, $b;
+        res = mk_func;
+    } elif $op == 2 {
+        new_func_raw $a, $b;
+        res = new_func_raw;
+    } elif $op == 3 {
+        mk_genfunc nd_txt[$a], $b;
+        res = mk_genfunc;
+    } elif $op == 4 {
+        res = p2e_make_exp($a);
+    } elif $op == 5 {
+        mk_undef;
+        res = mk_undef;
+    } elif $op == 6 {
+        if nd_sig[$a] == nd_sig[$b] { res = 1; }
+    } elif $op == 7 {
+        if $a == 1 {
+            local se = err; err = "";
+            expand_expr $b;
+            if err == "" and expand_expr != 0 { res = expand_expr; }
+            err = se;
+        } elif $a == 2 {
+            local se = err; err = "";
+            rules_simplify $b;
+            if err == "" and rules_simplify != 0 { res = rules_simplify; }
+            err = se;
+        } elif $a == 3 {
+            local se = err; err = "";
+            trig_simplify $b;
+            if err == "" and trig_simplify != 0 { res = trig_simplify; }
+            err = se;
+        } elif $a == 4 {
+            tg_special $b, $c;
+            res = tg_special;
+        } elif $a == 5 {
+            pc_has_var $b;
+            if pc_has_var { res = 1; }
+        } elif $a == 6 {
+            if cx_needs($b) { res = 1; }
+        } elif $a == 7 {
+            if is_big($b) { res = 1; }
+        } elif $a == 8 {
+            res = MAX_TRIG_MULT;
+        } elif $a == 9 {
+            if $b == 1 { tt_fast_even = true; } else { tt_fast_even = false; }
+        } elif $a == 10 {
+            local pn = new_node(K.Pi, 0, 0, 0, 1, "");
+            if pn != 0 { nd_sig[pn] = "PI"; nd_deg[pn] = 0; }
+            res = pn;
         }
+    } elif $op == 8 {
+        if $a == 1 { ctb_begin $b; res = 1; }
+        elif $a == 2 { ctb_add $b; res = 1; }
+        elif $a == 3 { ctb_end; res = ctb_out; }
+        elif $a == 4 { res = ct_elems[nd_num[$b] + $c - 1]; }
+        elif $a == 5 { if ctb_depth > 0 { ctb_depth--; } res = 0; }
+    } elif $op == 9 {
+        mk_cmp $a, $b, $c;
+        res = mk_cmp;
+    } elif $op == 10 {
+        tt_even_pow $a, $b, $c;
+        res = tt_even_pow;
+    } elif $op == 11 {
+        if $a == 1 {
+            rat_mul nd_num[$b], nd_den[$b], nd_num[$c], nd_den[$c];
+            if rok { mk_num rn, rd; res = mk_num; } else { res = $b; }
+        } elif $a == 2 {
+            sign_of $b;
+            res = sign_of;
+            if res == 4 and is_big($b) {
+                if length(nd_txt[$b]) > 0 and nd_txt[$b][1] == "-" { res = -1; } else { res = 1; }
+            } elif res == 4 and nd_kind[$b] == K.BigFloat {
+                if nd_num[$b] < 0 { res = -1; } elif nd_num[$b] > 0 { res = 1; }
+            }
+        } elif $a == 3 {
+            mk_num nd_num[$b], 2 * nd_den[$b];
+            res = mk_num;
+        }
+    } elif $op == 20 {
+        res = ra_try_add_terms($a, $b);
+    } elif $op == 21 {
+        res = ra_cmp_zero_pair($a, $b, $c);
+    } elif $op == 30 {
+        apart_set_content $a, $b;
+        res = 1;
+    } elif $op == 31 {
+        if $a == 1 { res = apart_cn; }
+        elif $a == 2 { res = apart_cd; }
+        elif $a == 3 { res = length(irr_soln); }
+        elif $a == 4 { res = irr_colfi[$b]; }
+        elif $a == 5 { res = irr_colk[$b]; }
+        elif $a == 6 { res = irr_colx[$b]; }
+        elif $a == 7 { res = irr_soln[$b]; }
+        elif $a == 8 { res = length(irr_fac); }
+        elif $a == 9 { res = irr_fac[$b]; }
+        elif $a == 10 { res = irr_fmult[$b]; }
+        elif $a == 11 { res = irr_fdeg[$b]; }
+        elif $a == 12 { res = irr_part_ast; }
+        elif $a == 13 { res = apart_neg; }
+        elif $a == 14 { apart_neg = $b; res = $b; }
+    } elif $op == 32 {
+        apart_chain $a, $b;
+        res = apart_chain;
+    } elif $op == 33 {
+        if irr_fdeg[$a] < irr_fdeg[$b] or (irr_fdeg[$a] == irr_fdeg[$b] and (nd_sig[irr_fac[$a]] < nd_sig[irr_fac[$b]] or (nd_sig[irr_fac[$a]] == nd_sig[irr_fac[$b]] and $a < $b))) {
+            res = 1;
+        }
+    } elif $op == 34 {
+        rat_div nd_num[$a], nd_den[$a], apart_cn, apart_cd;
+        if rok == false or err != "" {
+            if err == "" { set_err "部分分式系数溢出"; }
+        } else {
+            mk_num rn, rd;
+            if mk_num == 0 or err != "" {
+                if err == "" { set_err "部分分式构造失败"; }
+            } else {
+                res = mk_num;
+            }
+        }
+    } elif $op == 35 {
+        if err == "" {
+            if $a == 1 { set_err "部分分式构造失败"; }
+            elif $a == 2 { set_err "部分分式化简失败"; }
+            else { set_err "部分分式累加溢出"; }
+        }
+    } elif $op == 36 {
+        err = "";
+        local src = integ_combine($a);
+        if src == 0 or err != "" { err = ""; src = $a; }
+        res = src;
+    } elif $op == 37 {
+        if $a == 1 { mk_mul $b, $c; res = mk_mul; } else { mk_add $b, $c; res = mk_add; }
+    } elif $op >= 40 and $op < 60 {
+        res = sqt_op($op - 40, $a, $b, $c);
+    } elif $op == 60 {
+        cx_or = $a; cx_oi = $b; res = 1;
+    } elif $op == 61 {
+        if $a == 1 { res = cx_or; } else { res = cx_oi; }
+    } elif $op == 62 {
+        if $a == 1 { if cx_needs($b) { res = 1; } }
+        elif $a == 2 { res = cx_real_sign($b); }
+        elif $a == 3 { res = cx_neg_clean($b); }
+        elif $a == 4 { res = cx_trig_node($b, $c); }
+        elif $a == 5 { if $b == 1 { cx_arg_ok = true; } else { cx_arg_ok = false; } res = 1; }
+        elif $a == 6 { if cx_arg_ok { res = 1; } }
+        elif $a == 7 { cx_pr = $b; cx_pi = $c; cx_pok = true; res = 1; }
+    } elif $op == 63 {
+        if $a == 1 { ap_bf_from_parts $b, $c; res = ap_bf_from_parts; }
+        elif $a == 2 { ap_big $b; res = ap_big; }
+        elif $a == 3 { mk_bigfloat $b; res = mk_bigfloat; }
+        elif $a == 4 { mk_bf_add $b, $c; res = mk_bf_add; }
+        elif $a == 5 { bf_parts $b, 2; if is_finite_num(bf_m2) { res = 1; } }
+        elif $a == 6 { bf_parts $b, 1; if is_finite_num(bf_m1) and is_finite_num(bf_e1) { res = 1; } }
+        elif $a == 7 {
+            if $b == 1 { res = bf_m1; }
+            elif $b == 2 { res = bf_e1; }
+            elif $b == 3 { res = bf_es1; }
+            elif $b == 4 { res = bf_m2; }
+            else { res = bf_es2; }
+        }
+        elif $a == 8 { res = int_str($b); }
+        elif $a == 10 { res = $b & fmt_zeros($c); }
+        elif $a == 11 { res = substr($b, 1, $c); }
+        elif $a == 12 { res = substr($b, $c, length($b)); }
+        elif $a == 13 {
+            if $c == 1 { res = bi_norm($b); }
+            elif $c == 2 { if length($b) > 0 and $b[1] == "-" { res = 1; } }
+            elif $c == 3 {
+                if length($b) > 0 {
+                    local lc = $b[length($b)];
+                    if lc == "1" or lc == "3" or lc == "5" or lc == "7" or lc == "9" { res = 1; }
+                }
+            }
+            elif $c == 4 { res = "-" & $b; }
+            elif $c == 5 { if is_safe_int_str($b) { res = 1; } }
+            else { res = $b + 0; }
+        }
+        elif $a == 14 {
+            if $c == 1 { ap_float_to_frac $b; res = ap_fn_str; }
+            else { res = ap_fd_str; }
+        }
+        elif $a == 15 { eval_func $b, $c; if err == "" { ap_bf_from_parts eval_func, 0; res = ap_bf_from_parts; } }
+        elif $a == 16 { if is_big($b) { res = 1; } }
+        elif $a == 17 { if is_bigfrac($b) { res = 1; } }
+        elif $a == 18 { if is_container($b) { res = 1; } }
+        elif $a == 20 { local capp = cx_approx_node($b); if err == "" and capp != 0 { res = capp; } elif err == "" { set_err "无法求数值近似"; } }
+        elif $a == 22 { ap_bf_from_parts_str $b, $c; res = ap_bf_from_parts_str; }
+        elif $a == 23 { res = new_node(K.E, 0, 0, 0, 1, ""); }
+        elif $a == 24 {
+            if $c == 1 { mk_bigfloat ("-1e" & $b); } else { mk_bigfloat ("1e" & $b); }
+            res = mk_bigfloat;
+        }
+        else {
+            local qv = ($b & "e" & int_str($c)) + 0;
+            if not is_finite_num(qv) { set_err "数值结果不是有限数"; res = 0; }
+            else { res = qv; }
+        }
+    } elif $op == 64 {
+        if $a == 1 {
+            if $b == 1 { set_err "数值不是有限数"; }
+            elif $b == 2 { set_err "sqrt 的定义域错误"; }
+            elif $b == 3 { set_err "ln 的定义域错误"; }
+            elif $b == 4 { set_err "log 的定义域错误"; }
+            elif $b == 5 { set_err "指数过大"; }
+            elif $b == 6 { set_err "零的负次幂无定义"; }
+            elif $b == 7 { set_err "负数的非整数次幂需要复数"; }
+            elif $b == 8 { set_err "asin 的定义域错误"; }
+            elif $b == 9 { set_err "acos 的定义域错误"; }
+            elif $b == 10 { set_err "除数为零"; }
+            else { set_err "数值结果不是有限数"; }
+        } elif $a == 2 {
+            err = "";
+            ev_strict_underflow = true;
+            eval_expr $b;
+            ev_strict_underflow = false;
+            if err == "" {
+                if is_finite_num(eval_expr) { res = new_float(eval_expr); } else { res = -2; }
+            } elif err == "数值结果不是有限数" {
+                err = ""; res = -2;
+            }
+        } elif $a == 3 {
+            if nd_kind[$b] == K.Var and substr(nd_txt[$b], 1, 5) == "sqrt(" and find_char(nd_txt[$b], "/") > 0 {
+                local st = nd_txt[$b];
+                local sp1 = find_char(st, "(");
+                local sp2 = find_char(st, ")");
+                ap_str_sci substr(st, sp1 + 1, sp2 - 1);
+                ap_tmp_mn = ap_sci_m; ap_tmp_en = ap_sci_e;
+                ap_str_sci substr(st, sp2 + 2, length(st));
+                res = 1;
+            }
+        } elif $a == 5 {
+            if $b == 1 { res = ap_sci_m; }
+            elif $b == 2 { res = ap_sci_e; }
+            elif $b == 3 { res = ap_tmp_mn; }
+            else { res = ap_tmp_en; }
+        } elif $a == 6 { res = new_float($b); }
+        elif $a == 7 { local qv = (fmt_dec($b) & "e" & int_str($c)) + 0; if is_finite_num(qv) { res = new_float(qv); } }
+        elif $a == 8 {
+            if $b == 1 { res = sqrt($c); }
+            elif $b == 2 { res = ln($c); }
+            elif $b == 3 { res = log($c); }
+            elif $b == 4 { res = round($c); }
+            elif $b == 5 { if is_finite_num($c) { res = 1; } }
+            elif $b == 6 { res = sin($c); }
+            elif $b == 7 { res = cos($c); }
+            elif $b == 8 { res = floor($c); }
+            else { res = antiln($c); }
+        } elif $a == 9 { mk_cmp $b, $c, nd_num[ap_tmp_cn]; res = mk_cmp; }
+        elif $a == 10 { ap_tmp_cn = $b; res = 1; }
+        elif $a == 11 { mk_genfunc nd_txt[$b], $c; res = mk_genfunc; }
+        else { mk_func $b, $c; res = mk_func; }
+    } elif $op == 65 {
+        if $a == 1 { ig_ok = true; ig_converged = true; ig_vname = norm_ident($b); env_clear; delete ig_lo; delete ig_hi; delete ig_dep; ig_sp = 0; res = 1; }
+        elif $a == 2 {
+            if $b == 1 { res = ig_lo0; }
+            elif $b == 2 { res = ig_hi0; }
+            elif $b == 3 { res = ig_mode; }
+            elif $b == 4 { res = ig_ta; }
+            elif $b == 5 { res = ig_tb; }
+            elif $b == 6 { res = ig_wk0; }
+            else { res = ig_sp; }
+        } elif $a == 3 {
+            if $b == 1 { res = ig_x[$c]; }
+            elif $b == 2 { res = ig_wk[$c]; }
+            else { res = ig_wg[$c]; }
+        } elif $a == 4 {
+            ig_sp++;
+            if ig_sp > length(ig_lo) { add $b to ig_lo; add $c to ig_hi; add ig_tmp_d to ig_dep; }
+            else { ig_lo[ig_sp] = $b; ig_hi[ig_sp] = $c; ig_dep[ig_sp] = ig_tmp_d; }
+            res = 1;
+        } elif $a == 5 { ig_tmp_d = $b; res = 1; }
+        elif $a == 6 { ig_cur_l = ig_lo[ig_sp]; ig_cur_h = ig_hi[ig_sp]; ig_cur_d = ig_dep[ig_sp]; ig_sp--; res = 1; }
+        elif $a == 7 {
+            if $b == 1 { res = ig_cur_l; }
+            elif $b == 2 { res = ig_cur_h; }
+            elif $b == 3 { res = ig_cur_d; }
+            elif $b == 4 { res = ig_panel_k; }
+            else { res = ig_panel_err; }
+        } elif $a == 8 {
+            env_set ig_vname, $c; err = ""; eval_expr $b;
+            if err != "" { err = ""; ig_eval_ok = false; res = 0; }
+            else { ig_eval_ok = is_finite_num(eval_expr); if ig_eval_ok { res = eval_expr; } else { res = 0; } }
+        } elif $a == 9 { if ig_eval_ok { res = 1; } }
+        elif $a == 10 { if $b == 0 { ig_ok = false; } if $c == 0 { ig_converged = false; } env_clear; res = 1; }
+        else { ig_panel_k = $b; ig_panel_err = $c; res = 1; }
     }
-    if err != "" {
-        return 0;
-    }
-    return p2e_val[$root];
+    return res;
 }

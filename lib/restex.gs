@@ -464,7 +464,11 @@ func rt_node_class(id) {
         if rt_kind[b] == RT_BIGOP { return RC_OP; }
         return RC_ORD;
     }
-    if k == RT_TEXT and length(rt_txt[$id]) == 1 { return rt_char_class(rt_txt[$id]); }
+    if k == RT_TEXT {
+        local t = rt_txt[$id];
+        if length(t) == 1 { return rt_char_class(t); }
+        if t == "!=" or t == "<=" or t == ">=" or t == "==" { return RC_REL; }
+    }
     return RC_ORD;
 }
 
@@ -517,18 +521,33 @@ proc rt_add_run str, row {
     local buf = "";
     until i > n {
         local ch = $str[i];
-        if ch == " " {
+        local op2 = "";
+        if i < n { op2 = ch & $str[i + 1]; }
+        if op2 == "!=" or op2 == "<=" or op2 == ">=" or op2 == "==" {
+            if length(buf) > 0 {
+                rt_new RT_TEXT, buf, 0, 0, 0;
+                rt_add_spaced rt_ret, $row;
+                buf = "";
+            }
+            rt_new RT_TEXT, op2, 0, 0, 0;
+            rt_add_spaced rt_ret, $row;
+            i += 2;
+        } elif ch == " " {
             i += 1;
         } elif rt_char_class(ch) == RC_ORD {
             buf &= ch;
             i += 1;
         } else {
             local glued = false;
-            if ch == "-" and length(buf) >= 2 {
+            if (ch == "-" or ch == "+") and length(buf) >= 2 {
                 local pc = buf[length(buf)];
                 local pc2 = buf[length(buf) - 1];
-                # keep a numeric exponent together: 1.5e-5 is one number
-                if (pc == "e" or pc == "E") and (pc2 in "0123456789") { glued = true; }
+                # keep a numeric exponent together: 1.5e-5, 1.5e+20, 1.e-5
+                if (pc == "e" or pc == "E") and (pc2 in "0123456789.") {
+                    if pc2 != "." or (length(buf) >= 3 and (buf[length(buf) - 2] in "0123456789")) {
+                        glued = true;
+                    }
+                }
             }
             if glued {
                 buf &= ch;
@@ -612,18 +631,16 @@ proc rt_parse_script_single {
         rt_adv 1;
         ch = rt_at();
     }
-    # x^sin(x): the exponent is the whole call, not "sin" plus a "(x)" outside.
+    # x^sin(x) / 2^sin(1/2): parse argument brackets recursively so \frac, \pi, etc. render in 2D.
     if ch == "(" and length(txt) > 0 {
-        local depth = 0;
-        local done = false;
-        until rt_i > rt_len or done {
-            local c2 = rt_at();
-            txt &= c2;
-            if c2 == "(" { depth += 1; }
-            elif c2 == ")" { depth -= 1; }
-            rt_adv 1;
-            if depth == 0 { done = true; }
-        }
+        rt_new RT_ROW, 0, 0, 0, 0;
+        add rt_ret to rt_pstack;
+        rt_add_run txt, rt_pstack[length(rt_pstack)];
+        rt_parse_paren_fence "(";
+        rt_add_spaced rt_ret, rt_pstack[length(rt_pstack)];
+        rt_ret = rt_pstack[length(rt_pstack)];
+        delete rt_pstack[length(rt_pstack)];
+        return 0;
     }
     if length(txt) == 0 and rt_i <= rt_len {
         txt = rt_at();
@@ -924,16 +941,17 @@ proc rt_paren_arc px, by, up, dn, dir, s {
 # Source metrics of the ( ) glyphs inside their 24.32 x 45.344 costume box.
 var rt_root_size = 45;
 var rt_paren_inkh = 29.03;
+var rt_paren_boxh = 45.344;
 var rt_paren_inkdx = 1.38;
 
 # How many glyph heights the parenthesis should span: 1 = plain glyph,
 # 2/3 = the tall costumes, 0 = taller than that (drawn with the pen).
 func rt_paren_k(ch, sz) {
-    # A plain text line (plus the bars' overshoot) must not stretch: the
-    # thresholds are in ems of ink height.
-    if $ch <= $sz * 0.45 { return 1; }
-    if $ch <= $sz * 0.90688 { return 2; }
-    if $ch <= $sz * 1.36 { return 3; }
+    # Thresholds tuned so single-line keeps 1x, single superscript through single-level
+    # fraction stays on uniform 2x parenL2/parenR2, and double fractions use 3x.
+    if $ch <= $sz * 0.44 { return 1; }
+    if $ch <= $sz * 1.08 { return 2; }
+    if $ch <= $sz * 1.62 { return 3; }
     return 0;
 }
 
@@ -1103,8 +1121,8 @@ proc rt_layout id, size {
         }
         if pk >= 2 {
             rt_w[$id] = rt_w[rt_a[$id]] + $size * 0.44;
-            rt_up[$id] = rt_up[rt_a[$id]] + $size * 0.06;
-            rt_dn[$id] = rt_dn[rt_a[$id]] + $size * 0.06;
+            rt_up[$id] = rt_up[rt_a[$id]] + $size * 0.03;
+            rt_dn[$id] = rt_dn[rt_a[$id]] + $size * 0.03;
         } elif pk == 0 or pch > $size {
             rt_w[$id] = rt_w[rt_a[$id]] + $size * 0.48;
             rt_up[$id] = rt_up[rt_a[$id]] + $size * 0.07;
@@ -1595,9 +1613,12 @@ proc rt_draw id, x, base, style {
         if pk >= 2 {
             rt_draw rt_a[$id], $x + rt_sz[$id] * 0.22, $base, $style;
             if rt_ghost == 0 {
-                pk = rt_paren_k(rt_up[rt_a[$id]] + rt_dn[rt_a[$id]], rt_sz[$id]);
-                local inkh = rt_up[$id] + rt_dn[$id];
-                local pp = inkh * 100 / (rt_paren_inkh * pk);
+                local body_h = rt_up[rt_a[$id]] + rt_dn[rt_a[$id]];
+                pk = rt_paren_k(body_h, rt_sz[$id]);
+                # Match line-box height against SVG costume box height (rt_paren_boxh),
+                # eliminating the 1.56x box-vs-ink bloat while keeping a 1.5x ink floor for 2x superscripts.
+                local pp = body_h * 100 / (rt_paren_boxh * pk);
+                if pk == 2 and pp < rt_sz[$id] * 0.75 { pp = rt_sz[$id] * 0.75; }
                 local cy = $base + (rt_up[$id] - rt_dn[$id]) / 2;
                 local bx = $x + rt_sz[$id] * 0.11 - rt_paren_inkdx * pp / 100;
                 local bxr = $x + rt_w[$id] - rt_sz[$id] * 0.11 + rt_paren_inkdx * pp / 100;
@@ -1811,6 +1832,15 @@ proc restex_measure_only latex, size {
 }
 
 proc restex_measure latex, size {
+    local hit = rt_cache_find($latex, $size);
+    if hit > 0 {
+        rt_err = "";
+        rt_height = rl_hgt[hit];
+        rt_ret = 1;
+        delete rt_ew;
+        add rl_wid[hit] to rt_ew;
+        return 0;
+    }
     restex_measure_only $latex, $size;
     if length(rt_err) == 0 {
         rt_cache_save $latex, $size, rt_ret, rt_ew[rt_ret], rt_height, rt_up[rt_ret];
@@ -1841,10 +1871,30 @@ proc rt_cache_clear {
     rl_total = 0;
 }
 
+# Exact string equality (case-sensitive & safe for >2^53 numeric strings).
+func rt_str_exact_eq(a, b) {
+    local la = length($a);
+    if la != length($b) { return false; }
+    if ("#" & $a) != ("#" & $b) { return false; }
+    local i = 1;
+    until i > la {
+        local c1 = $a[i];
+        local c2 = $b[i];
+        if c1 >= "a" and c1 <= "z" {
+            switch_costume c1;
+            local n1 = costume_number();
+            switch_costume c2;
+            if costume_number() != n1 { return false; }
+        }
+        i += 1;
+    }
+    return true;
+}
+
 func rt_cache_find(tex, size) {
     local i = 1;
     until i > length(rl_tex) {
-        if rl_tex[i] == $tex and rl_size[i] == $size { return i; }
+        if rl_size[i] == $size and rt_str_exact_eq(rl_tex[i], $tex) { return i; }
         i += 1;
     }
     return 0;
@@ -1867,7 +1917,7 @@ proc rt_cache_save latex, size, root, wid, hgt, up {
     print_clip_hi = prev_clip_hi;
     if length(rl_tex) > 0 {
         local dup = rt_cache_find($latex, $size);
-        if dup > 0 { rt_cache_clear; }
+        if dup > 0 { return 0; }
     }
     add $latex to rl_tex;
     add $size to rl_size;

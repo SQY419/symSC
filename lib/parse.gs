@@ -4,6 +4,7 @@ list os_text;
 var os_count = 0;
 
 list out_stack;
+list out_cmp_acc;
 var out_count = 0;
 
 list cs_type;
@@ -175,8 +176,10 @@ proc push_out id {
     out_count++;
     if out_count > length(out_stack) {
         add $id to out_stack;
+        add -1 to out_cmp_acc;
     } else {
         out_stack[out_count] = $id;
+        out_cmp_acc[out_count] = -1;
     }
 }
 
@@ -216,6 +219,7 @@ proc apply_bin op {
     if out_count < 2 {
         set_err "运算符缺少操作数";
     } else {
+        local left_acc = out_cmp_acc[out_count - 1];
         local b = out_stack[out_count];
         out_count--;
         local a = out_stack[out_count];
@@ -276,7 +280,7 @@ proc apply_bin op {
             local mv = mod_nodes(a, b);
             if err == "" { push_out mv; }
         } elif $op == "/" {
-            if is_big(a) and is_big(b) {
+            if is_big(a) and is_big(b) and nd_txt[b] != "0" {
                 bi_div_str nd_txt[a], nd_txt[b];
                 local bq = bi_div_q;
                 bi_mod_str nd_txt[a], nd_txt[b];
@@ -291,6 +295,15 @@ proc apply_bin op {
             } elif is_zero(b) {
                 if nd_kind[a] == K.Num and nd_num[a] != 0 {
                     if nd_num[a] < 0 { mk_inf -1; } else { mk_inf 1; }
+                    push_out mk_inf;
+                } elif is_big(a) and nd_txt[a] != "0" {
+                    if nd_txt[a][1] == "-" { mk_inf -1; } else { mk_inf 1; }
+                    push_out mk_inf;
+                } elif (nd_kind[a] == K.Float or nd_kind[a] == K.BigFloat) and nd_num[a] != 0 {
+                    if nd_num[a] < 0 { mk_inf -1; } else { mk_inf 1; }
+                    push_out mk_inf;
+                } elif nd_kind[a] == K.Pi or nd_kind[a] == K.E {
+                    mk_inf 1;
                     push_out mk_inf;
                 } else {
                     mk_undef;
@@ -316,7 +329,19 @@ proc apply_bin op {
             if $op == ">" { oc = 1; }
             elif $op == "==" { oc = 2; }
             mk_cmp a, b, oc;
-            push_out mk_cmp;
+            local cres = mk_cmp;
+            if left_acc != -1 {
+                if left_acc == 0 or (cres != 0 and nd_kind[cres] == K.Bool and nd_num[cres] == 0) {
+                    mk_bool 0;
+                    push_out mk_bool;
+                } elif left_acc == 1 and cres != 0 and nd_kind[cres] == K.Bool {
+                    push_out cres;
+                } else {
+                    set_err "不支持连续比较";
+                }
+            } else {
+                push_out cres;
+            }
         } else {
             set_err "未知运算符 " & $op;
         }
@@ -694,23 +719,17 @@ proc close_makelist {
         if fa_bvar != "" {
             bound_pop;
         }
-        if err == "" {
-            local closed_depth = fa_depth;
-            fa_depth--;
-            if fa_depth > 0 {
-                fa_data = fa_sdata[closed_depth];
-                fa_base = fa_sbase[closed_depth];
-                fa_name = fa_sname[closed_depth];
-                fa_bvar = fa_sbvar[closed_depth];
-                fa_active = true;
-            } else {
-                fa_bvar = "";
-                fa_active = false;
-            }
+        local closed_depth = fa_depth;
+        fa_depth--;
+        if fa_depth > 0 {
+            fa_data = fa_sdata[closed_depth];
+            fa_base = fa_sbase[closed_depth];
+            fa_name = fa_sname[closed_depth];
+            fa_bvar = fa_sbvar[closed_depth];
+            fa_active = true;
         } else {
             fa_bvar = "";
-            fa_depth--;
-            fa_active = fa_depth > 0;
+            fa_active = false;
         }
     }
 }
@@ -729,6 +748,7 @@ proc parse_tokens {
     delete os_text;
     os_count = 0;
     delete out_stack;
+    delete out_cmp_acc;
     out_count = 0;
     parse_ok = true;
     cs_depth = 0;
@@ -818,12 +838,26 @@ proc parse_tokens {
                     prec = 1;
                 }
                 local popping = true;
-                until os_count == 0 or popping == false {
+                until os_count == 0 or popping == false or err != "" {
                     local tt = os_type[os_count];
                     if tt == 1 or tt == 2 {
                         local tp = os_prec[os_count];
                         if tp > prec or (tp == prec and op != "^") {
-                            pop_apply;
+                            if prec == 1 and tt == 1 and tp == 1 and out_count >= 2 {
+                                local chain_rhs = out_stack[out_count];
+                                pop_apply;
+                                if err == "" and out_count >= 1 {
+                                    local res1 = out_stack[out_count];
+                                    local acc1 = 2;
+                                    if res1 != 0 and nd_kind[res1] == K.Bool {
+                                        acc1 = nd_num[res1];
+                                    }
+                                    out_stack[out_count] = chain_rhs;
+                                    out_cmp_acc[out_count] = acc1;
+                                }
+                            } else {
+                                pop_apply;
+                            }
                         } else {
                             popping = false;
                         }

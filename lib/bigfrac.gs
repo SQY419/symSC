@@ -27,7 +27,7 @@ proc bnf_reduce n, d {
 
 proc normalize_big_fraction root {
     normalize_big_fraction = 0;
-    if nd_kind[$root] != K.Mul { normalize_big_fraction = 0; }
+    if not arena_has_big or nd_kind[$root] != K.Mul { normalize_big_fraction = 0; }
     else {
         delete bnf_stk; delete bnf_facs;
         local sp = 0;

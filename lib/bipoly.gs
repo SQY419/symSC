@@ -315,57 +315,12 @@ proc bp_mod_matrix target, p {
 list bp_mn;
 list bp_rm;
 
-proc bp_eval_y target, a, p, n {
-    # univariate coefficients in x, length n, into bp_ev
-    delete bp_ev;
-    local i = 0;
-    until i >= $n {
-        add 0 to bp_ev;
-        i++;
-    }
-    local mx = bp_ax;
-    local my = bp_ay;
-    if $target == 2 {
-        mx = bp_bx;
-        my = bp_by;
-    }
-    i = 0;
-    until i > mx {
-        local j = 0;
-        local val = 0;
-        local ap = 1;
-        until j > my {
-            local idx = i * (my + 1) + j + 1;
-            local c = 0;
-            if $target == 1 {
-                c = bp_an[idx];
-            } else {
-                c = bp_bn[idx];
-            }
-            val = bp_mod(val + c * ap, $p);
-            ap = bp_mod(ap * $a, $p);
-            j++;
-        }
-        bp_ev[i + 1] = val;
-        i++;
-    }
-}
-
 # ---------- univariate gcd over F_p ----------
 
 list ug_a;
 list ug_b;
 list ug_r;
 list ug_g;
-
-proc ug_copy_a src {
-    delete ug_a;
-    local i = 1;
-    until i > length($src) {
-        add $src[i] to ug_a;
-        i++;
-    }
-}
 
 proc ug_copy_b src {
     delete ug_b;
@@ -392,8 +347,10 @@ proc ug_gcd_mod n, p {
     until db < 0 or ug_b[db + 1] != 0 {
         db--;
     }
+    local maxs = ($n + 2) * ($n + 2);
+    if maxs < 400 { maxs = 400; }
     local steps = 0;
-    until db < 0 or steps > 200 or bp_ok == false {
+    until db < 0 or steps > maxs or bp_ok == false {
         delete ug_r;
         i = 1;
         until i > $n {
@@ -404,7 +361,7 @@ proc ug_gcd_mod n, p {
         local lb = ug_b[db + 1];
         bp_inv lb, $p;
         local ilb = bp_inv;
-        until dr < db or dr < 0 or steps > 400 {
+        until dr < db or dr < 0 or steps > maxs {
             local lr = ug_r[dr + 1];
             local f = bp_mod(lr * ilb, $p);
             local shift = dr - db;
@@ -436,6 +393,10 @@ proc ug_gcd_mod n, p {
         }
         db = dr;
         steps++;
+    }
+    if db >= 0 {
+        bp_ok = false;
+        return 0;
     }
     # normalize a monic
     if da >= 0 {
@@ -1401,17 +1362,40 @@ proc bp_normalize_quot_pair {
             }
             xi--;
         }
-        local g_num = gcd_s + 0;
-        if dsign < 0 { g_num = -g_num; }
-        i = 1;
-        until i > len1 {
-            if bp_num_qn[i] != 0 { bp_num_qn[i] = bp_num_qn[i] / g_num; }
-            i++;
-        }
-        i = 1;
-        until i > len2 {
-            if bp_den_qn[i] != 0 { bp_den_qn[i] = bp_den_qn[i] / g_num; }
-            i++;
+        if is_safe_int_str(gcd_s) {
+            local g_num = gcd_s + 0;
+            if dsign < 0 { g_num = -g_num; }
+            i = 1;
+            until i > len1 {
+                if bp_num_qn[i] != 0 { bp_num_qn[i] = bp_num_qn[i] / g_num; }
+                i++;
+            }
+            i = 1;
+            until i > len2 {
+                if bp_den_qn[i] != 0 { bp_den_qn[i] = bp_den_qn[i] / g_num; }
+                i++;
+            }
+        } else {
+            i = 1;
+            until i > len1 {
+                if bp_num_qn[i] != 0 {
+                    bi_div_str bp_num_qn[i] & "", gcd_s;
+                    local qn1 = bi_div_str + 0;
+                    if dsign < 0 { qn1 = -qn1; }
+                    bp_num_qn[i] = qn1;
+                }
+                i++;
+            }
+            i = 1;
+            until i > len2 {
+                if bp_den_qn[i] != 0 {
+                    bi_div_str bp_den_qn[i] & "", gcd_s;
+                    local qn2 = bi_div_str + 0;
+                    if dsign < 0 { qn2 = -qn2; }
+                    bp_den_qn[i] = qn2;
+                }
+                i++;
+            }
         }
     }
 }
@@ -1430,6 +1414,21 @@ proc bp_q_div target {
     if $target == 2 {
         ax = bp_bx;
         ay = bp_by;
+    }
+    local zero_div = false;
+    if ax == 0 and ay == 0 {
+        if ($target == 1 and bp_an[1] == 0) or ($target == 2 and bp_bn[1] == 0) {
+            zero_div = true;
+        }
+    }
+    if zero_div {
+        bp_qx = 0;
+        bp_qy = 0;
+        delete bp_qn;
+        delete bp_qd;
+        add 0 to bp_qn;
+        add 1 to bp_qd;
+        return 0;
     }
     if bp_gx > ax or bp_gy > ay {
         bp_ok = false;
@@ -1459,9 +1458,12 @@ proc bp_q_div target {
             }
             i++;
         }
+        local maxs = (ax + 1) * (ay + 1) + 1;
+        if maxs < 400 { maxs = 400; }
         local steps = 0;
         local ok = true;
-        until steps > 400 or ok == false {
+        local done_zero = false;
+        until done_zero or steps > maxs or ok == false {
             local ri = -1;
             local rj = -1;
             local x = ax;
@@ -1477,7 +1479,7 @@ proc bp_q_div target {
                 x--;
             }
             if ri < 0 {
-                steps = 1000;
+                done_zero = true;
             } else {
                 local gi = -1;
                 local gj = -1;
@@ -1542,7 +1544,7 @@ proc bp_q_div target {
                 }
             }
         }
-        if ok == false {
+        if ok == false or done_zero == false {
             bp_ok = false;
         }
     }
@@ -1945,6 +1947,43 @@ proc bp_gcd_q {
     bp_trim_xy 1;
     bp_trim_xy 2;
     if bp_ok == false {
+        bp_restore_inputs;
+        return 0;
+    }
+    local a_zero = (bp_ax == 0 and bp_ay == 0 and bp_an[1] == 0);
+    local b_zero = (bp_bx == 0 and bp_by == 0 and bp_bn[1] == 0);
+    if a_zero and b_zero {
+        bp_gx = 0;
+        bp_gy = 0;
+        delete bp_gn;
+        delete bp_gd;
+        add 0 to bp_gn;
+        add 1 to bp_gd;
+        bp_restore_inputs;
+        return 0;
+    }
+    if a_zero or b_zero {
+        delete bp_gn;
+        delete bp_gd;
+        local zi = 1;
+        if a_zero {
+            bp_gx = bp_bx;
+            bp_gy = bp_by;
+            until zi > length(bp_bn) {
+                add bp_bn[zi] to bp_gn;
+                add bp_bd[zi] to bp_gd;
+                zi++;
+            }
+        } else {
+            bp_gx = bp_ax;
+            bp_gy = bp_ay;
+            until zi > length(bp_an) {
+                add bp_an[zi] to bp_gn;
+                add bp_ad[zi] to bp_gd;
+                zi++;
+            }
+        }
+        bp_g_monic;
         bp_restore_inputs;
         return 0;
     }

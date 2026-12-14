@@ -33,25 +33,33 @@ proc ex_rebuild n {
         if nd_kind[a] == K.Num and nd_num[a] == 0 {
             mk_num 1, 1; ex_rebuild = mk_num;
         } else { mk_func K.Exp, a; ex_rebuild = mk_func; }
-    } elif k == K.Ln {
+    } elif k == K.Ln or k == K.Log {
         local a = ex_val[nd_a[$n]];
-        if nd_kind[a] == K.Num and nd_num[a] == 1 and nd_den[a] == 1 {
-            mk_num 0, 1; ex_rebuild = mk_num;
-        } elif nd_kind[a] == K.E {
-            mk_num 1, 1; ex_rebuild = mk_num;
-        } else { mk_func K.Ln, a; ex_rebuild = mk_func; }
-    } elif k == K.Abs {
-        local a = ex_val[nd_a[$n]];
-        if nd_kind[a] == K.Num {
-            mk_num abs(nd_num[a]), nd_den[a]; ex_rebuild = mk_num;
-        } else { mk_func K.Abs, a; ex_rebuild = mk_func; }
-    } elif k == K.Sqrt {
-        local a = ex_val[nd_a[$n]];
-        mk_func K.Sqrt, a;
+        mk_func k, a;
+        ex_rebuild = mk_func;
+    } elif k == K.Abs or k == K.Sqrt or k == K.Sgn or k == K.Approx {
+        mk_func k, ex_val[nd_a[$n]];
         ex_rebuild = mk_func;
     } elif k == K.Unknown {
         mk_genfunc nd_txt[$n], ex_val[nd_a[$n]];
         ex_rebuild = mk_genfunc;
+    } elif is_container($n) {
+        ctb_begin k;
+        local ci = 1;
+        until ci > nd_den[$n] or err != "" {
+            local elem = ct_elems[nd_num[$n] + ci - 1];
+            local ev = ex_val[elem];
+            if ev == 0 { ev = elem; }
+            ctb_add ev;
+            ci++;
+        }
+        if err != "" {
+            ctb_depth--;
+            ex_rebuild = 0;
+        } else {
+            ctb_end;
+            ex_rebuild = ctb_out;
+        }
     } else {
         ex_rebuild = $n;
     }
@@ -80,10 +88,18 @@ proc exact_fold root {
                 sp++;
                 if sp > length(ex_stk_node) { add nd_a[n] to ex_stk_node; add 0 to ex_stk_state; }
                 else { ex_stk_node[sp] = nd_a[n]; ex_stk_state[sp] = 0; }
-            } elif k == K.Pow or k == K.Sin or k == K.Cos or k == K.Tan or k == K.Asin or k == K.Acos or k == K.Atan or k == K.Exp or k == K.Ln or k == K.Abs or k == K.Sqrt or k == K.Unknown {
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
                 sp++;
                 if sp > length(ex_stk_node) { add nd_a[n] to ex_stk_node; add 0 to ex_stk_state; }
                 else { ex_stk_node[sp] = nd_a[n]; ex_stk_state[sp] = 0; }
+            } elif is_container(n) {
+                local ci = nd_den[n];
+                until ci < 1 {
+                    sp++;
+                    if sp > length(ex_stk_node) { add ct_elems[nd_num[n] + ci - 1] to ex_stk_node; add 0 to ex_stk_state; }
+                    else { ex_stk_node[sp] = ct_elems[nd_num[n] + ci - 1]; ex_stk_state[sp] = 0; }
+                    ci--;
+                }
             }
         } else {
             ex_rebuild n;

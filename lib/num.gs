@@ -19,17 +19,28 @@ proc rat_norm n, d {
     rn = $n;
     rd = $d;
     rok = false;
-    if rd == 0 {
+    if rd == 1 {
+        if abs(rn) > MAX_SAFE {
+            set_err "数值超出安全整数范围";
+        } else {
+            rok = true;
+        }
+    } elif rd == 0 {
         set_err "除数为零";
+    } elif rn == 0 {
+        rd = 1;
+        rok = true;
     } else {
         if rd < 0 {
             rn = -rn;
             rd = -rd;
         }
-        local g = gcd_i(rn, rd);
-        if g > 1 {
-            rn = rn / g;
-            rd = rd / g;
+        if rd > 1 and rn != 1 and rn != -1 {
+            local g = gcd_i(rn, rd);
+            if g > 1 {
+                rn = rn / g;
+                rd = rd / g;
+            }
         }
         if abs(rn) > MAX_SAFE or rd > MAX_SAFE {
             set_err "数值超出安全整数范围";
