@@ -56,7 +56,7 @@ proc rule_sqrt_square node {
         rule_sqrt_square = 0;
     } else {
         local ch = nd_a[$node];
-        if nd_kind[ch] == K.Pow and nd_num[ch] == 2 {
+        if nd_kind[ch] == K.Pow and nd_num[ch] == 2 and not arena_may_be_complex(nd_a[ch]) {
             mk_func K.Abs, nd_a[ch];
             rule_sqrt_square = mk_func;
         } else {
@@ -71,7 +71,7 @@ proc rule_sqrt_neg_square node {
         rule_sqrt_neg_square = 0;
     } else {
         local ch = nd_a[$node];
-        if nd_kind[ch] == K.Pow and nd_num[ch] == -2 and nd_den[ch] == 1 {
+        if nd_kind[ch] == K.Pow and nd_num[ch] == -2 and nd_den[ch] == 1 and not arena_may_be_complex(nd_a[ch]) {
             mk_func K.Abs, nd_a[ch];
             local a = mk_func;
             mk_pow a, -1;
@@ -101,7 +101,7 @@ proc rule_sqrt_product_square node {
                 c = b;
                 u = nd_a[a];
             }
-            if c == 0 or nd_num[c] < 0 {
+            if c == 0 or nd_num[c] < 0 or arena_may_be_complex(u) {
                 rule_sqrt_product_square = 0;
             } else {
                 mk_func K.Sqrt, c;
@@ -119,9 +119,8 @@ proc rule_sqrt_square_poly node {
     rule_sqrt_square_poly = 0;
     if $node != 0 and nd_kind[$node] == K.Sqrt and nd_kind[nd_a[$node]] == K.Add {
         local root = sqt_sqrt_poly(nd_a[$node]);
-        if root != 0 {
-            mk_func K.Abs, root;
-            rule_sqrt_square_poly = mk_func;
+        if root != 0 and not arena_may_be_complex(nd_a[$node]) {
+            rule_sqrt_square_poly = root;
         }
     }
 }
@@ -523,68 +522,70 @@ proc rule_abs_abs node {
     }
 }
 
-proc rules_try rid, node {
-    local r = 0;
-    if $rid == 1 {
-        rule_sqrt_power $node;
-        r = rule_sqrt_power;
-    } elif $rid == 2 {
-        rule_sqrt_square $node;
-        r = rule_sqrt_square;
-    } elif $rid == 3 {
-        rule_ln_exp $node;
-        r = rule_ln_exp;
-    } elif $rid == 4 {
-        rule_exp_ln $node;
-        r = rule_exp_ln;
-    } elif $rid == 5 {
-        rule_abs_abs $node;
-        r = rule_abs_abs;
-    } elif $rid == 6 {
-        rule_sqrt_neg_square $node;
-        r = rule_sqrt_neg_square;
-    } elif $rid == 7 {
-        rule_sqrt_product_square $node;
-        r = rule_sqrt_product_square;
-    } elif $rid == 8 {
-        rule_sqrt_denest $node;
-        r = rule_sqrt_denest;
-    } elif $rid == 9 {
-        rule_log_rewrite $node;
-        r = rule_log_rewrite;
-    } elif $rid == 10 {
-        rule_sqrt_square_poly $node;
-        r = rule_sqrt_square_poly;
-    }
-    rules_try = r;
-}
-
 proc rules_apply node {
     local r = 0;
-    local rid = 1;
-    until rid > 10 or r != 0 or err != "" {
-        rules_try rid, $node;
-        r = rules_try;
-        rid++;
+    if $node != 0 and err == "" {
+        local rk = nd_kind[$node];
+        if rk == K.Sqrt {
+            rule_sqrt_square $node;
+            r = rule_sqrt_square;
+            if r == 0 and err == "" {
+                rule_sqrt_neg_square $node;
+                r = rule_sqrt_neg_square;
+            }
+            if r == 0 and err == "" {
+                rule_sqrt_product_square $node;
+                r = rule_sqrt_product_square;
+            }
+            if r == 0 and err == "" {
+                rule_sqrt_denest $node;
+                r = rule_sqrt_denest;
+            }
+            if r == 0 and err == "" {
+                rule_sqrt_square_poly $node;
+                r = rule_sqrt_square_poly;
+            }
+        } elif rk == K.Pow {
+            if nd_kind[nd_a[$node]] == K.Sqrt {
+                rule_sqrt_power $node;
+                r = rule_sqrt_power;
+            }
+        } elif rk == K.Ln {
+            rule_ln_exp $node;
+            r = rule_ln_exp;
+            if r == 0 and err == "" {
+                rule_log_rewrite $node;
+                r = rule_log_rewrite;
+            }
+        } elif rk == K.Log {
+            rule_log_rewrite $node;
+            r = rule_log_rewrite;
+        } elif rk == K.Exp or (rk == K.PowE and nd_kind[nd_a[$node]] == K.E) {
+            rule_exp_ln $node;
+            r = rule_exp_ln;
+        } elif rk == K.Abs {
+            rule_abs_abs $node;
+            r = rule_abs_abs;
+        }
     }
     rules_apply = r;
 }
 
 var rs_active = 0;
+var rs_arena_gen = -1;
 
 proc rules_pass root {
     if $root == 0 or err != "" {
         rules_pass = 0;
     } else {
         rs_active = 1;
-        delete rs_val;
-        local i = 1;
-        until i > node_count {
-            add 0 to rs_val;
-            i++;
+        if rs_arena_gen != arena_gen {
+            delete rs_val;
+            rs_arena_gen = arena_gen;
         }
-        delete rs_stk_node;
-        delete rs_stk_state;
+        until length(rs_val) >= node_count {
+            add 0 to rs_val;
+        }
         rs_sp = 0;
         rs_push $root, 0;
         until rs_sp == 0 or err != "" {
@@ -592,15 +593,14 @@ proc rules_pass root {
             local st = rs_stk_state[rs_sp];
             rs_sp--;
             if st == 0 {
+                rs_val[n] = 0;
                 rs_push n, 1;
                 if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.PowE or nd_kind[n] == K.Cmp {
                     rs_push nd_b[n], 0;
                     rs_push nd_a[n], 0;
                 } elif nd_kind[n] == K.Pow {
                     rs_push nd_a[n], 0;
-                } elif nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan {
-                    rs_push nd_a[n], 0;
-                } elif nd_kind[n] == K.Unknown {
+                } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn or nd_kind[n] == K.Approx or nd_kind[n] == K.Unknown {
                     rs_push nd_a[n], 0;
                 }
             } else {
@@ -674,7 +674,7 @@ proc rules_simplify root {
         cur = next;
         rounds++;
     }
-    if err == "" {
+    if err == "" and arena_has_trig {
         trig_simplify cur;
         if err == "" { cur = trig_simplify; }
     }

@@ -110,6 +110,10 @@ NATIVES = {
     "lsolve_load": 1,
     # --- v2 safety & math helpers (aligned with lib/vm.gs)
     "sgn": 1, "is_finite": 1, "num_cmp_lt1": 1, "is_unlimited": 0, "nt_len": 1, "sys_check_param": 1,
+    "eval_sgn": 1, "vm_node_budget": 2,
+    "nt_rho_fast": 2, "risch_integrate": 3,
+    "lim_expand_simp": 1, "is_zero_strong": 1, "gb_op": 3, "sys_nl_op": 4,
+    "risch_op": 4, "alg_op": 4, "cs_op": 4, "ser_op": 4, "sx_op": 4,
 }
 
 KINDS = [
@@ -132,8 +136,15 @@ OPMAP = {
 MAX_SAFE = 9007199254740991
 
 
+RESERVED_IDENTS = frozenset(["true", "false"])
+
+
 def is_reserved_kind(name):
     return name.startswith("K_") and name[2:] in KINDU
+
+
+def is_reserved_ident(name):
+    return name in RESERVED_IDENTS or is_reserved_kind(name)
 
 
 def fail(msg):
@@ -267,13 +278,21 @@ class Parser:
             elif self.at("fn"):
                 self.next()
                 name = self.ident()
+                if is_reserved_ident(name):
+                    self.err(self.toks[self.i - 1], "cannot use reserved identifier %r as function name" % (name,))
                 self.expect("(")
                 params = []
                 if not self.at(")"):
-                    params.append(self.ident())
+                    p = self.ident()
+                    if is_reserved_ident(p):
+                        self.err(self.toks[self.i - 1], "cannot use reserved identifier %r as parameter" % (p,))
+                    params.append(p)
                     while self.at(","):
                         self.next()
-                        params.append(self.ident())
+                        p = self.ident()
+                        if is_reserved_ident(p):
+                            self.err(self.toks[self.i - 1], "cannot use reserved identifier %r as parameter" % (p,))
+                        params.append(p)
                 self.expect(")")
                 body = self.block()
                 funcs.append((name, params, body))
@@ -295,6 +314,8 @@ class Parser:
         if self.at("let"):
             self.next()
             name = self.ident()
+            if is_reserved_ident(name):
+                self.err(self.toks[self.i - 1], "cannot declare reserved identifier %r" % (name,))
             self.expect("=")
             e = self.expr()
             self.expect(";")
@@ -329,6 +350,8 @@ class Parser:
             return ("print", e)
         if t.t == "id" and self.peek(1).t == "op" and self.peek(1).v == "=":
             name = self.next().v
+            if is_reserved_ident(name):
+                self.err(t, "cannot assign to reserved identifier %r" % (name,))
             self.next()
             e = self.expr()
             self.expect(";")
@@ -431,6 +454,10 @@ class Compiler:
         for i, (name, params, _) in enumerate(funcs):
             if name in self.fidx:
                 fail("%s: duplicate function %r" % (path, name))
+            if name in NATIVES:
+                fail("%s: function %r collides with VM native" % (path, name))
+            if is_reserved_ident(name):
+                fail("%s: function %r uses reserved identifier" % (path, name))
             self.fidx[name] = i + 1
         for name, arity in natives:
             if name not in NATIVES:
@@ -438,9 +465,21 @@ class Compiler:
             if NATIVES[name] != arity:
                 fail("%s: native %r arity %d != VM arity %d" %
                      (path, name, arity, NATIVES[name]))
+        seen_entries = set()
+        seen_safe = {}
         for entry in entries:
+            if entry in seen_entries:
+                fail("%s: duplicate --entry %r" % (path, entry))
+            seen_entries.add(entry)
             if entry not in self.fidx:
                 fail("%s: entry function %r not found" % (path, entry))
+            safe = "".join(c.upper() if c.isalnum() else "_" for c in entry)
+            if not safe:
+                fail("%s: entry %r produces empty VM_ENTRY suffix" % (path, entry))
+            if safe in seen_safe:
+                fail("%s: --entry %r collides with %r as VM_ENTRY_%s" %
+                     (path, entry, seen_safe[safe], safe))
+            seen_safe[safe] = entry
         self.code = []
         self.consts = []
         self.cdict = {}
@@ -488,8 +527,8 @@ class Compiler:
             self.next_slot = 0
             self.max_slots = 0
             for p in params:
-                if is_reserved_kind(p):
-                    fail("%s: function %r param %r shadows reserved constant" % (self.path, name, p))
+                if is_reserved_ident(p):
+                    fail("%s: function %r param %r shadows reserved identifier" % (self.path, name, p))
                 if p in self.scope_stack[-1]:
                     fail("%s: function %r duplicate param %r" % (self.path, name, p))
                 self.scope_stack[-1][p] = self.next_slot
@@ -507,8 +546,8 @@ class Compiler:
         k = s[0]
         if k == "let":
             name, e = s[1], s[2]
-            if is_reserved_kind(name):
-                fail("%s: cannot declare reserved constant %r" % (self.path, name))
+            if is_reserved_ident(name):
+                fail("%s: cannot declare reserved identifier %r" % (self.path, name))
             if name in self.scope_stack[-1]:
                 fail("%s: duplicate declaration %r in same block" % (self.path, name))
             self.expr(e)
@@ -520,8 +559,8 @@ class Compiler:
             self.emit(OP_STORE_L, slot_idx)
         elif k == "assign":
             name, e = s[1], s[2]
-            if is_reserved_kind(name):
-                fail("%s: cannot assign to reserved constant %r" % (self.path, name))
+            if is_reserved_ident(name):
+                fail("%s: cannot assign to reserved identifier %r" % (self.path, name))
             slot_idx = self.slot(name)
             self.expr(e)
             self.emit(OP_STORE_L, slot_idx)

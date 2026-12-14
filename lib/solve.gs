@@ -68,8 +68,9 @@ func solve_is_unknown(name) {
     return false;
 }
 
-# Collect every variable appearing in the equations and use them, in sorted
-# order, as the unknowns of a system when the caller omitted the variable list.
+# Collect variables appearing in the equations when caller omitted {vars}.
+# If m < total symbols V and standard unknowns {x,y} (m=2, no z) or {x,y,z} (m=3)
+# are present, select those as unknowns and treat the remaining symbols as parameters.
 proc solve_infer_vars {
     delete solve_vars;
     solve_nvars = 0;
@@ -77,6 +78,31 @@ proc solve_infer_vars {
     until i > solve_neq {
         collect_vars_ast solve_eqs[i];
         i++;
+    }
+    if solve_neq < pv_count {
+        local hx = 0;
+        local hy = 0;
+        local hz = 0;
+        i = 1;
+        until i > pv_count {
+            if pv_name[i] == "x" { hx = 1; }
+            elif pv_name[i] == "y" { hy = 1; }
+            elif pv_name[i] == "z" { hz = 1; }
+            i++;
+        }
+        if solve_neq == 2 and hx == 1 and hy == 1 and hz == 0 {
+            add "x" to solve_vars;
+            add "y" to solve_vars;
+            solve_nvars = 2;
+            return 0;
+        }
+        if solve_neq == 3 and hx == 1 and hy == 1 and hz == 1 {
+            add "x" to solve_vars;
+            add "y" to solve_vars;
+            add "z" to solve_vars;
+            solve_nvars = 3;
+            return 0;
+        }
     }
     i = 1;
     until i > pv_count {
@@ -284,9 +310,47 @@ func solve_prep_single(e, vname) {
     return 1;
 }
 
+func sys_eq_obviously_nonlinear(root) {
+    if $root == 0 { return false; }
+    delete sys_scan_stk;
+    local sp = 1;
+    add $root to sys_scan_stk;
+    until sp == 0 {
+        local cur = sys_scan_stk[sp];
+        sp--;
+        if cur != 0 {
+            local k = nd_kind[cur];
+            if k == K.Num or k == K.Big or k == K.Var {
+                # leaf ok
+            } elif k == K.Add {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_b[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_b[cur]; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif k == K.Mul {
+                local ma = nd_a[cur];
+                local mb = nd_b[cur];
+                if sys_has_unknown(ma) and sys_has_unknown(mb) { return true; }
+                sp++;
+                if sp > length(sys_scan_stk) { add mb to sys_scan_stk; } else { sys_scan_stk[sp] = mb; }
+                sp++;
+                if sp > length(sys_scan_stk) { add ma to sys_scan_stk; } else { sys_scan_stk[sp] = ma; }
+            } elif k == K.Pow and nd_den[cur] == 1 and nd_num[cur] >= 0 {
+                if nd_num[cur] >= 2 and sys_has_unknown(nd_a[cur]) { return true; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } else {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 # Prepare a linear system: every equation must be polynomial and linear in
 # the unknowns.  The coefficients may contain other (parameter) variables.
 func solve_prep_system() {
+    poly_reset;
     if solve_nvars < 1 {
         set_err "solve 方程组缺少变量";
         return 0;
@@ -295,11 +359,17 @@ func solve_prep_system() {
         set_err "solve 方程格式错误";
         return 0;
     }
-    # A 2x2 system that is not linear is not an error any more: the DSL gets
-    # a chance to eliminate/substitute it, then to fall back to 2D numerics.
+    # Nonlinear 2..4 variable systems are routed to the hybrid layered DSL solver.
     local small = false;
-    if solve_neq == 2 and solve_nvars == 2 {
+    if solve_neq >= 2 and solve_neq <= 4 and solve_nvars >= 2 and solve_nvars <= 4 {
         small = true;
+        local qi = 1;
+        until qi > solve_neq {
+            if sys_eq_obviously_nonlinear(solve_eqs[qi]) {
+                return 2;
+            }
+            qi++;
+        }
     }
     local i = 1;
     until i > solve_neq {
@@ -314,6 +384,7 @@ func solve_prep_system() {
     delete solve_mat;
     delete solve_rhs;
     delete solve_x;
+    delete solve_pids;
     solve_rows = solve_neq;
     solve_cols = solve_nvars;
     local ok = true;
@@ -330,6 +401,7 @@ func solve_prep_system() {
             }
         } else {
             solve_pid = poly_from_ast;
+            add solve_pid to solve_pids;
             local t = 1;
             until t > pt_count or ok == false {
                 if pt_poly[t] == solve_pid and pt_n[t] != 0 {
@@ -345,17 +417,6 @@ func solve_prep_system() {
                 }
                 t++;
             }
-            if ok {
-                local j = 1;
-                until j > solve_nvars {
-                    local c = solve_sys_coef(j);
-                    add c to solve_mat;
-                    j++;
-                }
-                local con = solve_sys_const();
-                mk_neg con;
-                add mk_neg to solve_rhs;
-            }
         }
         i++;
     }
@@ -366,11 +427,95 @@ func solve_prep_system() {
         return 0;
     }
     i = 1;
+    until i > solve_neq {
+        solve_pid = solve_pids[i];
+        local j = 1;
+        until j > solve_nvars {
+            local c = solve_sys_coef(j);
+            add c to solve_mat;
+            j++;
+        }
+        local con = solve_sys_const();
+        mk_neg con;
+        add mk_neg to solve_rhs;
+        i++;
+    }
+    i = 1;
     until i > solve_nvars {
         add 0 to solve_x;
         i++;
     }
     return 1;
+}
+
+list sys_scan_stk;
+list solve_pids;
+
+func sys_has_neg_pow(root) {
+    if $root == 0 { return false; }
+    delete sys_scan_stk;
+    local sp = 1;
+    add $root to sys_scan_stk;
+    until sp == 0 {
+        local cur = sys_scan_stk[sp];
+        sp--;
+        if cur != 0 {
+            local k = nd_kind[cur];
+            if k == K.Pow {
+                if nd_num[cur] < 0 { return true; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif k == K.PowE {
+                return true;
+            } elif k == K.Add or k == K.Mul {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_b[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_b[cur]; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            }
+        }
+    }
+    return false;
+}
+
+func solve_needs_expand(root) {
+    if $root == 0 { return false; }
+    delete sys_scan_stk;
+    local sp = 1;
+    add $root to sys_scan_stk;
+    until sp == 0 {
+        local cur = sys_scan_stk[sp];
+        sp--;
+        if cur != 0 {
+            local k = nd_kind[cur];
+            if k == K.Mul {
+                local a = nd_a[cur];
+                local b = nd_b[cur];
+                if nd_kind[a] == K.Add or nd_kind[b] == K.Add { return true; }
+                sp++;
+                if sp > length(sys_scan_stk) { add b to sys_scan_stk; } else { sys_scan_stk[sp] = b; }
+                sp++;
+                if sp > length(sys_scan_stk) { add a to sys_scan_stk; } else { sys_scan_stk[sp] = a; }
+            } elif k == K.Pow {
+                local a = nd_a[cur];
+                if abs(nd_num[cur]) >= 2 and (nd_kind[a] == K.Add or nd_kind[a] == K.Mul) { return true; }
+                sp++;
+                if sp > length(sys_scan_stk) { add a to sys_scan_stk; } else { sys_scan_stk[sp] = a; }
+            } elif k == K.Add or k == K.PowE {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_b[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_b[cur]; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            }
+        }
+    }
+    return false;
 }
 
 # Stronger simplification for the expressions produced by the solver:
@@ -381,25 +526,42 @@ func solve_simp(e) {
         return 0;
     }
     local cur = $e;
-    expand_expr cur;
-    if err == "" and expand_expr != 0 {
-        cur = expand_expr;
+    if solve_needs_expand(cur) {
+        expand_expr cur;
+        if err == "" and expand_expr != 0 {
+            cur = expand_expr;
+        }
     }
     if err == "" {
+        if sys_is_poly_ast(cur) {
+            return cur;
+        }
         rules_simplify cur;
         if err == "" { cur = rules_simplify; }
+        if err == "" and sys_is_poly_ast(cur) {
+            return cur;
+        }
+        local sig_before = nd_sig[cur];
         combine_powers cur;
-        if err == "" and combine_powers != 0 { cur = combine_powers; }
-        combine_powers cur;
-        if err == "" and combine_powers != 0 { cur = combine_powers; }
-        combine_fractions cur;
-        if err == "" and combine_fractions != 0 { cur = combine_fractions; }
-        normalize_big_fraction cur;
-        if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
-        ng_try_cancel_fraction cur;
-        if err == "" and ng_try_cancel_fraction != 0 {
-            rules_simplify ng_try_cancel_fraction;
-            if err == "" { cur = rules_simplify; }
+        if err == "" and combine_powers != 0 {
+            cur = combine_powers;
+            if nd_sig[cur] != sig_before {
+                combine_powers cur;
+                if err == "" and combine_powers != 0 { cur = combine_powers; }
+            }
+        }
+        if arena_has_big {
+            normalize_big_fraction cur;
+            if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
+        }
+        if err == "" and sys_has_neg_pow(cur) {
+            combine_fractions cur;
+            if err == "" and combine_fractions != 0 { cur = combine_fractions; }
+            ng_try_cancel_fraction cur;
+            if err == "" and ng_try_cancel_fraction != 0 {
+                rules_simplify ng_try_cancel_fraction;
+                if err == "" { cur = rules_simplify; }
+            }
         }
     }
     if err != "" {
@@ -410,15 +572,6 @@ func solve_simp(e) {
         return $e;
     }
     return cur;
-}
-
-proc solve_x_set i, v {
-    solve_x[$i] = $v;
-    solve_x_set = 0;
-}
-
-proc solve_x_get i {
-    solve_x_get = solve_x[$i];
 }
 
 # ---- factored single-equation support -------------------------------------
@@ -517,6 +670,9 @@ func solve_sort(c) {
     local i = 1;
     until i > n {
         local node = ct_elems[off + i - 1];
+        if env_count == 0 and ("v" in nd_sig[node]) {
+            return $c;
+        }
         eval_expr node;
         if err != "" or not is_finite_num(eval_expr) {
             err = "";
@@ -713,4 +869,446 @@ func sys_list_at(c, i) {
 # Wrap a numeric value as a K.Float AST node (used by the numeric path).
 func sys_mk_float(v) {
     return new_float($v);
+}
+
+# ---- Hybrid layered multivariate nonlinear solver primitives ----------------
+
+var sys_iso_val = 0;
+list syl_a;
+list syl_b;
+list syl_rows;
+
+func sys_is_poly_mode(e, allow_f) {
+    if $e == 0 { return false; }
+    delete sys_scan_stk;
+    local sp = 1;
+    add $e to sys_scan_stk;
+    until sp == 0 {
+        local cur = sys_scan_stk[sp];
+        sp--;
+        if cur != 0 {
+            local k = nd_kind[cur];
+            if k == K.Num or k == K.Big or k == K.Var or ($allow_f == 1 and k == K.Float) {
+                # leaf ok
+            } elif k == K.Add or k == K.Mul {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_b[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_b[cur]; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif k == K.Pow and nd_den[cur] == 1 and nd_num[cur] >= 0 {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } else {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+func sys_is_poly_ast(e) {
+    return sys_is_poly_mode($e, 0);
+}
+
+# Inspect whether `eq` is linear in `vname` without depending on unknowns in its
+# leading coefficient. Returns:
+#   1 = Tier 1 (polynomial eq, nonzero rational constant K.Num coeff)
+#   2 = Tier 2 (polynomial eq, nonzero parameter coeff)
+#   3 = Tier 3 (non-polynomial eq, nonzero constant/param coeff)
+#   0 = not linearly isolatable
+# Quick check: does an already-normalized sum contain a top-level term with vn^k (k>=2)?
+func sys_has_top_high_pow(eq, vn) {
+    if $eq == 0 { return false; }
+    delete sys_scan_stk;
+    local sp = 1;
+    add $eq to sys_scan_stk;
+    until sp == 0 {
+        local cur = sys_scan_stk[sp];
+        sp--;
+        if cur != 0 {
+            local k = nd_kind[cur];
+            if k == K.Add {
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_b[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_b[cur]; }
+                sp++;
+                if sp > length(sys_scan_stk) { add nd_a[cur] to sys_scan_stk; } else { sys_scan_stk[sp] = nd_a[cur]; }
+            } elif k == K.Pow and nd_den[cur] == 1 and nd_num[cur] >= 2 and nd_kind[nd_a[cur]] == K.Var and nd_txt[nd_a[cur]] == $vn {
+                return true;
+            } elif k == K.Mul {
+                local ma = nd_a[cur];
+                local mb = nd_b[cur];
+                if nd_kind[ma] == K.Num and nd_kind[mb] == K.Pow and nd_den[mb] == 1 and nd_num[mb] >= 2 and nd_kind[nd_a[mb]] == K.Var and nd_txt[nd_a[mb]] == $vn {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+func sys_iso_tier(eq, vname, var_list) {
+    sys_iso_val = 0;
+    local vn = norm_ident($vname);
+    local r = $eq;
+    if sys_has_top_high_pow(r, vn) {
+        return 0;
+    }
+    sx_linear_u r, vn;
+    if sx_linear_u != 1 and solve_needs_expand(r) {
+        err = "";
+        expand_expr r;
+        if err != "" { err = ""; }
+        elif expand_expr != 0 { r = expand_expr; }
+        sx_linear_u r, vn;
+    }
+    if sx_linear_u != 1 {
+        err = "";
+        return 0;
+    }
+    local a = sx_alpha;
+    local b = sx_beta;
+    if a == 0 or is_zero(a) or sys_has_unknown(a) {
+        return 0;
+    }
+    if nd_kind[a] != K.Num and is_zero_strong(a) {
+        return 0;
+    }
+    if $var_list != 0 and nd_kind[$var_list] == K.List {
+        local vk = 1;
+        local vcnt = nd_den[$var_list];
+        local voff = nd_num[$var_list];
+        until vk > vcnt {
+            if sx_count_var(a, nd_txt[ct_elems[voff + vk - 1]]) > 0 {
+                return 0;
+            }
+            vk++;
+        }
+    }
+    if b == 0 {
+        mk_num 0, 1;
+        b = mk_num;
+    }
+    local iso = 0;
+    if nd_kind[a] == K.Num and nd_den[a] == 1 and nd_num[a] == 1 {
+        mk_neg b;
+        iso = mk_neg;
+        if nd_kind[b] == K.Add and iso != 0 {
+            err = "";
+            expand_expr iso;
+            if err == "" and expand_expr != 0 { iso = expand_expr; }
+            else { err = ""; }
+        }
+    } elif nd_kind[a] == K.Num and nd_den[a] == 1 and nd_num[a] == -1 {
+        iso = b;
+    } else {
+        mk_neg b;
+        local nb = mk_neg;
+        mk_pow a, -1;
+        local inv = mk_pow;
+        mk_mul nb, inv;
+        if err != "" { err = ""; return 0; }
+        iso = solve_simp(mk_mul);
+    }
+    if iso == 0 or err != "" { err = ""; return 0; }
+    sys_iso_val = iso;
+    local is_p = sys_is_poly_ast(r);
+    if is_p {
+        if nd_kind[a] == K.Num and nd_num[a] != 0 {
+            return 1;
+        }
+        return 2;
+    }
+    if sys_is_poly_mode(r, 1) and (nd_kind[a] == K.Num or nd_kind[a] == K.Float) and not is_zero(a) {
+        return 1;
+    }
+    return 3;
+}
+
+# Symmetric bivariate Sylvester resultant Res_{v2}(e1, e2) using Bareiss det_nxn.
+func sys_sylvester_res(e1, e2, v2) {
+    local vn = norm_ident($v2);
+    poly_reset;
+    err = "";
+    if solve_prep_single($e1, vn) == 0 or err != "" { err = ""; return 0; }
+    local d1 = solve_deg;
+    if d1 < 1 or d1 > 4 { return 0; }
+    delete syl_a;
+    local k = 0;
+    until k > d1 {
+        add solve_poly_coef(k) to syl_a;
+        k++;
+    }
+    poly_reset;
+    err = "";
+    if solve_prep_single($e2, vn) == 0 or err != "" { err = ""; return 0; }
+    local d2 = solve_deg;
+    if d2 < 1 or d2 > 4 or d1 + d2 > 6 { return 0; }
+    delete syl_b;
+    k = 0;
+    until k > d2 {
+        add solve_poly_coef(k) to syl_b;
+        k++;
+    }
+    local dim = d1 + d2;
+    mk_num 0, 1;
+    local z0 = mk_num;
+    delete syl_rows;
+    local r = 0;
+    until r >= d2 {
+        ctb_begin K.List;
+        local c = 0;
+        until c >= dim {
+            if c < r or c > r + d1 { ctb_add z0; }
+            else { ctb_add syl_a[d1 - (c - r) + 1]; }
+            c++;
+        }
+        ctb_end;
+        add ctb_out to syl_rows;
+        r++;
+    }
+    r = 0;
+    until r >= d1 {
+        ctb_begin K.List;
+        local c = 0;
+        until c >= dim {
+            if c < r or c > r + d2 { ctb_add z0; }
+            else { ctb_add syl_b[d2 - (c - r) + 1]; }
+            c++;
+        }
+        ctb_end;
+        add ctb_out to syl_rows;
+        r++;
+    }
+    ctb_begin K.List;
+    local ri = 1;
+    until ri > dim {
+        ctb_add syl_rows[ri];
+        ri++;
+    }
+    ctb_end;
+    local mat = ctb_out;
+    err = "";
+    local det = det_nxn(mat);
+    if err != "" or det == 0 { err = ""; return 0; }
+    local res = solve_simp(det);
+    if err != "" or res == 0 { err = ""; return det; }
+    return res;
+}
+
+# Check if eq_list contains any free parameter not in var_list (K.List of K.Var).
+func sys_list_has_param(eq_list, var_list) {
+    poly_reset;
+    err = "";
+    local ne = nd_den[$eq_list];
+    local eoff = nd_num[$eq_list];
+    local i = 1;
+    until i > ne {
+        collect_vars_ast ct_elems[eoff + i - 1];
+        i++;
+    }
+    local nv = nd_den[$var_list];
+    local voff = nd_num[$var_list];
+    i = 1;
+    until i > pv_count {
+        local found = 0;
+        local j = 1;
+        until j > nv or found == 1 {
+            local vn = nd_txt[ct_elems[voff + j - 1]];
+            if pv_name[i] == vn { found = 1; }
+            j++;
+        }
+        if found == 0 { return 1; }
+        i++;
+    }
+    return 0;
+}
+
+# Layer 3: parameter-free 2..3 var total degree <= 4 lex Gröbner basis.
+func sys_gb_lex_run(eq_list, var_list) {
+    local nv = nd_den[$var_list];
+    local ne = nd_den[$eq_list];
+    if nv < 2 or nv > 3 or ne < 2 { return 0; }
+    if sys_list_has_param($eq_list, $var_list) == 1 { return 0; }
+    gb_reset;
+    gb_order = 1;
+    local voff = nd_num[$var_list];
+    local i = 1;
+    until i > nv {
+        add nd_txt[ct_elems[voff + i - 1]] to gb_vars;
+        i++;
+    }
+    gb_nvars = nv;
+    local eoff = nd_num[$eq_list];
+    local unit = 0;
+    i = 1;
+    until i > ne or gb_err_flag != 0 or unit == 1 {
+        local eq = ct_elems[eoff + i - 1];
+        # Check polynomial total degree <= 4
+        poly_reset;
+        err = "";
+        local vi = 1;
+        until vi > nv { pv_add gb_vars[vi]; vi++; }
+        poly_from_ast eq;
+        if poly_ok == false or err != "" or pv_count > nv { err = ""; return 0; }
+        local pid = poly_from_ast;
+        local maxd = 0;
+        local t = 1;
+        until t > pt_count {
+            if pt_poly[t] == pid and pt_n[t] != 0 {
+                local td = 0;
+                local vj = 1;
+                until vj > nv {
+                    td += pt_exp[(t - 1) * pv_count + vj];
+                    vj++;
+                }
+                if td > maxd { maxd = td; }
+            }
+            t++;
+        }
+        if maxd > 4 { return 0; }
+        local st = gb_load_ast_poly(eq);
+        if st < 0 { err = ""; return 0; }
+        elif st == 2 { unit = 1; }
+        i++;
+    }
+    if gb_err_flag != 0 or err != "" { err = ""; return 0; }
+    if unit == 1 {
+        return 2;
+    }
+    if length(gb_p_start) == 0 { return 0; }
+    return 1;
+}
+
+func sys_is_poly_or_surd_sum(e) {
+    if $e == 0 { return false; }
+    local cur = $e;
+    until cur == 0 {
+        local t = cur;
+        if nd_kind[cur] == K.Add {
+            t = nd_b[cur];
+            cur = nd_a[cur];
+            if nd_kind[t] == K.Add { return false; }
+        } else {
+            cur = 0;
+        }
+        if not sys_is_poly_ast(t) {
+            local sq = 0;
+            if nd_kind[t] == K.Sqrt { sq = t; }
+            elif nd_kind[t] == K.Mul {
+                if nd_kind[nd_a[t]] == K.Num and nd_kind[nd_b[t]] == K.Sqrt { sq = nd_b[t]; }
+                elif nd_kind[nd_b[t]] == K.Num and nd_kind[nd_a[t]] == K.Sqrt { sq = nd_a[t]; }
+            }
+            if sq == 0 { return false; }
+            local rad = nd_a[sq];
+            if nd_kind[rad] != K.Add or not sys_is_poly_ast(rad) { return false; }
+            if nd_kind[nd_a[rad]] == K.Add or nd_kind[nd_b[rad]] == K.Add or (nd_kind[nd_a[rad]] != K.Num and nd_kind[nd_b[rad]] != K.Num) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+# Multiplexed native primitive for hybrid layered solver in lang/solve.sl.
+func sys_nl_op(op, a, b, c) {
+    if $op == 1 { return sys_iso_tier($a, $b, $c); }
+    if $op == 2 { return sys_iso_val; }
+    if $op == 3 {
+        if $a == 0 or $b == 0 { return 0; }
+        if nd_sig[$a] < nd_sig[$b] { return 1; }
+        return 0;
+    }
+    if $op == 4 { return sys_sylvester_res($a, $b, $c); }
+    if $op == 5 { return sys_gb_lex_run($a, $b); }
+    if $op == 6 {
+        if sx_count_var($a, norm_ident($b)) > 0 { return 1; }
+        return 0;
+    }
+    if $op == 7 {
+        if $a == 0 or nd_kind[$a] != K.List { return 0; }
+        return nd_den[$a];
+    }
+    if $op == 8 { return sys_list_has_param($a, $b); }
+    if $op == 9 { return nd_txt[$a]; }
+    if $op == 10 {
+        if $a == 0 or nd_kind[$a] != K.List { return 0; }
+        local ne = nd_den[$a];
+        local eoff = nd_num[$a];
+        local ei = 1;
+        until ei > ne {
+            if not sys_is_poly_ast(ct_elems[eoff + ei - 1]) { return 0; }
+            ei++;
+        }
+        return 1;
+    }
+    if $op == 11 {
+        err = "";
+        return 0;
+    }
+    if $op == 12 {
+        if $a != 0 and sys_is_poly_ast($a) { return 1; }
+        return 0;
+    }
+    if $op == 13 {
+        if $a == 0 { return 0; }
+        env_clear;
+        err = "";
+        eval_expr $a;
+        local ok = 0;
+        if err == "" and is_finite_num(eval_expr) and abs(eval_expr) <= 1e-6 {
+            ok = 1;
+        }
+        err = "";
+        return ok;
+    }
+    if $op == 14 {
+        if $a == 0 { return 0; }
+        local tvn = norm_ident($b);
+        poly_reset;
+        err = "";
+        collect_vars_ast $a;
+        local vi = 1;
+        until vi > pv_count {
+            if pv_name[vi] != tvn { return 0; }
+            vi++;
+        }
+        return 1;
+    }
+    if $op == 15 {
+        if $a == 0 or is_zero($a) { return 1; }
+        local dk = nd_kind[$a];
+        if dk == K.Num {
+            local nn = nd_num[$a];
+            if nn < 0 { return 0; }
+            local dd = nd_den[$a];
+            local rn = round(sqrt(nn));
+            local rd = round(sqrt(dd));
+            if rn * rn == nn and rd * rd == dd { return 1; }
+            return 0;
+        }
+        if dk == K.Add {
+            if sqt_sqrt_poly($a) != 0 { return 1; }
+            return 0;
+        }
+        if dk == K.Pow {
+            if nd_num[$a] % 2 == 0 { return 1; }
+            return 0;
+        }
+        return 1;
+    }
+    if $op == 16 {
+        if $a == 0 or arena_has_big or sys_has_neg_pow($a) { return 0; }
+        local cur = $a;
+        if solve_needs_expand(cur) {
+            err = "";
+            expand_expr cur;
+            if err != "" or expand_expr == 0 { err = ""; return 0; }
+            cur = expand_expr;
+        }
+        if not solve_needs_expand(cur) and sys_is_poly_or_surd_sum(cur) {
+            return cur;
+        }
+        return 0;
+    }
+    return 0;
 }

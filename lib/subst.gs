@@ -4,6 +4,8 @@ var sub_count = 0;
 
 list sb_done;
 list sb_val;
+var sb_gen = 0;
+var sb_arena_gen = -1;
 list sb_stk_node;
 list sb_stk_state;
 var sb_sp = 0;
@@ -61,16 +63,17 @@ proc subst_expr root {
     if $root == 0 or err != "" {
         subst_expr = 0;
     } else {
-        delete sb_done;
-        delete sb_val;
-        local i = 1;
-        until i > node_count {
+        if sb_arena_gen != arena_gen or sb_gen >= 1000000000 {
+            delete sb_done;
+            delete sb_val;
+            sb_gen = 0;
+            sb_arena_gen = arena_gen;
+        }
+        sb_gen++;
+        until length(sb_done) >= node_count {
             add 0 to sb_done;
             add 0 to sb_val;
-            i++;
         }
-        delete sb_stk_node;
-        delete sb_stk_state;
         sb_sp = 0;
         sb_push $root, 0;
         until sb_sp == 0 or err != "" {
@@ -78,7 +81,7 @@ proc subst_expr root {
             local st = sb_stk_state[sb_sp];
             sb_sp--;
             if st == 0 {
-                if sb_done[n] == 0 {
+                if sb_done[n] != sb_gen {
                     sb_push n, 1;
                     if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.Cmp {
                         sb_push nd_b[n], 0;
@@ -92,10 +95,16 @@ proc subst_expr root {
                         sb_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Unknown or nd_kind[n] == K.Approx or nd_kind[n] == K.Sgn {
                         sb_push nd_a[n], 0;
+                    } elif is_container(n) {
+                        local ci = nd_den[n];
+                        until ci < 1 {
+                            sb_push ct_elems[nd_num[n] + ci - 1], 0;
+                            ci--;
+                        }
                     }
                 }
             } else {
-                if sb_done[n] == 0 {
+                if sb_done[n] != sb_gen {
                     local k = nd_kind[n];
                     local d = n;
                     if k == K.Var {
@@ -143,11 +152,28 @@ proc subst_expr root {
                             mk_func K.Sgn, cv;
                             d = mk_func;
                         }
+                    } elif is_container(n) {
+                        ctb_begin k;
+                        local ci = 1;
+                        until ci > nd_den[n] or err != "" {
+                            local elem = ct_elems[nd_num[n] + ci - 1];
+                            local sv = sb_val[elem];
+                            if sv == 0 { sv = elem; }
+                            ctb_add sv;
+                            ci++;
+                        }
+                        if err != "" {
+                            ctb_depth--;
+                            d = 0;
+                        } else {
+                            ctb_end;
+                            d = ctb_out;
+                        }
                     }
                     if d != 0 {
                         sb_val[n] = d;
                     }
-                    sb_done[n] = 1;
+                    sb_done[n] = sb_gen;
                 }
             }
         }
@@ -350,21 +376,44 @@ func subst_domain_bad(root) {
     until sp == 0 or bad == 1 {
         local x = sd_stk[sp];
         sp--;
-        local k = nd_kind[x];
-        if k == K.Ln or k == K.Log {
-            local a = nd_a[x];
-            if nd_kind[a] == K.Num and nd_num[a] <= 0 { bad = 1; }
-        } elif k == K.Sqrt {
-            local b = nd_a[x];
-            if nd_kind[b] == K.Num and nd_num[b] < 0 { bad = 1; }
-        } elif k == K.Add or k == K.Mul or k == K.PowE {
-            sp++;
-            if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
-            sp++;
-            if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
-        } elif k == K.Pow or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
-            sp++;
-            if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+        if x != 0 {
+            local k = nd_kind[x];
+            local c = nd_a[x];
+            if k == K.Ln or k == K.Log {
+                if is_zero(c) { bad = 1; }
+                elif nd_kind[c] == K.Num and nd_num[c] <= 0 { bad = 1; }
+                elif nd_kind[c] == K.Float and nd_num[c] <= 0 { bad = 1; }
+                elif nd_kind[c] == K.BigFloat and nd_num[c] <= 0 { bad = 1; }
+                elif is_big(c) and (nd_txt[c][1] == "-" or nd_txt[c] == "0") { bad = 1; }
+                else { sign_of c; if sign_of == -1 or sign_of == 0 { bad = 1; } }
+            } elif k == K.Sqrt {
+                if nd_kind[c] == K.Num and nd_num[c] < 0 { bad = 1; }
+                elif nd_kind[c] == K.Float and nd_num[c] < 0 { bad = 1; }
+                elif nd_kind[c] == K.BigFloat and nd_num[c] < 0 { bad = 1; }
+                elif is_big(c) and nd_txt[c][1] == "-" { bad = 1; }
+                else { sign_of c; if sign_of == -1 { bad = 1; } }
+            } elif k == K.Asin or k == K.Acos {
+                if sg_is_out_of_unit(c) { bad = 1; }
+            }
+            if bad == 0 {
+                if k == K.Add or k == K.Mul or k == K.PowE or k == K.Cmp {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn or k == K.Approx {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif is_container(x) {
+                    local ci = nd_den[x];
+                    until ci < 1 {
+                        sp++;
+                        if sp > length(sd_stk) { add ct_elems[nd_num[x] + ci - 1] to sd_stk; }
+                        else { sd_stk[sp] = ct_elems[nd_num[x] + ci - 1]; }
+                        ci--;
+                    }
+                }
+            }
         }
     }
     return bad;

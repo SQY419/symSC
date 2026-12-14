@@ -1,8 +1,11 @@
 list ev_done;
 list ev_val;
+var ev_gen = 0;
+var ev_arena_gen = -1;
 list ev_stk_node;
 list ev_stk_state;
 var ev_sp = 0;
+var ev_strict_underflow = false;
 
 list env_name;
 list env_val;
@@ -88,7 +91,7 @@ proc pow_value x, e {
         local base = $x;
         if $e < 0 {
             base = 1 / $x;
-            if not is_finite_num(base) {
+            if not is_finite_num(base) or (ev_strict_underflow and base == 0) {
                 set_err "数值结果不是有限数";
                 pow_value = 0;
                 return 0;
@@ -99,7 +102,7 @@ proc pow_value x, e {
         until k <= 0 or err != "" {
             if k % 2 == 1 {
                 acc *= base;
-                if not is_finite_num(acc) {
+                if not is_finite_num(acc) or (ev_strict_underflow and base != 0 and acc == 0) {
                     set_err "数值结果不是有限数";
                     acc = 0;
                 }
@@ -107,12 +110,9 @@ proc pow_value x, e {
             k = floor(k / 2);
             if k > 0 and err == "" {
                 base *= base;
-                if not is_finite_num(base) {
+                if not is_finite_num(base) or (ev_strict_underflow and base == 0) {
                     set_err "数值结果不是有限数";
                     acc = 0;
-                } elif base == 0 {
-                    acc = 0;
-                    k = 0;
                 } elif base == 1 {
                     k = 0;
                 }
@@ -137,7 +137,7 @@ proc pow_real_value x, e {
         pow_real_value = pow_value;
     } elif $x > 0 {
         local v = antiln(ln($x) * $e);
-        if not is_finite_num(v) {
+        if not is_finite_num(v) or (ev_strict_underflow and v == 0) {
             set_err "数值结果不是有限数";
             pow_real_value = 0;
         } else {
@@ -225,7 +225,7 @@ proc eval_func kind, x {
     }
     if err != "" {
         eval_func = 0;
-    } elif not is_finite_num(v) {
+    } elif not is_finite_num(v) or (ev_strict_underflow and $kind == K.Exp and v == 0) {
         if $kind == K.Tan {
             set_err "数值不是有限数";
         } else {
@@ -241,16 +241,17 @@ proc eval_expr root {
     if $root == 0 or err != "" {
         eval_expr = 0;
     } else {
-        delete ev_done;
-        delete ev_val;
-        local i = 1;
-        until i > node_count {
+        if ev_arena_gen != arena_gen or ev_gen >= 1000000000 {
+            delete ev_done;
+            delete ev_val;
+            ev_gen = 0;
+            ev_arena_gen = arena_gen;
+        }
+        ev_gen++;
+        until length(ev_done) >= node_count {
             add 0 to ev_done;
             add 0 to ev_val;
-            i++;
         }
-        delete ev_stk_node;
-        delete ev_stk_state;
         ev_sp = 0;
         ev_push $root, 0;
         until ev_sp == 0 or err != "" {
@@ -258,7 +259,7 @@ proc eval_expr root {
             local st = ev_stk_state[ev_sp];
             ev_sp--;
             if st == 0 {
-                if ev_done[n] == 0 {
+                if ev_done[n] != ev_gen {
                     ev_push n, 1;
                     if nd_kind[n] == K.Add or nd_kind[n] == K.Mul {
                         ev_push nd_b[n], 0;
@@ -273,7 +274,7 @@ proc eval_expr root {
                     }
                 }
             } else {
-                if ev_done[n] == 0 {
+                if ev_done[n] != ev_gen {
                     local k = nd_kind[n];
                     local v = 0;
                     if k == K.Num {
@@ -286,7 +287,7 @@ proc eval_expr root {
                         if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.BigFloat {
                         v = nd_num[n] * antiln(nd_den[n] * ln(10));
-                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
+                        if not is_finite_num(v) or (ev_strict_underflow and nd_num[n] != 0 and v == 0) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Inf {
                         v = nd_num[n] * 1000000000000000000;
                     } elif k == K.Var {
@@ -317,7 +318,7 @@ proc eval_expr root {
                         if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Mul {
                         v = ev_val[nd_a[n]] * ev_val[nd_b[n]];
-                        if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
+                        if not is_finite_num(v) or (ev_strict_underflow and ev_val[nd_a[n]] != 0 and ev_val[nd_b[n]] != 0 and v == 0) { set_err "数值结果不是有限数"; v = 0; }
                     } elif k == K.Pow {
                         pow_value ev_val[nd_a[n]], nd_num[n];
                         v = pow_value;
@@ -335,7 +336,7 @@ proc eval_expr root {
                     }
                     if err == "" {
                         ev_val[n] = v;
-                        ev_done[n] = 1;
+                        ev_done[n] = ev_gen;
                     }
                 }
             }

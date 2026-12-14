@@ -39,7 +39,7 @@ proc li_value node {
         mk_num 1, 1;
         li_co[$node] = mk_num;
         li_good[$node] = true;
-    } elif k == K.Var or k == K.Unknown {
+    } elif k == K.Var or (k == K.Unknown and norm_ident(nd_txt[$node]) != "sgn") {
         li_ord[$node] = 0;
         li_co[$node] = $node;
         li_good[$node] = true;
@@ -122,6 +122,27 @@ proc li_value node {
         } else {
             li_good[$node] = false;
         }
+    } elif k == K.Sgn or (k == K.Unknown and norm_ident(nd_txt[$node]) == "sgn") {
+        local a = nd_a[$node];
+        if li_good[a] {
+            sign_of li_co[a];
+            local sg = sign_of;
+            if sg == 1 or sg == -1 {
+                li_ord[$node] = 0;
+                mk_num sg, 1;
+                li_co[$node] = mk_num;
+                li_good[$node] = true;
+            } elif li_ord[a] == 0 and sg == 0 {
+                li_ord[$node] = 0;
+                mk_num 0, 1;
+                li_co[$node] = mk_num;
+                li_good[$node] = true;
+            } else {
+                li_good[$node] = false;
+            }
+        } else {
+            li_good[$node] = false;
+        }
     } else {
         li_good[$node] = false;
     }
@@ -160,7 +181,7 @@ proc limit_inf_lead root, vname {
                 if k == K.Add or k == K.Mul or k == K.PowE {
                     li_push nd_b[n], 0;
                     li_push nd_a[n], 0;
-                } elif k == K.Pow or k == K.Sqrt or k == K.Abs {
+                } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Sgn or (k == K.Unknown and norm_ident(nd_txt[n]) == "sgn") {
                     li_push nd_a[n], 0;
                 }
             } else {

@@ -19,6 +19,7 @@ native mkmul(a, b);
 native mkpow(a, b);
 native mkneg(a);
 native iszero(a);
+native is_zero_strong(a);
 native solve_err(msg);
 
 fn ls_empty() {
@@ -41,7 +42,7 @@ fn lsolve(mat) {
     let rank = 0;
     while (r <= n && c <= m) {
         let p = r;
-        while (p <= n && iszero(sys_get(p, c))) {
+        while (p <= n && is_zero_strong(sys_get(p, c))) {
             p = p + 1;
         }
         if (p <= n) {
@@ -66,7 +67,7 @@ fn lsolve(mat) {
             sys_set_rhs(r, ls_divq(sys_rhs(r), pivot));
             let ri = 1;
             while (ri <= n) {
-                if (ri != r && !iszero(sys_get(ri, c))) {
+                if (ri != r && !is_zero_strong(sys_get(ri, c))) {
                     let f = sys_get(ri, c);
                     let jc = c;
                     while (jc <= m) {
@@ -88,12 +89,12 @@ fn lsolve(mat) {
         let nz = 0;
         let jz = 1;
         while (jz <= m) {
-            if (!iszero(sys_get(i, jz))) {
+            if (!is_zero_strong(sys_get(i, jz))) {
                 nz = 1;
             }
             jz = jz + 1;
         }
-        if (nz == 0 && !iszero(sys_rhs(i))) {
+        if (nz == 0 && !is_zero_strong(sys_rhs(i))) {
             return ls_empty();
         }
         i = i + 1;

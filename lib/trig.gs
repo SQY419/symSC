@@ -25,234 +25,110 @@ proc tg_pi_coeff arg {
     }
 }
 
+list tg_t_op = [
+    1, 1, 2, 2, 1, 3, 3, 3, 3, 4, 4, 5, 5, 5,
+    1, 2, 2, 1, 1, 3, 3, 4, 4, 3, 3, 5, 5, 5,
+    1, 2, 1, 2, 0, 4, 4, 3, 3, 3, 3, 4, 4, 4
+];
+list tg_t_a = [
+    0, 1, 2, 3, 1, 2, 2, 10, 10, -1, 1, 6, 6, 6,
+    1, 3, 2, 1, 0, 2, 2, 1, -1, 10, 10, 6, 6, 6,
+    0, 3, 1, 3, 0, -1, 1, 5, 5, 25, 25, 2, 2, 2
+];
+list tg_t_b = [
+    0, 0, 0, 0, 0, -1, 1, -2, 2, 5, 5, 2, 2, 2,
+    0, 0, 0, 0, 0, 1, -1, 5, 5, 2, -2, 2, 2, 2,
+    0, 0, 0, 0, 0, 2, 2, -2, 2, -10, 10, 3, 3, 3
+];
+list tg_t_c = [
+    0, 0, 0, 0, 0, 2, 2, 5, 5, 1, 1, -1, 1, 1,
+    0, 0, 0, 0, 0, 2, 2, 1, 1, 5, 5, 1, -1, -1,
+    0, 0, 0, 0, 0, 1, 1, 5, 5, 5, 5, -1, 1, 1
+];
+list tg_t_d = [
+    1, 2, 2, 2, 1, 2, 2, 4, 4, 4, 4, 4, 4, 4,
+    1, 2, 2, 2, 1, 2, 2, 4, 4, 4, 4, 4, 4, -4,
+    1, 3, 1, 1, 1, 1, 1, 1, 1, 5, 5, 1, 1, -1
+];
+var tg_c_gen = -1;
+list tg_c_nodes;
+
 proc tg_num n, d {
     mk_num $n, $d;
     tg_num = mk_num;
 }
 
-proc tg_sqrt2_half {
-    mk_num 2, 1;
-    local n2 = mk_num;
-    mk_func K.Sqrt, n2;
-    local s = mk_func;
-    mk_num 1, 2;
-    mk_mul s, mk_num;
-    tg_sqrt2_half = mk_mul;
+proc tg_tbl_lookup k_off, idx, def_n {
+    if tg_c_gen != arena_gen or length(tg_c_nodes) != 42 {
+        delete tg_c_nodes;
+        local ci = 1;
+        until ci > 42 { add 0 to tg_c_nodes; ci++; }
+        tg_c_gen = arena_gen;
+    }
+    if $idx < 0 or $idx > 13 {
+        if $k_off == 28 { mk_undef; tg_tbl_lookup = mk_undef; }
+        else { tg_num $def_n, 1; tg_tbl_lookup = tg_num; }
+        return 0;
+    }
+    local slot = $k_off + $idx + 1;
+    if tg_c_nodes[slot] != 0 {
+        tg_tbl_lookup = tg_c_nodes[slot];
+        return 0;
+    }
+    local op = tg_t_op[slot];
+    local a = tg_t_a[slot];
+    local b = tg_t_b[slot];
+    local c = tg_t_c[slot];
+    local d = tg_t_d[slot];
+    local res = 0;
+    if op == 0 {
+        mk_undef; res = mk_undef;
+    } elif op == 1 {
+        mk_num a, d; res = mk_num;
+    } elif op == 2 {
+        mk_num a, 1; mk_func K.Sqrt, mk_num; res = mk_func;
+        if d != 1 { mk_num 1, d; mk_mul res, mk_num; res = mk_mul; }
+    } elif op == 3 {
+        mk_num c, 1; mk_func K.Sqrt, mk_num; local sr = mk_func;
+        local term = sr;
+        if abs(b) != 1 { mk_num abs(b), 1; mk_mul mk_num, sr; term = mk_mul; }
+        if b < 0 { mk_neg term; term = mk_neg; }
+        mk_num a, 1; mk_add mk_num, term; local inside = mk_add;
+        mk_func K.Sqrt, inside; res = mk_func;
+        if d != 1 { mk_num 1, d; mk_mul mk_num, res; res = mk_mul; }
+    } elif op == 4 {
+        mk_num b, 1; mk_func K.Sqrt, mk_num; local sb = mk_func;
+        if c < 0 { mk_neg sb; sb = mk_neg; }
+        mk_num a, 1;
+        if a < 0 { mk_add sb, mk_num; } else { mk_add mk_num, sb; }
+        res = mk_add;
+        if abs(d) != 1 { mk_num 1, abs(d); mk_mul mk_num, res; res = mk_mul; }
+        if d < 0 { mk_neg res; res = mk_neg; }
+    } else {
+        mk_num a, 1; mk_func K.Sqrt, mk_num; local sa = mk_func;
+        mk_num b, 1; mk_func K.Sqrt, mk_num; local sb = mk_func;
+        if c < 0 { mk_neg sb; sb = mk_neg; }
+        mk_add sa, sb; res = mk_add;
+        if abs(d) != 1 { mk_num 1, abs(d); mk_mul mk_num, res; res = mk_mul; }
+        if d < 0 { mk_neg res; res = mk_neg; }
+    }
+    tg_c_nodes[slot] = res;
+    tg_tbl_lookup = res;
 }
 
-proc tg_sqrt3_half {
-    mk_num 3, 1;
-    local n3 = mk_num;
-    mk_func K.Sqrt, n3;
-    local s = mk_func;
-    mk_num 1, 2;
-    mk_mul s, mk_num;
-    tg_sqrt3_half = mk_mul;
-}
-
-proc tg_sqrt3 {
-    mk_num 3, 1;
-    local n3 = mk_num;
-    mk_func K.Sqrt, n3;
-    tg_sqrt3 = mk_func;
-}
-
-proc tg_sqrt3_third {
-    mk_num 3, 1;
-    local n3 = mk_num;
-    mk_func K.Sqrt, n3;
-    local s = mk_func;
-    mk_num 1, 3;
-    mk_mul s, mk_num;
-    tg_sqrt3_third = mk_mul;
-}
-
-proc tg_sqrt2_val {
-    mk_num 2, 1; mk_func K.Sqrt, mk_num; tg_sqrt2_val = mk_func;
-}
-proc tg_sqrt5_val {
-    mk_num 5, 1; mk_func K.Sqrt, mk_num; tg_sqrt5_val = mk_func;
-}
-proc tg_sqrt6_val {
-    mk_num 6, 1; mk_func K.Sqrt, mk_num; tg_sqrt6_val = mk_func;
-}
-proc tg_sin_pi8 {
-    tg_sqrt2_val; local s = tg_sqrt2_val;
-    mk_num 2, 1; local two = mk_num;
-    mk_neg s; mk_add two, mk_neg; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 2; mk_mul mk_num, root; tg_sin_pi8 = mk_mul;
-}
-proc tg_cos_pi8 {
-    tg_sqrt2_val; local s = tg_sqrt2_val;
-    mk_num 2, 1; local two = mk_num;
-    mk_add two, s; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 2; mk_mul mk_num, root; tg_cos_pi8 = mk_mul;
-}
-proc tg_sin_pi5 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 2, 1; mk_mul mk_num, s; local two_s = mk_mul;
-    mk_num 10, 1; local ten = mk_num;
-    mk_neg two_s; mk_add ten, mk_neg; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 4; mk_mul mk_num, root; tg_sin_pi5 = mk_mul;
-}
-proc tg_cos_pi5 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 1, 1; local one = mk_num;
-    mk_add one, s; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_cos_pi5 = mk_mul;
-}
-proc tg_sin_2pi5 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 2, 1; mk_mul mk_num, s; local two_s = mk_mul;
-    mk_num 10, 1; local ten = mk_num;
-    mk_add ten, two_s; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 4; mk_mul mk_num, root; tg_sin_2pi5 = mk_mul;
-}
-proc tg_cos_2pi5 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 1, 1; local one = mk_num;
-    mk_neg one; mk_add s, mk_neg; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_cos_2pi5 = mk_mul;
-}
-proc tg_sin_pi10 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 1, 1; local one = mk_num;
-    mk_neg one; mk_add s, mk_neg; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_sin_pi10 = mk_mul;
-}
-proc tg_cos_pi10 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 2, 1; mk_mul mk_num, s; local two_s = mk_mul;
-    mk_num 10, 1; local ten = mk_num;
-    mk_add ten, two_s; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 4; mk_mul mk_num, root; tg_cos_pi10 = mk_mul;
-}
-proc tg_sin_3pi10 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 1, 1; local one = mk_num;
-    mk_add one, s; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_sin_3pi10 = mk_mul;
-}
-proc tg_cos_3pi10 {
-    tg_sqrt5_val; local s = tg_sqrt5_val;
-    mk_num 2, 1; mk_mul mk_num, s; local two_s = mk_mul;
-    mk_num 10, 1; local ten = mk_num;
-    mk_neg two_s; mk_add ten, mk_neg; local inside = mk_add;
-    mk_func K.Sqrt, inside; local root = mk_func;
-    mk_num 1, 4; mk_mul mk_num, root; tg_cos_3pi10 = mk_mul;
-}
-proc tg_sin_pi12 {
-    tg_sqrt6_val; local s6 = tg_sqrt6_val;
-    tg_sqrt2_val; local s2 = tg_sqrt2_val;
-    mk_neg s2; mk_add s6, mk_neg; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_sin_pi12 = mk_mul;
-}
-proc tg_cos_pi12 {
-    tg_sqrt6_val; local s6 = tg_sqrt6_val;
-    tg_sqrt2_val; local s2 = tg_sqrt2_val;
-    mk_add s6, s2; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_cos_pi12 = mk_mul;
-}
-proc tg_sin_5pi12 {
-    tg_sqrt6_val; local s6 = tg_sqrt6_val;
-    tg_sqrt2_val; local s2 = tg_sqrt2_val;
-    mk_add s6, s2; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_sin_5pi12 = mk_mul;
-}
-proc tg_cos_5pi12 {
-    tg_sqrt6_val; local s6 = tg_sqrt6_val;
-    tg_sqrt2_val; local s2 = tg_sqrt2_val;
-    mk_neg s2; mk_add s6, mk_neg; local inside = mk_add;
-    mk_num 1, 4; mk_mul mk_num, inside; tg_cos_5pi12 = mk_mul;
-}
 proc tg_sin_idx i {
-    if $i == 0 { tg_num 0, 1; tg_sin_idx = tg_num; }
-    elif $i == 1 { tg_num 1, 2; tg_sin_idx = tg_num; }
-    elif $i == 2 { tg_sqrt2_half; tg_sin_idx = tg_sqrt2_half; }
-    elif $i == 3 { tg_sqrt3_half; tg_sin_idx = tg_sqrt3_half; }
-    elif $i == 4 { tg_num 1, 1; tg_sin_idx = tg_num; }
-    elif $i == 5 { tg_sin_pi8; tg_sin_idx = tg_sin_pi8; }
-    elif $i == 6 { tg_cos_pi8; tg_sin_idx = tg_cos_pi8; }
-    elif $i == 7 { tg_sin_pi5; tg_sin_idx = tg_sin_pi5; }
-    elif $i == 8 { tg_sin_2pi5; tg_sin_idx = tg_sin_2pi5; }
-    elif $i == 9 { tg_sin_pi10; tg_sin_idx = tg_sin_pi10; }
-    elif $i == 10 { tg_sin_3pi10; tg_sin_idx = tg_sin_3pi10; }
-    elif $i == 11 { tg_sin_pi12; tg_sin_idx = tg_sin_pi12; }
-    elif $i == 12 { tg_sin_5pi12; tg_sin_idx = tg_sin_5pi12; }
-    elif $i == 13 { tg_sin_5pi12; tg_sin_idx = tg_sin_5pi12; }
-    else { tg_num 1, 1; tg_sin_idx = tg_num; }
+    tg_tbl_lookup 0, $i, 1;
+    tg_sin_idx = tg_tbl_lookup;
 }
 
 proc tg_cos_idx i {
-    if $i == 0 { tg_num 1, 1; tg_cos_idx = tg_num; }
-    elif $i == 1 { tg_sqrt3_half; tg_cos_idx = tg_sqrt3_half; }
-    elif $i == 2 { tg_sqrt2_half; tg_cos_idx = tg_sqrt2_half; }
-    elif $i == 3 { tg_num 1, 2; tg_cos_idx = tg_num; }
-    elif $i == 4 { tg_num 0, 1; tg_cos_idx = tg_num; }
-    elif $i == 5 { tg_cos_pi8; tg_cos_idx = tg_cos_pi8; }
-    elif $i == 6 { tg_sin_pi8; tg_cos_idx = tg_sin_pi8; }
-    elif $i == 7 { tg_cos_pi5; tg_cos_idx = tg_cos_pi5; }
-    elif $i == 8 { tg_cos_2pi5; tg_cos_idx = tg_cos_2pi5; }
-    elif $i == 9 { tg_cos_pi10; tg_cos_idx = tg_cos_pi10; }
-    elif $i == 10 { tg_cos_3pi10; tg_cos_idx = tg_cos_3pi10; }
-    elif $i == 11 { tg_cos_pi12; tg_cos_idx = tg_cos_pi12; }
-    elif $i == 12 { tg_cos_5pi12; tg_cos_idx = tg_cos_5pi12; }
-    elif $i == 13 { tg_cos_5pi12; mk_neg tg_cos_5pi12; tg_cos_idx = mk_neg; }
-    else { tg_num 0, 1; tg_cos_idx = tg_num; }
+    tg_tbl_lookup 14, $i, 0;
+    tg_cos_idx = tg_tbl_lookup;
 }
 
 proc tg_tan_idx i {
-    if $i == 0 { tg_num 0, 1; tg_tan_idx = tg_num; }
-    elif $i == 1 { tg_sqrt3_third; tg_tan_idx = tg_sqrt3_third; }
-    elif $i == 2 { tg_num 1, 1; tg_tan_idx = tg_num; }
-    elif $i == 3 { tg_sqrt3; tg_tan_idx = tg_sqrt3; }
-    elif $i == 4 { mk_undef; tg_tan_idx = mk_undef; }
-    elif $i == 5 {
-        tg_sqrt2_val; local s2 = tg_sqrt2_val;
-        mk_num 1, 1; mk_neg mk_num; mk_add s2, mk_neg; tg_tan_idx = mk_add;
-    } elif $i == 6 {
-        tg_sqrt2_val; local s2 = tg_sqrt2_val;
-        mk_num 1, 1; mk_add s2, mk_num; tg_tan_idx = mk_add;
-    } elif $i == 7 {
-        tg_sqrt5_val; local s5 = tg_sqrt5_val;
-        mk_num 2, 1; mk_mul mk_num, s5; local t = mk_mul;
-        mk_num 5, 1; local five = mk_num;
-        mk_neg t; mk_add five, mk_neg; local inside = mk_add;
-        mk_func K.Sqrt, inside; tg_tan_idx = mk_func;
-    } elif $i == 8 {
-        tg_sqrt5_val; local s5 = tg_sqrt5_val;
-        mk_num 2, 1; mk_mul mk_num, s5; local t = mk_mul;
-        mk_num 5, 1; mk_add mk_num, t; local inside = mk_add;
-        mk_func K.Sqrt, inside; tg_tan_idx = mk_func;
-    } elif $i == 9 {
-        tg_sqrt5_val; local s5 = tg_sqrt5_val;
-        mk_num 10, 1; mk_mul mk_num, s5; local t = mk_mul;
-        mk_num 25, 1; local twentyfive = mk_num;
-        mk_neg t; mk_add twentyfive, mk_neg; local inside = mk_add;
-        mk_func K.Sqrt, inside; local root = mk_func;
-        mk_num 1, 5; mk_mul mk_num, root; tg_tan_idx = mk_mul;
-    } elif $i == 10 {
-        tg_sqrt5_val; local s5 = tg_sqrt5_val;
-        mk_num 10, 1; mk_mul mk_num, s5; local t = mk_mul;
-        mk_num 25, 1; mk_add mk_num, t; local inside = mk_add;
-        mk_func K.Sqrt, inside; local root = mk_func;
-        mk_num 1, 5; mk_mul mk_num, root; tg_tan_idx = mk_mul;
-    } elif $i == 11 {
-        tg_sqrt3; local s3 = tg_sqrt3;
-        mk_num 2, 1; local two = mk_num;
-        mk_neg s3; mk_add two, mk_neg; tg_tan_idx = mk_add;
-    } elif $i == 12 {
-        tg_sqrt3; local s3 = tg_sqrt3;
-        mk_num 2, 1; mk_add mk_num, s3; tg_tan_idx = mk_add;
-    } elif $i == 13 {
-        tg_sqrt3; local s3 = tg_sqrt3;
-        mk_num 2, 1; mk_add mk_num, s3; local sum = mk_add; mk_neg sum; tg_tan_idx = mk_neg;
-    } else { mk_undef; tg_tan_idx = mk_undef; }
+    tg_tbl_lookup 28, $i, 0;
+    tg_tan_idx = tg_tbl_lookup;
 }
 
 func tg_idx(n, d) {
@@ -288,29 +164,29 @@ proc tg_special kind, arg {
         local sign = 1;
         local nn = n;
         if $kind == K.Tan {
-            local one = d;
-            if n * 2 == d {
+            local nt = tg_n % d;
+            if nt < 0 { nt += d; }
+            if nt * 2 == d {
                 mk_undef;
                 tg_special = mk_undef;
+            } elif nt == 0 {
+                tg_num 0, 1;
+                tg_special = tg_num;
             } else {
-                if n * 2 > d {
+                nn = nt;
+                if nt * 2 > d {
                     sign = -1;
-                    nn = 2 * d - n;
+                    nn = d - nt;
                 }
-                if nn == d {
-                    tg_num 0, 1;
-                    tg_special = tg_num;
+                local idx = tg_idx(nn, d);
+                if idx < 0 {
+                    tg_special = 0;
                 } else {
-                    local idx = tg_idx(nn, d);
-                    if idx < 0 {
-                        tg_special = 0;
-                    } else {
-                        tg_tan_idx idx;
-                        local v = tg_tan_idx;
-                        if v == 0 { tg_num 0, 1; tg_special = tg_num; } elif sign < 0 {
-                            mk_num -1, 1; mk_mul mk_num, v; tg_special = mk_mul;
-                        } else { tg_special = v; }
-                    }
+                    tg_tan_idx idx;
+                    local v = tg_tan_idx;
+                    if v == 0 { tg_num 0, 1; tg_special = tg_num; } elif sign < 0 {
+                        mk_num -1, 1; mk_mul mk_num, v; tg_special = mk_mul;
+                    } else { tg_special = v; }
                 }
             }
         } else {
@@ -514,6 +390,35 @@ proc tg_div num, den {
     tg_div = mk_mul;
 }
 
+list tg_br_stk;
+
+func tg_has_branch(root) {
+    if $root == 0 { return false; }
+    delete tg_br_stk;
+    local sp = 1;
+    add $root to tg_br_stk;
+    until sp == 0 {
+        local x = tg_br_stk[sp];
+        sp--;
+        if x != 0 {
+            local k = nd_kind[x];
+            if k == K.Sqrt or k == K.PowE or k == K.Ln or k == K.Log or k == K.Asin or k == K.Acos {
+                return true;
+            }
+            if k == K.Add or k == K.Mul {
+                sp++;
+                if sp > length(tg_br_stk) { add nd_b[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_b[x]; }
+                sp++;
+                if sp > length(tg_br_stk) { add nd_a[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_a[x]; }
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Abs or k == K.Sgn or k == K.Unknown {
+                sp++;
+                if sp > length(tg_br_stk) { add nd_a[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_a[x]; }
+            }
+        }
+    }
+    return false;
+}
+
 proc tg_compose kind, arg {
     local u = nd_a[$arg];
     local t = nd_kind[$arg];
@@ -566,6 +471,12 @@ proc tg_compose kind, arg {
         }
     } elif t == K.Atan {
         if cx_needs(u) {
+            new_func_raw $kind, $arg;
+            tg_compose = new_func_raw;
+            return 0;
+        }
+        pc_has_var u;
+        if pc_has_var and tg_has_branch(u) {
             new_func_raw $kind, $arg;
             tg_compose = new_func_raw;
             return 0;
@@ -984,6 +895,9 @@ func tg_inv_compose(kind, child, child_val) {
             tg_rd = 2 * d1;
         }
     } else {
+        local rem = p % q;
+        if rem < 0 { rem += q; }
+        if 2 * rem == q { return 0; }
         tg_comp_frac K.Atan, p, q;
     }
     if neg {
@@ -1056,6 +970,9 @@ proc tg_rebuild n {
             }
         }
         }
+    } elif k == K.Exp {
+        mk_func K.Exp, tg_val[nd_a[$n]];
+        tg_rebuild = mk_func;
     } elif k >= K.Sin and k <= K.Atan {
         new_func_raw k, tg_val[nd_a[$n]];
         tg_rebuild = new_func_raw;
@@ -1068,6 +985,7 @@ proc tg_rebuild n {
 }
 
 list tg_val;
+var tg_arena_gen = -1;
 list tg_stk_node;
 list tg_stk_state;
 
@@ -1076,20 +994,29 @@ proc trig_simplify root {
         trig_simplify = 0;
         return 0;
     }
-    delete tg_val;
-    local i = 1;
-    until i > node_count { add 0 to tg_val; i++; }
-    delete tg_stk_node;
-    delete tg_stk_state;
-    local sp = 0;
-    sp++;
-    add $root to tg_stk_node;
-    add 0 to tg_stk_state;
+    if not arena_has_trig {
+        trig_simplify = $root;
+        return 0;
+    }
+    if tg_arena_gen != arena_gen {
+        delete tg_val;
+        tg_arena_gen = arena_gen;
+    }
+    until length(tg_val) >= node_count { add 0 to tg_val; }
+    local sp = 1;
+    if length(tg_stk_node) == 0 {
+        add $root to tg_stk_node;
+        add 0 to tg_stk_state;
+    } else {
+        tg_stk_node[1] = $root;
+        tg_stk_state[1] = 0;
+    }
     until sp == 0 or err != "" {
         local n = tg_stk_node[sp];
         local st = tg_stk_state[sp];
         sp--;
         if st == 0 {
+            tg_val[n] = 0;
             sp++;
             if sp > length(tg_stk_node) { add n to tg_stk_node; add 1 to tg_stk_state; }
             else { tg_stk_node[sp] = n; tg_stk_state[sp] = 1; }

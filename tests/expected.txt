@@ -477,7 +477,7 @@ e^(-2)
 e
 e^2
 1
-0
+oo
 {-sqrt(2), sqrt(2)}
 {-sqrt(2), sqrt(2)}
 {-sqrt(2), sqrt(2)}

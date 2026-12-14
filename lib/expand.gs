@@ -1,5 +1,7 @@
 list ex_done;
 list ex_val;
+var ex_gen = 0;
+var ex_arena_gen = -1;
 list ex_stk_node;
 list ex_stk_state;
 var ex_sp = 0;
@@ -232,16 +234,17 @@ proc expand_expr root {
     if $root == 0 or err != "" {
         expand_expr = 0;
     } else {
-        delete ex_done;
-        delete ex_val;
-        local i = 1;
-        until i > node_count {
+        if ex_arena_gen != arena_gen or ex_gen >= 1000000000 {
+            delete ex_done;
+            delete ex_val;
+            ex_gen = 0;
+            ex_arena_gen = arena_gen;
+        }
+        ex_gen++;
+        until length(ex_done) >= node_count {
             add 0 to ex_done;
             add 0 to ex_val;
-            i++;
         }
-        delete ex_stk_node;
-        delete ex_stk_state;
         ex_sp = 0;
         ex_push $root, 0;
         until ex_sp == 0 or err != "" {
@@ -249,7 +252,7 @@ proc expand_expr root {
             local st = ex_stk_state[ex_sp];
             ex_sp--;
             if st == 0 {
-                if ex_done[n] == 0 {
+                if ex_done[n] != ex_gen {
                     ex_push n, 1;
                     if nd_kind[n] == K.Add or nd_kind[n] == K.Mul or nd_kind[n] == K.Cmp {
                         ex_push nd_b[n], 0;
@@ -272,7 +275,7 @@ proc expand_expr root {
                     }
                 }
             } else {
-                if ex_done[n] == 0 {
+                if ex_done[n] != ex_gen {
                     local k = nd_kind[n];
                     local d = 0;
                     if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
@@ -320,13 +323,11 @@ proc expand_expr root {
                     if d != 0 {
                         ex_val[n] = d;
                     }
-                    ex_done[n] = 1;
+                    ex_done[n] = ex_gen;
                 }
             }
         }
         ex_sp = 0;
-        delete ex_stk_node;
-        delete ex_stk_state;
         if err != "" {
             expand_expr = 0;
         } else {

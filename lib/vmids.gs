@@ -211,6 +211,19 @@ var NAT_NUM_CMP_LT1 = 172;
 var NAT_IS_UNLIMITED = 173;
 var NAT_NT_LEN = 174;
 var NAT_SYS_CHECK_PARAM = 175;
+var NAT_EVAL_SGN = 176;
+var NAT_VM_NODE_BUDGET = 177;
+var NAT_NT_RHO_FAST = 178;
+var NAT_RISCH_INTEGRATE = 179;
+var NAT_LIM_EXPAND_SIMP = 180;
+var NAT_IS_ZERO_STRONG = 181;
+var NAT_GB_OP = 182;
+var NAT_SYS_NL_OP = 183;
+var NAT_RISCH_OP = 184;
+var NAT_ALG_OP = 185;
+var NAT_CS_OP = 186;
+var NAT_SER_OP = 187;
+var NAT_SX_OP = 188;
 var OP_HALT = 0;
 var OP_PUSH_K = 1;
 var OP_PUSH_I = 2;
@@ -245,5 +258,5 @@ list vm_nat_argc = [
 0,1,0,1,2,0,1,0,0,0,2,3,1,2,2,1,0,1,0,1,1,2,0,1,2,1,2,1,3,1,2,0,0,0,0,0,0,1,0,2,
 0,0,0,0,4,4,3,3,5,0,2,1,2,1,1,2,0,1,2,1,2,2,3,1,3,1,3,2,1,4,2,4,1,1,1,1,1,1,1,2,
 2,2,2,2,2,2,2,1,1,3,3,3,0,1,1,2,1,2,0,0,2,0,2,1,1,1,2,2,2,2,2,3,2,0,1,0,0,0,2,1,
-1,1,0,1,2,2,2,2,1,1,1,1,0,1,1
+1,1,0,1,2,2,2,2,1,1,1,1,0,1,1,1,2,2,3,1,1,3,4,4,4,4,4,4
 ];

@@ -4,6 +4,10 @@ func new_node(kind, a, b, num, den, txt) {
         return 0;
     }
     node_count++;
+    if $kind == K.Big { arena_has_big = true; }
+    elif $kind == K.BigFloat { arena_has_bf = true; }
+    elif $kind == K.I { arena_has_i = true; }
+    elif ($kind >= K.Sin and $kind <= K.Tan) or ($kind >= K.Asin and $kind <= K.Atan) { arena_has_trig = true; }
     add $kind to nd_kind;
     add $a to nd_a;
     add $b to nd_b;
@@ -40,7 +44,18 @@ func is_bound_var(name) {
     return false;
 }
 
+var arena_gen = 0;
+var arena_has_big = false;
+var arena_has_bf = false;
+var arena_has_i = false;
+var arena_has_trig = false;
+
 proc reset_nodes {
+    arena_gen++;
+    arena_has_big = false;
+    arena_has_bf = false;
+    arena_has_i = false;
+    arena_has_trig = false;
     delete bound_vars;
     delete ct_elems;
     delete nd_kind;
@@ -76,6 +91,7 @@ proc mk_bigfloat text {
             else { i++; }
         }
         local mant = s;
+        local ex_str = "0";
         local ex = 0;
         local ok = true;
         if ep > 0 {
@@ -92,21 +108,31 @@ proc mk_bigfloat text {
                 set_err "数值指数格式错误";
                 ok = false;
             } else {
-                until p > elen or ok == false {
-                    if not is_digit_char(es[p]) {
+                local pi = p;
+                until pi > elen or ok == false {
+                    if not is_digit_char(es[pi]) {
                         set_err "数值指数格式错误";
                         ok = false;
-                    } else {
-                        ex = ex * 10 + digit_value(es[p]);
-                        if not is_finite_num(ex) {
-                            set_err "数值指数溢出";
-                            ok = false;
-                        }
                     }
-                    p++;
+                    pi++;
+                }
+                if ok {
+                    local es_norm = bi_norm(substr(es, p, elen));
+                    if not unlimited_mode and length(es_norm) > MAX_OUTPUT {
+                        set_err "数值指数溢出";
+                        ok = false;
+                    } else {
+                        if es_norm == "0" {
+                            ex_str = "0";
+                        } elif sg < 0 {
+                            ex_str = "-" & es_norm;
+                        } else {
+                            ex_str = es_norm;
+                        }
+                        ex = ex_str + 0;
+                    }
                 }
             }
-            if ok and sg < 0 { ex = 0 - ex; }
         }
         if ok {
             local neg = false;
@@ -166,20 +192,25 @@ proc mk_bigfloat text {
                         k++;
                     }
                     if neg { m = 0 - m; }
-                    ex = ex + ex_adj;
+                    local dex = ex_adj;
                     local guard = 0;
                     until abs(m) < 10 or not is_finite_num(m) or guard > 32 {
                         m = m / 10;
-                        ex++;
+                        dex++;
                         guard++;
                     }
                     guard = 0;
                     until abs(m) >= 1 or m == 0 or not is_finite_num(m) or guard > 32 {
                         m = m * 10;
-                        ex--;
+                        dex--;
                         guard++;
                     }
-                    if not is_finite_num(m) or not is_finite_num(ex) {
+                    if dex != 0 {
+                        bi_add_str ex_str, int_str(dex);
+                        ex_str = bi_norm(bi_add_str);
+                    }
+                    ex = ex_str + 0;
+                    if not is_finite_num(m) {
                         set_err "数值超出表示范围";
                         ok = false;
                     }
@@ -193,7 +224,7 @@ proc mk_bigfloat text {
             if m == 0 {
                 txt = "0";
             } else {
-                txt = fmt_dec(m) & "e" & big_exp_str(ex);
+                txt = fmt_dec(m) & "e" & big_exp_str(ex_str);
             }
             mk_bigfloat = new_node(K.BigFloat, 0, 0, m, ex, txt);
             if mk_bigfloat != 0 {
@@ -224,7 +255,13 @@ proc mk_num n, d {
 }
 
 proc mk_big text {
-    mk_big = new_node(K.Big, 0, 0, 0, 1, $text);
+    local t = bi_norm($text);
+    if is_safe_int_str(t) {
+        mk_num (t + 0), 1;
+        mk_big = mk_num;
+        return 0;
+    }
+    mk_big = new_node(K.Big, 0, 0, 0, 1, t);
     if mk_big != 0 {
         nd_sig[mk_big] = "B" & nd_txt[mk_big];
         nd_deg[mk_big] = 0;
@@ -245,7 +282,7 @@ proc mk_bool v {
     if $v != 0 { btxt = "True"; bnum = 1; }
     local id = new_node(K.Bool, 0, 0, bnum, 1, btxt);
     if id != 0 {
-        nd_sig[id] = "B" & bnum;
+        nd_sig[id] = "L" & bnum;
         nd_deg[id] = 0;
     }
     mk_bool = id;
@@ -293,14 +330,6 @@ proc cmp_rat_extract id {
             cmp_rok = true;
         } elif is_big($id) {
             cmp_rn = bi_norm(nd_txt[$id]);
-            cmp_rd = "1";
-            cmp_rok = true;
-        } elif k == K.Bool {
-            cmp_rn = "" & nd_num[$id];
-            cmp_rd = "1";
-            cmp_rok = true;
-        } elif k == K.Nil {
-            cmp_rn = "0";
             cmp_rd = "1";
             cmp_rok = true;
         } elif k == K.Pow and is_big(nd_a[$id]) {
@@ -427,12 +456,62 @@ proc mk_cmp_node a, b, op {
     mk_cmp_node = id;
 }
 
+func cmp_is_atom(id) {
+    if $id == 0 { return false; }
+    local k = nd_kind[$id];
+    return k == K.Num or k == K.Float or is_big($id) or k == K.BigFloat or k == K.Inf or k == K.Pi or k == K.E or k == K.I or k == K.Bool or k == K.Nil;
+}
+
+proc cmp_float_to_rat id {
+    cmp_rok = false;
+    cmp_rn = "0";
+    cmp_rd = "1";
+    if $id == 0 { return 0; }
+    local k = nd_kind[$id];
+    if k == K.Float and is_finite_num(nd_num[$id]) {
+        ap_float_to_frac nd_num[$id];
+        if length(ap_fn_str) <= 450 and length(ap_fd_str) <= 450 {
+            cmp_rn = ap_fn_str;
+            cmp_rd = ap_fd_str;
+            cmp_rok = true;
+        }
+    } elif k == K.BigFloat {
+        bf_parts $id, 1;
+        if is_safe_int_str(bf_es1) {
+            local exi = bf_es1 + 0;
+            if abs(exi) <= 400 and is_finite_num(bf_m1) {
+                ap_float_to_frac bf_m1;
+                local sh = exi - (length(ap_fd_str) - 1);
+                if sh >= 0 {
+                    cmp_rn = bi_norm(ap_fn_str & fmt_zeros(sh));
+                    cmp_rd = "1";
+                } else {
+                    cmp_rn = bi_norm(ap_fn_str);
+                    cmp_rd = "1" & fmt_zeros(0 - sh);
+                }
+                cmp_rok = true;
+            }
+        }
+    }
+}
+
 proc mk_cmp a, b, op {
     if $a == 0 or $b == 0 or err != "" {
         mk_cmp = 0;
     } elif nd_kind[$a] == K.UN or nd_kind[$b] == K.UN or is_container($a) or is_container($b) or arena_may_be_complex($a) or arena_may_be_complex($b) {
         if $op == 2 and nd_kind[$a] != K.UN and nd_kind[$b] != K.UN and nd_sig[$a] == nd_sig[$b] {
             mk_bool 1;
+            mk_cmp = mk_bool;
+        } else {
+            mk_cmp_node $a, $b, $op;
+            mk_cmp = mk_cmp_node;
+        }
+    } elif nd_kind[$a] == K.Bool or nd_kind[$b] == K.Bool or nd_kind[$a] == K.Nil or nd_kind[$b] == K.Nil {
+        if $op == 2 and nd_kind[$a] == nd_kind[$b] {
+            if nd_kind[$a] == K.Nil or nd_num[$a] == nd_num[$b] { mk_bool 1; } else { mk_bool 0; }
+            mk_cmp = mk_bool;
+        } elif $op == 2 and cmp_is_atom($a) and cmp_is_atom($b) {
+            mk_bool 0;
             mk_cmp = mk_bool;
         } else {
             mk_cmp_node $a, $b, $op;
@@ -460,12 +539,20 @@ proc mk_cmp a, b, op {
             }
             local fin_ok = false;
             cmp_rat_extract other;
-            if cmp_rok {
+            if cmp_rok or nd_kind[other] == K.BigFloat {
                 fin_ok = true;
             } else {
                 eval_expr other;
                 if err == "" and is_finite_num(eval_expr) {
                     fin_ok = true;
+                } elif err == "数值结果不是有限数" {
+                    err = "";
+                    ap_bf_eval other;
+                    if err == "" and ap_bf_eval != 0 {
+                        fin_ok = true;
+                    } else {
+                        err = "";
+                    }
                 } else {
                     err = "";
                 }
@@ -487,9 +574,21 @@ proc mk_cmp a, b, op {
         local an = cmp_rn;
         local ad = cmp_rd;
         cmp_rat_extract $b;
-        if ok_a and cmp_rok {
-            local bn = cmp_rn;
-            local bd = cmp_rd;
+        local ok_b = cmp_rok;
+        local bn = cmp_rn;
+        local bd = cmp_rd;
+        if ok_a and not ok_b and (nd_kind[$b] == K.Float or nd_kind[$b] == K.BigFloat) {
+            cmp_float_to_rat $b;
+            ok_b = cmp_rok;
+            bn = cmp_rn;
+            bd = cmp_rd;
+        } elif ok_b and not ok_a and (nd_kind[$a] == K.Float or nd_kind[$a] == K.BigFloat) {
+            cmp_float_to_rat $a;
+            ok_a = cmp_rok;
+            an = cmp_rn;
+            ad = cmp_rd;
+        }
+        if ok_a and ok_b {
             bi_mul_str an, bd;
             local p1 = bi_mul_str;
             bi_mul_str bn, ad;
@@ -525,14 +624,13 @@ proc mk_cmp a, b, op {
                         err = "";
                     }
                 }
-                if is_zero(diff) {
+                if is_zero(diff) and not (arena_has_float($a) and not arena_has_float($b)) and not (arena_has_float($b) and not arena_has_float($a)) {
                     decided = true;
                     if $op == 2 { res = 1; }
-                } elif nd_kind[diff] == K.BigFloat {
+                } elif nd_kind[diff] == K.BigFloat and nd_num[diff] != 0 {
                     decided = true;
                     if nd_num[diff] > 0 and $op == 1 { res = 1; }
                     elif nd_num[diff] < 0 and $op == 0 { res = 1; }
-                    elif nd_num[diff] == 0 and $op == 2 { res = 1; }
                 } elif is_big(diff) {
                     decided = true;
                     local c = cmp_bi_signed(nd_txt[diff], "0");
@@ -540,29 +638,55 @@ proc mk_cmp a, b, op {
                     elif c < 0 and $op == 0 { res = 1; }
                     elif c == 0 and $op == 2 { res = 1; }
                 } else {
-                    sign_of diff;
-                    if sign_of == 1 {
+                    local cs = cx_real_sign(diff);
+                    if err != "" { err = ""; cs = 4; }
+                    if cs == 1 {
                         decided = true;
                         if $op == 1 { res = 1; }
-                    } elif sign_of == -1 {
+                    } elif cs == -1 {
                         decided = true;
                         if $op == 0 { res = 1; }
-                    } elif sign_of == 0 {
+                    } elif cs == 0 {
                         decided = true;
                         if $op == 2 { res = 1; }
                     } else {
+                        ev_strict_underflow = true;
                         eval_expr diff;
-                        if err == "" and is_finite_num(eval_expr) {
-                            local dv = eval_expr;
-                            if dv > 0 {
-                                decided = true;
-                                if $op == 1 { res = 1; }
-                            } elif dv < 0 {
-                                decided = true;
-                                if $op == 0 { res = 1; }
-                            } elif arena_has_float($a) or arena_has_float($b) {
-                                decided = true;
-                                if $op == 2 { res = 1; }
+                        ev_strict_underflow = false;
+                        if err == "数值结果不是有限数" {
+                            err = "";
+                            ap_bf_eval $a;
+                            local bfa = ap_bf_eval;
+                            local bfb = 0;
+                            if err == "" and bfa != 0 {
+                                ap_bf_eval $b;
+                                bfb = ap_bf_eval;
+                            }
+                            if err == "" and bfa != 0 and bfb != 0 and nd_kind[bfa] == K.BigFloat and nd_kind[bfb] == K.BigFloat and is_finite_num(nd_num[bfa]) and is_finite_num(nd_num[bfb]) {
+                                local ma = nd_num[bfa];
+                                local mb = nd_num[bfb];
+                                local ord = 0;
+                                if ma > 0 and mb <= 0 { ord = 1; }
+                                elif ma < 0 and mb >= 0 { ord = -1; }
+                                elif ma == 0 and mb < 0 { ord = 1; }
+                                elif ma == 0 and mb > 0 { ord = -1; }
+                                elif ma != 0 and mb != 0 {
+                                    local ea = bf_txt_exp_str(nd_txt[bfa]);
+                                    local eb = bf_txt_exp_str(nd_txt[bfb]);
+                                    local ec = cmp_bi_signed(ea, eb);
+                                    if ec != 0 {
+                                        if ma > 0 { ord = ec; } else { ord = 0 - ec; }
+                                    } elif abs(ma - mb) > 0.0000000001 * (abs(ma) + abs(mb)) {
+                                        if ma > mb { ord = 1; } else { ord = -1; }
+                                    }
+                                }
+                                if ord != 0 {
+                                    decided = true;
+                                    if ord > 0 and $op == 1 { res = 1; }
+                                    elif ord < 0 and $op == 0 { res = 1; }
+                                }
+                            } else {
+                                err = "";
                             }
                         } else {
                             err = "";
@@ -675,7 +799,7 @@ proc mk_container {
             s &= nd_sig[ct_elems[ct_start + i - 1]];
             i++;
         }
-        s &= "]";
+        if ct_kind == K.Vec { s &= "]"; } else { s &= "}"; }
         nd_sig[mk_container] = s;
         nd_deg[mk_container] = 0;
     }
@@ -995,6 +1119,18 @@ proc mk_func kind, ch {
         } elif $kind == K.Sin or $kind == K.Cos or $kind == K.Tan or $kind == K.Asin or $kind == K.Acos {
             mk_undef;
             mk_func = mk_undef;
+        } elif $kind == K.Length {
+            set_err "length 需要列表或向量";
+            mk_func = 0;
+        } elif $kind == K.Transpose {
+            set_err "transpose 需要矩阵";
+            mk_func = 0;
+        } elif $kind == K.Det {
+            set_err "det 需要方阵";
+            mk_func = 0;
+        } elif $kind == K.UnitV {
+            set_err "unitv 需要向量";
+            mk_func = 0;
         } else {
             mk_func = $ch;
         }
@@ -1278,8 +1414,16 @@ proc mk_func kind, ch {
     } elif $kind == K.Sqrt and nd_kind[$ch] == K.Mul {
         sqrt_product $ch;
         mk_func = sqrt_product;
+    } elif $kind == K.Sqrt and nd_kind[$ch] == K.Add {
+        sqrt_sum_sqfactor $ch;
+        mk_func = sqrt_sum_sqfactor;
     } elif $kind == K.Length {
         set_err "length 需要列表或向量";
+        mk_func = 0;
+    } elif ($kind == K.Transpose or $kind == K.Det or $kind == K.UnitV) and cmp_is_atom($ch) {
+        if $kind == K.Transpose { set_err "transpose 需要矩阵"; }
+        elif $kind == K.Det { set_err "det 需要方阵"; }
+        else { set_err "unitv 需要向量"; }
         mk_func = 0;
     } else {
         new_func_raw $kind, $ch;
@@ -1291,6 +1435,99 @@ list sq_facs;
 list sq_stk;
 list sq_rem_facs;
 var sq_sp = 0;
+
+# Extract largest integer square factor k^2 > 1 dividing all integer-coeff terms
+# of a K.Add radicand, e.g. sqrt(-4*a^2 + 8) -> 2*sqrt(-a^2 + 2).
+proc sqrt_sum_sqfactor s {
+    delete sq_facs;
+    delete sq_stk;
+    local sp = 1;
+    add $s to sq_stk;
+    local ok = true;
+    until sp == 0 or not ok {
+        local cur = sq_stk[sp];
+        sp--;
+        if nd_kind[cur] == K.Add {
+            sp++;
+            if sp > length(sq_stk) { add nd_b[cur] to sq_stk; } else { sq_stk[sp] = nd_b[cur]; }
+            sp++;
+            if sp > length(sq_stk) { add nd_a[cur] to sq_stk; } else { sq_stk[sp] = nd_a[cur]; }
+        } else {
+            add cur to sq_facs;
+            if length(sq_facs) > 24 { ok = false; }
+        }
+    }
+    local g = 0;
+    local i = 1;
+    until i > length(sq_facs) or not ok or g == 1 {
+        local t = sq_facs[i];
+        local c = 1;
+        if nd_kind[t] == K.Num and nd_den[t] == 1 {
+            c = abs(nd_num[t]);
+        } elif nd_kind[t] == K.Mul and nd_kind[nd_a[t]] == K.Num and nd_den[nd_a[t]] == 1 {
+            c = abs(nd_num[nd_a[t]]);
+        } else {
+            c = 1;
+        }
+        if c == 0 {
+            ok = false;
+        } elif g == 0 {
+            g = c;
+        } else {
+            g = gcd_i(g, c);
+        }
+        i++;
+    }
+    local k = 1;
+    if ok and g >= 4 and g <= 1000000 {
+        local rem = g;
+        local d = 2;
+        until d * d > rem {
+            local d2 = d * d;
+            until rem % d2 != 0 {
+                rem = rem / d2;
+                k = k * d;
+            }
+            if d == 2 { d = 3; } else { d = d + 2; }
+        }
+    }
+    if k >= 2 {
+        local k2 = k * k;
+        local acc = 0;
+        i = 1;
+        until i > length(sq_facs) {
+            local t2 = sq_facs[i];
+            local nt = 0;
+            if nd_kind[t2] == K.Num {
+                mk_num (nd_num[t2] / k2), 1;
+                nt = mk_num;
+            } else {
+                local q = nd_num[nd_a[t2]] / k2;
+                if q == 1 {
+                    nt = nd_b[t2];
+                } elif q == -1 {
+                    mk_neg nd_b[t2];
+                    nt = mk_neg;
+                } else {
+                    mk_num q, 1;
+                    mk_mul mk_num, nd_b[t2];
+                    nt = mk_mul;
+                }
+            }
+            if acc == 0 { acc = nt; }
+            else { mk_add acc, nt; acc = mk_add; }
+            i++;
+        }
+        new_func_raw K.Sqrt, acc;
+        local sq = new_func_raw;
+        mk_num k, 1;
+        mk_mul mk_num, sq;
+        sqrt_sum_sqfactor = mk_mul;
+    } else {
+        new_func_raw K.Sqrt, $s;
+        sqrt_sum_sqfactor = new_func_raw;
+    }
+}
 
 proc sqrt_factor f {
     local k = nd_kind[$f];
@@ -1456,23 +1693,33 @@ func is_big_digits(t) {
 func is_big(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
-    if k != K.Big and k != K.Var { return false; }
-    return is_big_digits(nd_txt[$id]);
+    if k == K.Big { return true; }
+    if k != K.Var { return false; }
+    local t = nd_txt[$id];
+    if length(t) == 0 { return false; }
+    local c1 = t[1];
+    if c1 != "-" and not is_digit_char(c1) { return false; }
+    return is_big_digits(t);
 }
 
 func is_zero(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
+    if k == K.Num or k == K.Float or k == K.BigFloat { return nd_num[$id] == 0; }
     if k == K.Nil { return true; }
     if k == K.Bool { return nd_num[$id] == 0; }
-    return (k == K.Num or k == K.Float or k == K.BigFloat) and nd_num[$id] == 0 or (is_big($id) and ("#" & nd_txt[$id]) == "#0");
+    if k != K.Big and k != K.Var { return false; }
+    return is_big($id) and ("#" & nd_txt[$id]) == "#0";
 }
 
 func is_one(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
+    if k == K.Num or k == K.Float { return nd_num[$id] == 1 and nd_den[$id] == 1; }
     if k == K.Bool { return nd_num[$id] == 1; }
-    return (k == K.Num or k == K.Float) and nd_num[$id] == 1 and nd_den[$id] == 1 or (k == K.BigFloat and nd_num[$id] == 1 and nd_den[$id] == 0) or (is_big($id) and ("#" & nd_txt[$id]) == "#1");
+    if k == K.BigFloat { return nd_num[$id] == 1 and nd_den[$id] == 0; }
+    if k != K.Big and k != K.Var { return false; }
+    return is_big($id) and ("#" & nd_txt[$id]) == "#1";
 }
 
 func new_float(value) {
@@ -1600,6 +1847,11 @@ proc mk_pow_expr base, e {
             mk_num 1, 1;
             mk_pow_expr = mk_num;
         } elif nd_kind[ebase] == K.E {
+            if nd_kind[eexp] == K.Inf {
+                if nd_num[eexp] > 0 { mk_inf 1; mk_pow_expr = mk_inf; }
+                else { mk_num 0, 1; mk_pow_expr = mk_num; }
+                return 0;
+            }
             log_power_parts eexp;
             if lp_ok {
                 mk_pow_expr lp_base, lp_exp;
@@ -1623,7 +1875,10 @@ proc mk_pow_expr base, e {
                 }
             } elif nd_kind[eexp] == K.Num {
                 if nd_num[eexp] > 0 {
-                    if nd_num[ebase] < 0 and nd_den[eexp] == 1 and (nd_num[eexp] % 2) == 0 {
+                    if nd_num[ebase] < 0 and nd_den[eexp] > 1 {
+                        mk_undef;
+                        mk_pow_expr = mk_undef;
+                    } elif nd_num[ebase] < 0 and nd_den[eexp] == 1 and (nd_num[eexp] % 2) == 0 {
                         mk_inf 1;
                         mk_pow_expr = mk_inf;
                     } else {
@@ -1634,17 +1889,46 @@ proc mk_pow_expr base, e {
             } else {
                 mk_undef; mk_pow_expr = mk_undef;
             }
-        } elif nd_kind[eexp] == K.Inf and (nd_kind[ebase] == K.Num or nd_kind[ebase] == K.Float or nd_kind[ebase] == K.Pi or nd_kind[ebase] == K.E) {
-            local bv = 0;
-            if nd_kind[ebase] == K.Num { bv = nd_num[ebase] / nd_den[ebase]; } elif nd_kind[ebase] == K.Float { bv = nd_num[ebase]; } else { bv = 2; }
-            if bv > 1 {
-                mk_inf 1; mk_pow_expr = mk_inf;
-            } elif bv == 1 {
-                mk_undef; mk_pow_expr = mk_undef;
-            } elif bv >= 0 {
-                mk_num 0, 1; mk_pow_expr = mk_num;
+        } elif nd_kind[eexp] == K.Inf and (nd_kind[ebase] == K.Num or nd_kind[ebase] == K.Float or nd_kind[ebase] == K.Big or nd_kind[ebase] == K.BigFloat or nd_kind[ebase] == K.Pi or nd_kind[ebase] == K.E) {
+            local b_neg = false;
+            local b_eq1 = false;
+            local b_gt1 = false;
+            local bk = nd_kind[ebase];
+            if bk == K.Num {
+                if nd_num[ebase] < 0 { b_neg = true; }
+                elif nd_num[ebase] == nd_den[ebase] { b_eq1 = true; }
+                elif nd_num[ebase] > nd_den[ebase] { b_gt1 = true; }
+            } elif bk == K.Float {
+                local bv = nd_num[ebase];
+                if bv < 0 { b_neg = true; }
+                elif bv == 1 { b_eq1 = true; }
+                elif bv > 1 { b_gt1 = true; }
+            } elif bk == K.Big {
+                local bt = bi_norm(nd_txt[ebase]);
+                if length(bt) > 0 and bt[1] == "-" { b_neg = true; }
+                elif bt == "1" { b_eq1 = true; }
+                elif bt != "0" { b_gt1 = true; }
+            } elif bk == K.BigFloat {
+                if nd_num[ebase] < 0 { b_neg = true; }
+                elif nd_num[ebase] != 0 {
+                    bf_parts ebase, 1;
+                    local c = cmp_bi_signed(bf_es1, "0");
+                    if c > 0 { b_gt1 = true; }
+                    elif c == 0 and nd_num[ebase] == 1 { b_eq1 = true; }
+                    elif c == 0 and nd_num[ebase] > 1 { b_gt1 = true; }
+                }
             } else {
+                b_gt1 = true;
+            }
+            local esg = nd_num[eexp];
+            if b_neg or b_eq1 {
                 mk_undef; mk_pow_expr = mk_undef;
+            } elif esg > 0 {
+                if b_gt1 { mk_inf 1; mk_pow_expr = mk_inf; }
+                else { mk_num 0, 1; mk_pow_expr = mk_num; }
+            } else {
+                if b_gt1 { mk_num 0, 1; mk_pow_expr = mk_num; }
+                else { mk_inf 1; mk_pow_expr = mk_inf; }
             }
         } elif nd_kind[eexp] == K.Num and nd_num[eexp] == 1 and nd_den[eexp] == 2 {
             mk_func K.Sqrt, ebase;
@@ -1694,7 +1978,21 @@ proc mk_pow_expr base, e {
             }
         } elif nd_kind[ebase] == K.Pow {
             local ubase = nd_a[ebase];
-            if arena_may_be_complex(ubase) and not (nd_kind[eexp] == K.Num and nd_den[eexp] == 1) {
+            local is_int_outer = (nd_kind[eexp] == K.Num and nd_den[eexp] == 1);
+            local can_m = is_int_outer;
+            if not can_m and not arena_may_be_complex(ubase) {
+                if nd_num[ebase] % 2 == 0 {
+                    mk_func K.Abs, ubase;
+                    ubase = mk_func;
+                    can_m = true;
+                } else {
+                    sign_of ubase;
+                    if sign_of == 1 or (sign_of == 2 and nd_num[ebase] > 0) {
+                        can_m = true;
+                    }
+                }
+            }
+            if not can_m {
                 local id = new_node(K.PowE, ebase, eexp, 0, 1, "");
                 if id != 0 {
                     nd_sig[id] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
@@ -1702,11 +2000,6 @@ proc mk_pow_expr base, e {
                 }
                 mk_pow_expr = id;
             } else {
-                # (u^(2k))^(p/q) is |u|^(2k*p/q) for real principal values.
-                if nd_num[ebase] % 2 == 0 and not arena_may_be_complex(ubase) {
-                    mk_func K.Abs, ubase;
-                    ubase = mk_func;
-                }
                 mk_num nd_num[ebase], 1;
                 local e0 = mk_num;
                 mk_mul e0, eexp;

@@ -75,7 +75,7 @@ var DIVOK = 1;
 
 nowarp proc p_new len {
     local n = $len;
-    if n == "" or n < 0 or n > 200000 {
+    if n == "" or n < 0 or n > 200000 or length(POOL) + n > 200000 {
         mf_fail "因式分解规模超限";
         n = 0;
     }
@@ -83,6 +83,12 @@ nowarp proc p_new len {
     RESLEN = n;
     local i = 0;
     until i >= n { add 0 to POOL; i++; }
+}
+
+nowarp proc p_trunc mark {
+    until length(POOL) <= $mark {
+        delete POOL[length(POOL)];
+    }
 }
 
 nowarp proc u_copy off, len {
@@ -184,15 +190,123 @@ nowarp proc u_mul a, alen, b, blen {
     }
 }
 
+var UD_BIG = 0;
+list UD_STR = [];
+list UD_R = [];
+list UD_B = [];
+list UD_Q = [];
+list LIF_DEG = [];
+
 nowarp proc u_deriv off, len {
+    UD_BIG = 0;
+    delete UD_STR;
     local n = u_trim($off, $len);
     if n <= 1 {
         p_new 0;
     } else {
-        p_new n - 1;
+        local ov = 0;
         local i = 1;
-        until i >= n {
-            POOL[RES + i - 1] = POOL[$off + i] * i;
+        until i >= n or ov == 1 {
+            if abs(POOL[$off + i]) > floor(MAX_SAFE / i) { ov = 1; }
+            i++;
+        }
+        if ov == 1 {
+            UD_BIG = 1;
+            p_new 0;
+            i = 1;
+            until i >= n {
+                bi_mul_str (POOL[$off + i] & ""), (i & "");
+                add bi_mul_str to UD_STR;
+                i++;
+            }
+        } else {
+            p_new n - 1;
+            i = 1;
+            until i >= n {
+                POOL[RES + i - 1] = POOL[$off + i] * i;
+                i++;
+            }
+        }
+    }
+}
+
+nowarp proc u_exact_div_big a, alen, b, blen, a_is_str {
+    local na = $alen;
+    if $a_is_str == 0 { na = u_trim($a, $alen); }
+    local nb = u_trim($b, $blen);
+    DIVOK = 1;
+    if nb == 0 {
+        DIVOK = 0;
+        p_new 0;
+        RRES = RES;
+        RRESLEN = 0;
+        return 0;
+    }
+    delete UD_R;
+    delete UD_B;
+    delete UD_Q;
+    local i = 0;
+    until i >= na {
+        if $a_is_str == 1 { add bi_norm(UD_STR[i + 1]) to UD_R; }
+        else { add bi_norm(POOL[$a + i] & "") to UD_R; }
+        i++;
+    }
+    until na <= 0 or ("#" & UD_R[na]) != "#0" { na--; }
+    i = 0;
+    until i >= nb {
+        add bi_norm(POOL[$b + i] & "") to UD_B;
+        i++;
+    }
+    local nq = na - nb + 1;
+    if nq < 0 { nq = 0; }
+    i = 0;
+    until i >= nq { add "0" to UD_Q; i++; }
+    local dr = na - 1;
+    local leadb = UD_B[nb];
+    until dr < nb - 1 {
+        GUARD++;
+        if GUARD > 200000 { mf_fail "因式分解规模超限"; DIVOK = 0; dr = -1; }
+        if dr >= 0 {
+            local leadr = UD_R[dr + 1];
+            bi_div_str leadr, leadb;
+            if ("#" & bi_norm(bi_div_r)) != "#0" {
+                DIVOK = 0;
+                dr = -1;
+            } else {
+                local qq_s = bi_div_q;
+                local sh = dr - (nb - 1);
+                UD_Q[sh + 1] = qq_s;
+                local j = 0;
+                until j >= nb {
+                    bi_mul_str qq_s, UD_B[j + 1];
+                    bi_sub_str UD_R[sh + j + 1], bi_mul_str;
+                    UD_R[sh + j + 1] = bi_sub_str;
+                    j++;
+                }
+                until dr < 0 or ("#" & UD_R[dr + 1]) != "#0" { dr--; }
+            }
+        }
+    }
+    if DIVOK == 1 {
+        local rr = na;
+        until rr <= 0 or ("#" & UD_R[rr]) != "#0" { rr--; }
+        RRESLEN = rr;
+        if rr != 0 { DIVOK = 0; }
+    }
+    if DIVOK == 1 and $a_is_str == 0 {
+        p_new nq;
+        QRES = RES;
+        QRESLEN = nq;
+        local max_s = MAX_SAFE & "";
+        local min_s = "-" & max_s;
+        i = 0;
+        until i >= nq or DIVOK == 0 {
+            local qs = UD_Q[i + 1];
+            if bi_cmp_str(qs, max_s) > 0 or bi_cmp_str(qs, min_s) < 0 {
+                DIVOK = 0;
+            } else {
+                POOL[QRES + i] = qs + 0;
+            }
             i++;
         }
     }
@@ -208,6 +322,24 @@ nowarp proc u_exact_div a, alen, b, blen {
         RRES = RES;
         RRESLEN = 0;
     } else {
+        local max_a = 0;
+        local mi = 0;
+        until mi >= na {
+            local va = abs(POOL[$a + mi]);
+            if va > max_a { max_a = va; }
+            mi++;
+        }
+        local max_b = 0;
+        mi = 0;
+        until mi >= nb {
+            local vb = abs(POOL[$b + mi]);
+            if vb > max_b { max_b = vb; }
+            mi++;
+        }
+        if max_b > 0 and max_a > floor(MAX_SAFE / (4 * max_b)) {
+            u_exact_div_big $a, $alen, $b, $blen, 0;
+            return 0;
+        }
         local nq = na - nb + 1;
         if nq < 0 { nq = 0; }
         p_new nq;
@@ -217,27 +349,37 @@ nowarp proc u_exact_div a, alen, b, blen {
         RRES = RES;
         RRESLEN = na;
         local dr = na - 1;
-        until dr < nb - 1 {
+        local need_big = 0;
+        until dr < nb - 1 or need_big == 1 {
             GUARD++;
             if GUARD > 200000 { mf_fail "因式分解规模超限"; dr = -1; }
             if dr < 0 { dr = -1; } else {
                 local leadr = POOL[RRES + dr];
                 local leadb = POOL[$b + nb - 1];
-                if leadr % leadb != 0 {
-                    DIVOK = 0;
-                    dr = -1;
+                if abs(leadr) > MAX_SAFE or leadr % leadb != 0 {
+                    if abs(leadr) > MAX_SAFE { need_big = 1; }
+                    else { DIVOK = 0; dr = -1; }
                 } else {
                     local qq = leadr / leadb;
                     local sh = dr - (nb - 1);
                     POOL[QRES + sh] = qq;
                     local j = 0;
-                    until j >= nb {
-                        POOL[RRES + sh + j] = POOL[RRES + sh + j] - qq * POOL[$b + j];
+                    until j >= nb or need_big == 1 {
+                        local bj = POOL[$b + j];
+                        if (abs(qq) > 0 and abs(bj) > floor(MAX_SAFE / (2 * abs(qq)))) or abs(POOL[RRES + sh + j]) > floor(MAX_SAFE / 2) {
+                            need_big = 1;
+                        } else {
+                            POOL[RRES + sh + j] = POOL[RRES + sh + j] - qq * bj;
+                        }
                         j++;
                     }
-                    dr = u_trim(RRES, dr + 1) - 1;
+                    if need_big == 0 { dr = u_trim(RRES, dr + 1) - 1; }
                 }
             }
+        }
+        if need_big == 1 {
+            u_exact_div_big $a, $alen, $b, $blen, 0;
+            return 0;
         }
         if DIVOK == 1 {
             local rr = u_trim(RRES, na);
@@ -290,12 +432,21 @@ func ipow(a, e) {
 }
 
 nowarp proc u_gcd a, alen, b, blen {
+    local use_str_b = UD_BIG;
+    UD_BIG = 0;
     u_prim $a, $alen;
     local ao = RES;
     local al = RESLEN;
-    u_prim $b, $blen;
-    local bo = RES;
-    local bl = RESLEN;
+    local bo = 0;
+    local bl = 0;
+    if use_str_b == 1 {
+        bl = length(UD_STR);
+        until bl <= 0 or ("#" & bi_norm(UD_STR[bl])) != "#0" { bl--; }
+    } else {
+        u_prim $b, $blen;
+        bo = RES;
+        bl = RESLEN;
+    }
     if al == 0 or bl == 0 {
         if al == 0 { u_copy bo, bl; } else { u_copy ao, al; }
     } elif al == 1 or bl == 1 {
@@ -303,18 +454,46 @@ nowarp proc u_gcd a, alen, b, blen {
         POOL[RES] = 1;
     } else {
         local la = POOL[ao + al - 1];
-        local lb = POOL[bo + bl - 1];
         if la < 0 { la = 0 - la; }
-        if lb < 0 { lb = 0 - lb; }
-        local g_lc = gcd_i(la, lb);
+        local lb = 0;
+        local lb_str = "";
+        local g_lc = 1;
+        if use_str_b == 1 {
+            lb_str = bi_norm(UD_STR[bl]);
+            if length(lb_str) > 0 and lb_str[1] == "-" { lb_str = substr(lb_str, 2, length(lb_str)); }
+            bi_gcd_str (la & ""), lb_str;
+            g_lc = bi_gcd_str + 0;
+        } else {
+            lb = POOL[bo + bl - 1];
+            if lb < 0 { lb = 0 - lb; }
+            g_lc = gcd_i(la, lb);
+        }
         local m_str = "1";
         local best_deg = 1000000;
         local found = 0;
         local pi = 1;
         until pi > length(MF_BIG_PRIMES) or found == 1 or MF_ERR != "" {
             local p = MF_BIG_PRIMES[pi];
-            if la % p != 0 and lb % p != 0 {
-                u_mod_gcd ao, al, bo, bl, p;
+            local p_str = p & "";
+            local p_ok = 0;
+            if use_str_b == 1 {
+                if la % p != 0 and ("#" & mf_bi_modp(lb_str, p_str)) != "#0" { p_ok = 1; }
+            } else {
+                if la % p != 0 and lb % p != 0 { p_ok = 1; }
+            }
+            if p_ok == 1 {
+                if use_str_b == 1 {
+                    p_new bl;
+                    local bmo = RES;
+                    local bi = 0;
+                    until bi >= bl {
+                        POOL[bmo + bi] = mf_bi_modp(UD_STR[bi + 1], p_str) + 0;
+                        bi++;
+                    }
+                    u_mod_gcd ao, al, bmo, bl, p;
+                } else {
+                    u_mod_gcd ao, al, bo, bl, p;
+                }
                 local go = RES;
                 local gl = RESLEN;
                 local gd = u_trim(go, gl) - 1;
@@ -393,7 +572,11 @@ nowarp proc u_gcd a, alen, b, blen {
                             if c2l > 0 {
                                 u_exact_div ao, al, c2, c2l;
                                 if DIVOK == 1 and RRESLEN == 0 {
-                                    u_exact_div bo, bl, c2, c2l;
+                                    if use_str_b == 1 {
+                                        u_exact_div_big 0, bl, c2, c2l, 1;
+                                    } else {
+                                        u_exact_div bo, bl, c2, c2l;
+                                    }
                                     if DIVOK == 1 and RRESLEN == 0 {
                                         u_copy c2, c2l;
                                         found = 1;
@@ -411,51 +594,6 @@ nowarp proc u_gcd a, alen, b, blen {
         }
     }
 }
-
-nowarp proc u_gcd_prs a, alen, b, blen {
-    u_prim $a, $alen;
-    local ao = RES;
-    local al = RESLEN;
-    u_prim $b, $blen;
-    local bo = RES;
-    local bl = RESLEN;
-    local g = 1;
-    local h = 1;
-    until bl == 0 {
-        GUARD++;
-        if GUARD > 200000 { mf_fail "因式分解规模超限"; bl = 0; }
-        local da = u_trim(ao, al) - 1;
-        local db = u_trim(bo, bl) - 1;
-        local delta = da - db;
-        u_prem ao, al, bo, bl;
-        local ro = RRES;
-        local rl = RRESLEN;
-        if rl == 0 {
-            ao = bo; al = bl;
-            bl = 0;
-        } else {
-            local div = g * ipow(h, delta);
-            if div == 0 { div = 1; }
-            local i = 0;
-            until i >= rl {
-                POOL[ro + i] = POOL[ro + i] / div;
-                i++;
-            }
-            rl = u_trim(ro, rl);
-            ao = bo; al = bl;
-            bo = ro; bl = rl;
-            g = POOL[ao + al - 1];
-            if delta == 0 {
-                h = g;
-            } else {
-                local hh = ipow(g, delta) / ipow(h, delta - 1);
-                if hh != 0 { h = hh; }
-            }
-        }
-    }
-    u_prim ao, al;
-}
-
 
 # ------------------------------------------------------------
 # Arithmetic modulo a small prime p
@@ -1365,6 +1503,12 @@ nowarp proc find_factor f, flen {
         mf_fail "因式分解规模超限";
         return 0;
     }
+    delete LIF_DEG;
+    local di = 1;
+    until di > r {
+        add (u_trim(LIF_OFF[di], LIF_LEN[di]) - 1) to LIF_DEG;
+        di++;
+    }
     local total = 1;
     local i = 0;
     until i >= r { total = total * 2; i++; }
@@ -1372,8 +1516,14 @@ nowarp proc find_factor f, flen {
     until mask >= total - 1 {
         GUARD++;
         if GUARD > 200000 { mf_fail "因式分解规模超限"; mask = total; }
-        local pc = popcount(mask, r);
-        if pc > 0 and pc <= r - pc {
+        local sdeg = 0;
+        local dj = 0;
+        until dj >= r {
+            if floor(mask / pow2(dj)) % 2 == 1 { sdeg += LIF_DEG[dj + 1]; }
+            dj++;
+        }
+        local pmark = length(POOL);
+        if sdeg >= 1 and (2 * sdeg < n or (2 * sdeg == n and mask % 2 == 1)) {
             # H = product of selected lifted factors mod HMOD
             p_new 1;
             POOL[RES] = 1;
@@ -1477,6 +1627,7 @@ nowarp proc find_factor f, flen {
                 }
             }
         }
+        if FIND_OK == 0 { p_trunc pmark; }
         mask++;
     }
 }
@@ -1817,6 +1968,7 @@ nowarp proc find_mv_factor joboff {
     until i >= copies { total = total * 2; i++; }
     local mask = 1;
     until mask >= total - 1 {
+        local pmark = length(POOL);
         if MVOK == 0 {
             local pc = popcount(mask, copies);
             if pc > 0 and pc <= copies - pc {
@@ -1855,6 +2007,7 @@ nowarp proc find_mv_factor joboff {
                 }
             }
         }
+        if MVOK == 0 { p_trunc pmark; }
         mask++;
     }
 }
@@ -2022,12 +2175,12 @@ nowarp proc mf_build_dense p {
     local sz = 1;
     i = 0;
     until i >= NV {
+        if sz > floor(MAXCELLS / b) {
+            mf_fail "因式分解规模超限";
+            return 0;
+        }
         sz = sz * b;
         i++;
-    }
-    if sz > MAXCELLS {
-        mf_fail "因式分解规模超限";
-        return 0;
     }
     SIZE = sz;
     # Common denominator.
@@ -2064,6 +2217,10 @@ nowarp proc mf_build_dense p {
                 local src = k;
                 if NV != pv_count { src = KEEP[k]; }
                 code += (pt_exp[(t - 1) * pv_count + src] - ORIG_MIND[src]) * pw;
+                if k < NV and pw > floor(MAXCELLS / b) {
+                    mf_fail "因式分解规模超限";
+                    return 0;
+                }
                 pw = pw * b;
                 k++;
             }
@@ -2131,6 +2288,10 @@ func mf_term_node(idx, c) {
     local ac = $c;
     if ac < 0 { ac = 0 - ac; }
     if mono == 0 {
+        if ac > MAX_SAFE {
+            mk_big ("" & $c);
+            return mk_big;
+        }
         mk_num $c, 1;
         return mk_num;
     }
@@ -2141,8 +2302,14 @@ func mf_term_node(idx, c) {
         }
         return mono;
     }
-    mk_num $c, 1;
-    local coef = mk_num;
+    local coef = 0;
+    if ac > MAX_SAFE {
+        mk_big ("" & $c);
+        coef = mk_big;
+    } else {
+        mk_num $c, 1;
+        coef = mk_num;
+    }
     mk_mul coef, mono;
     return mk_mul;
 }
@@ -2221,8 +2388,14 @@ func mf_result_ast() {
         mi++;
     }
     if CONTENT != 1 or MF_DEN != 1 {
-        mk_num CONTENT, MF_DEN;
-        local cnode = mk_num;
+        local cnode = 0;
+        if abs(CONTENT) > MAX_SAFE or MF_DEN > MAX_SAFE {
+            frac_node ("" & CONTENT), ("" & MF_DEN);
+            cnode = frac_node;
+        } else {
+            mk_num CONTENT, MF_DEN;
+            cnode = mk_num;
+        }
         if cnode == 0 or err != "" {
             return 0;
         }
@@ -2244,7 +2417,7 @@ func mf_result_ast() {
 # Entry point
 # ------------------------------------------------------------
 
-func mf_factor_run(e, vname, has_var) {
+func mf_factor_inner(e, vname, has_var, saved_max_safe) {
     MF_ERR = "";
     MF_DEN = 1;
     delete POOL;
@@ -2266,6 +2439,7 @@ func mf_factor_run(e, vname, has_var) {
         return 0;
     }
     if poly_is_zero(p) {
+        MAX_SAFE = $saved_max_safe;
         mk_num 0, 1;
         return mk_num;
     }
@@ -2277,5 +2451,18 @@ func mf_factor_run(e, vname, has_var) {
     if MF_ERR != "" {
         return 0;
     }
-    return mf_result_ast();
+    MAX_SAFE = $saved_max_safe;
+    local res_ast = mf_result_ast();
+    if res_ast == 0 and err == "" {
+        set_err "因式分解失败";
+    }
+    return res_ast;
+}
+
+func mf_factor_run(e, vname, has_var) {
+    local saved_max_safe = MAX_SAFE;
+    MAX_SAFE = 9007199254740991;
+    local r = mf_factor_inner($e, $vname, $has_var, saved_max_safe);
+    MAX_SAFE = saved_max_safe;
+    return r;
 }

@@ -199,8 +199,32 @@ func sg_pow_int_sign(cs, e) {
     return $cs;
 }
 
+func sg_in_unit_real(c) {
+    if $c == 0 { return false; }
+    local ck = nd_kind[$c];
+    if ck == K.Num { return abs(nd_num[$c]) <= nd_den[$c]; }
+    if ck == K.Float {
+        local v = nd_num[$c];
+        return not sg_bad_num(v) and abs(v) <= 1;
+    }
+    if ck == K.BigFloat {
+        local m = nd_num[$c];
+        if sg_bad_num(m) { return false; }
+        if nd_den[$c] < 0 or m == 0 { return true; }
+        if nd_den[$c] == 0 and abs(m) <= 1 { return true; }
+        return false;
+    }
+    if ck == K.Sin or ck == K.Cos {
+        return true;
+    }
+    return false;
+}
+
+var sign_is_complex = false;
+
 proc sign_of n {
     sg_reset;
+    sign_is_complex = false;
     if $n == 0 {
         sign_of = 4;
     } else {
@@ -270,7 +294,7 @@ proc sign_of n {
                     local cs = sg_res_stk[sg_rp];
                     sg_rp--;
                     if k == K.Sqrt {
-                        if cs == 5 or cs == -1 or cs == 3 {
+                        if cs == 5 or cs == -1 or cs == 3 or cs == 4 {
                             res = 5;
                         } elif cs == 0 {
                             res = 0;
@@ -290,14 +314,38 @@ proc sign_of n {
                     } elif k == K.Exp {
                         if cs == 5 { res = 5; } else { res = 1; }
                     } elif k == K.Ln or k == K.Log {
-                        if cs == 5 or cs == -1 or cs == 3 or cs == 0 { res = 5; } else { res = 4; }
-                    } elif k == K.Asin or k == K.Acos {
-                        if cs == 5 or sg_is_out_of_unit(nd_a[cur]) {
+                        if cs != 1 {
                             res = 5;
                         } else {
-                            res = 4;
+                            local la = nd_a[cur];
+                            local lak = nd_kind[la];
+                            if lak == K.Num {
+                                if nd_num[la] > nd_den[la] { res = 1; }
+                                elif nd_num[la] < nd_den[la] { res = -1; }
+                                else { res = 0; }
+                            } elif lak == K.Float and not sg_bad_num(nd_num[la]) {
+                                if nd_num[la] > 1 { res = 1; }
+                                elif nd_num[la] < 1 { res = -1; }
+                                else { res = 0; }
+                            } elif lak == K.Pi or lak == K.E {
+                                res = 1;
+                            } else {
+                                res = 4;
+                            }
                         }
-                    } elif k == K.Sin or k == K.Cos or k == K.Tan or k == K.Atan {
+                    } elif k == K.Asin or k == K.Acos {
+                        if cs == 5 {
+                            res = 5;
+                        } elif cs == 0 or sg_in_unit_real(nd_a[cur]) {
+                            res = 4;
+                        } else {
+                            res = 5;
+                        }
+                    } elif k == K.Atan {
+                        if cs == 5 { res = 5; }
+                        elif cs == 1 or cs == -1 or cs == 0 { res = cs; }
+                        else { res = 4; }
+                    } elif k == K.Sin or k == K.Cos or k == K.Tan {
                         if cs == 5 { res = 5; } else { res = 4; }
                     } elif k == K.Sgn {
                         if cs == 5 { res = 5; } else { res = cs; }
@@ -365,6 +413,7 @@ proc sign_of n {
             sign_of = 4;
         } else {
             local out = sg_res_stk[1];
+            sign_is_complex = (out == 5);
             if out == 5 { out = 4; }
             sign_of = out;
         }

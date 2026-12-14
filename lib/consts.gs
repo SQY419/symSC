@@ -11,7 +11,7 @@ enum K {
 }
 
 var MAX_NODES = 32768;
-var MAX_SAFE = 9007199254740991;
+var MAX_SAFE = 999999999999999;
 var MAX_EXP = 64;
 var MAX_TERMS = 128;
 var MAX_SQRT = 1000000;
@@ -27,7 +27,6 @@ var MAX_VM_STEPS = 100000;
 var unlimited_mode = false;
 
 var err = "";
-var cas_result = "";
 var cas_help = false;
 var cas_empty = false;
 var cas_busy = false;

@@ -42,9 +42,23 @@ func nt_small_value(s) {
     return 0;
 }
 
+func mod_is_nonint_atom(id) {
+    if $id == 0 { return false; }
+    local k = nd_kind[$id];
+    if k == K.Num { return nd_den[$id] != 1; }
+    if k == K.Float or k == K.BigFloat or k == K.Pi or k == K.E or k == K.I or k == K.Inf or k == K.UN or k == K.Bool or k == K.Nil {
+        return true;
+    }
+    return is_container($id);
+}
+
 func mod_nodes(a, b) {
     if is_zero($b) {
         err = "模数为零";
+        return 0;
+    }
+    if mod_is_nonint_atom($a) or mod_is_nonint_atom($b) {
+        err = "mod 需要整数参数";
         return 0;
     }
     if nd_sig[$a] == nd_sig[$b] or is_zero($a) {
@@ -102,7 +116,7 @@ func nt_cmp_abs(a, b) {
 func nt_cmp(a, b) {
     local x = bi_norm($a);
     local y = bi_norm($b);
-    if x == y { return 0; }
+    if ("#" & x) == ("#" & y) { return 0; }
     local xn = length(x) > 0 and x[1] == "-";
     local yn = length(y) > 0 and y[1] == "-";
     if xn and yn == false { return -1; }
@@ -453,7 +467,7 @@ func nt_factor_node(skip) {
         local op = nt_fopen[i];
         local e = 1;
         local j = i + 1;
-        until j > n or nt_facs[j] != p {
+        until j > n or ("#" & nt_facs[j]) != ("#" & p) {
             e++;
             j++;
         }
@@ -518,4 +532,114 @@ func nt_factor_text() {
         i++;
     }
     return t;
+}
+
+# Fast native Brent-Pollard-Rho for integers n < 2^53 (9007199254740991).
+# Avoids string arithmetic completely; returns nontrivial factor as string
+# or "1" when budget exhausted (so caller falls back to nt_factor_push_open).
+func nt_rho_gcd(a, b) {
+    local x = $a;
+    local y = $b;
+    until y == 0 {
+        local t = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+func nt_rho_mulmod(a, b, n) {
+    local aa = $a % $n;
+    local bb = $b % $n;
+    if $n < 94906265 {
+        return (aa * bb) % $n;
+    }
+    if $n < 35184372088832 {
+        local res = 0;
+        until bb == 0 {
+            local q = bb % 256;
+            if q != 0 {
+                local t = (aa * q) % $n;
+                if res >= $n - t { res = res - ($n - t); } else { res = res + t; }
+            }
+            bb = floor(bb / 256);
+            if bb > 0 { aa = (aa * 256) % $n; }
+        }
+        return res;
+    }
+    local res = 0;
+    until bb == 0 {
+        if bb % 2 == 1 {
+            if res >= $n - aa { res = res - ($n - aa); } else { res = res + aa; }
+        }
+        bb = floor(bb / 2);
+        if bb > 0 {
+            if aa >= $n - aa { aa = aa - ($n - aa); } else { aa = aa + aa; }
+        }
+    }
+    return res;
+}
+
+func nt_rho_fast(n_str, tries) {
+    if nt_cmp($n_str, "9007199254740991") >= 0 {
+        return "1";
+    }
+    local n = round($n_str);
+    if n <= 3 { return "1"; }
+    if n % 2 == 0 { return "2"; }
+    local attempt = 1;
+    until attempt > $tries {
+        local c = (attempt * 2 - 1) % n;
+        if c == 0 { c = 1; }
+        local y = (attempt + 1) % n;
+        local m = 32;
+        local g = 1;
+        local r = 1;
+        local q = 1;
+        local x = y;
+        local ys = y;
+        local steps = 0;
+        until g > 1 or steps >= 16000 {
+            x = y;
+            local k = 0;
+            until k >= r or steps >= 16000 {
+                y = (nt_rho_mulmod(y, y, n) + c) % n;
+                k++;
+                steps++;
+            }
+            local k2 = 0;
+            until k2 >= r or g > 1 or steps >= 16000 {
+                ys = y;
+                local lim = m;
+                if r - k2 < lim { lim = r - k2; }
+                local j = 0;
+                until j >= lim or steps >= 16000 {
+                    y = (nt_rho_mulmod(y, y, n) + c) % n;
+                    local diff = abs(x - y);
+                    if diff == 0 { q = 0; }
+                    else { q = nt_rho_mulmod(q, diff, n); }
+                    j++;
+                    steps++;
+                }
+                g = nt_rho_gcd(q, n);
+                k2 = k2 + lim;
+            }
+            r = r * 2;
+        }
+        if g == n {
+            local back = 0;
+            local gg = 1;
+            until gg > 1 or back > 200 {
+                ys = (nt_rho_mulmod(ys, ys, n) + c) % n;
+                gg = nt_rho_gcd(abs(x - ys), n);
+                back++;
+            }
+            g = gg;
+        }
+        if g > 1 and g < n {
+            return (g & "");
+        }
+        attempt++;
+    }
+    return "1";
 }

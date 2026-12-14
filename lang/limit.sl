@@ -1,7 +1,9 @@
 # Gruntz-style pilot: dominant-term / log-transform engine for x -> +oo.
 # This is deliberately written in the .sl language and runs on lib/vm.gs.
 
-fn sgn(e) {
+native lim_expand_simp(e);
+
+fn lim_sgn(e) {
     let s = sign(e);
     if (s == 4) {
         if (nk(e) == K_LN) {
@@ -41,18 +43,37 @@ fn rank(e) {
     if (k == K_VAR) { return 2; }
     if (k == K_LN || k == K_LOG) { return 1 + rank(na(e)) / 100; }
     if (k == K_EXP) {
-        if (isneg(na(e)) == 1) { return -3; }
-        return 3;
+        let u = na(e);
+        if (hasx(u) == 0) { return 0; }
+        let ru = rank(u);
+        let su = asym_sign(u, 0);
+        if (ru >= 2 && su != 0) { return 3 * su; }
+        if (su != 0) { return 2 * su; }
+        return 0;
     }
     if (k == K_POWE) {
-        if (hasx(nb(e)) == 1) {
-            if (isneg(nb(e)) == 1) { return -3; }
-            return 3;
+        let b = na(e);
+        let ex = nb(e);
+        if (hasx(ex) == 1) {
+            if (hasx(b) == 0) {
+                let lb = lim_sgn(mkln(b));
+                let su = asym_sign(ex, 0);
+                if (lb == 1 || lb == -1) {
+                    if (su != 0) {
+                        if (rank(ex) >= 2) { return 3 * lb * su; }
+                        return 2 * lb * su;
+                    }
+                }
+                return 0;
+            }
+            if (isneg(ex) == 1) { return -3; }
+            if (rank(ex) >= 2) { return 3; }
+            return 2;
         }
-        if (nk(nb(e)) == K_NUM && nnum(nb(e)) < 0) {
-            return negrank(rank(na(e)));
+        if (nk(ex) == K_NUM && nnum(ex) < 0) {
+            return negrank(rank(b));
         }
-        return rank(na(e));
+        return rank(b);
     }
     if (k == K_POW) {
         if (nnum(e) < 0) { return negrank(rank(na(e))); }
@@ -78,7 +99,19 @@ fn rank(e) {
             if (ra < rb) { return ra; }
             return rb;
         }
-        return ra + rb;
+        if (ra > 0 && rb < 0) {
+            let nb = 0 - rb;
+            if (ra > nb) { return ra; }
+            if (nb > ra) { return rb; }
+            return 0;
+        }
+        if (ra < 0 && rb > 0) {
+            let na2 = 0 - ra;
+            if (na2 > rb) { return ra; }
+            if (rb > na2) { return rb; }
+            return 0;
+        }
+        return 0;
     }
     return 0;
 }
@@ -116,6 +149,11 @@ fn limd(e, d) {
     if (k == K_EXP) { return lim_exp(e, d); }
     if (k == K_LN) { return lim_ln(e, d); }
     if (k == K_SQRT) { return lim_sqrt(e, d); }
+    if (k == K_SGN) {
+        let sa = asym_sign(na(e), d + 1);
+        if (sa == 1 || sa == -1) { return mknum(sa, 1); }
+        return 0;
+    }
     return 0;
 }
 
@@ -276,10 +314,14 @@ fn lim_add(e, d) {
     if (isinf(la) == 0 && isinf(lb) == 0) {
         return maybe_simp(mkadd(la, lb));
     }
+    if (isinf(la) == 1 && isinf(lb) == 0) { return la; }
+    if (isinf(lb) == 1 && isinf(la) == 0) { return lb; }
     let ra = rank(a);
     let rb = rank(b);
-    if (ra > rb) { return la; }
-    if (ra < rb) { return lb; }
+    if (ra != 0 && rb != 0) {
+        if (ra > rb) { return la; }
+        if (ra < rb) { return lb; }
+    }
     let c = cmp(a, b, d + 1);
     if (c > 0) { return la; }
     if (c < 0) { return lb; }
@@ -294,7 +336,35 @@ fn lim_add(e, d) {
         return limd(mkmul(a, ls2), d + 1);
     }
     if (isinf(la) == 1 && isinf(lb) == 1) {
-        if (sgn(la) == sgn(lb)) { return la; }
+        if (lim_sgn(la) == lim_sgn(lb)) { return la; }
+        # Indeterminate oo - oo: check log-asymptotic cancellation A - B = B*(exp(ln(A)-ln(B)) - 1)
+        let sa = asym_sign(a, d + 1);
+        let sb = asym_sign(b, d + 1);
+        if (sa * sb == -1) {
+            let pa = a;
+            if (sa < 0) { pa = maybe_simp(mkneg(a)); }
+            let pb = b;
+            if (sb < 0) { pb = maybe_simp(mkneg(b)); }
+            let lna = ln_asym_d(pa, d + 1);
+            let lnb = ln_asym_d(pb, d + 1);
+            if (lna != 0 && lnb != 0) {
+                let delta = lim_expand_simp(mkadd(lna, mkneg(lnb)));
+                let ld = limd(delta, d + 1);
+                if (ld != 0 && iszero(ld) == 1) {
+                    let base_p = pb;
+                    if (rank(pa) != 0 && rank(pb) == 0) { base_p = pa; }
+                    else {
+                        if (hasexplog(pa) == 0 && hasexplog(pb) == 1) { base_p = pa; }
+                    }
+                    let prod = lim_expand_simp(mkmul(base_p, delta));
+                    let res = limd(prod, d + 1);
+                    if (res != 0) {
+                        if (sa < 0) { return maybe_simp(mkneg(res)); }
+                        return res;
+                    }
+                }
+            }
+        }
         return 0;
     }
     return la;
@@ -303,6 +373,7 @@ fn lim_add(e, d) {
 fn lzi(z, g, d) {
     let rz = rank(z);
     let rg = rank(g);
+    if (rz == 0 || rg == 0) { return lim_log(z, g, d); }
     if (rz == -2) {
         if (rg < 2) { return mknum(0, 1); }
         if (rg == 2) {
@@ -442,18 +513,22 @@ fn lim_mul(e, d) {
         return maybe_simp(mkmul(la, lb));
     }
     if (isinf(la) == 1 && isinf(lb) == 1) {
-        if (rank(a) > rank(b)) { return la; }
-        if (rank(b) > rank(a)) { return lb; }
+        let ra = rank(a);
+        let rb = rank(b);
+        if (ra != 0 && rb != 0) {
+            if (ra > rb) { return la; }
+            if (rb > ra) { return lb; }
+        }
         return lim_log(a, b, d);
     }
     if (isinf(la) == 1 && iszero(lb) == 1) { return lzi(b, a, d); }
     if (isinf(lb) == 1 && iszero(la) == 1) { return lzi(a, b, d); }
     if (isinf(la) == 1) {
-        if (sgn(la) * sgn(lb) > 0) { return mkinf(1); }
+        if (lim_sgn(la) * lim_sgn(lb) > 0) { return mkinf(1); }
         return mkinf(-1);
     }
     if (isinf(lb) == 1) {
-        if (sgn(lb) * sgn(la) > 0) { return mkinf(1); }
+        if (lim_sgn(lb) * lim_sgn(la) > 0) { return mkinf(1); }
         return mkinf(-1);
     }
     return maybe_simp(mkmul(la, lb));
@@ -463,7 +538,7 @@ fn asym_sign(e, d) {
     if (d > 20) { return 0; }
     let k = nk(e);
     if (hasx(e) == 0) {
-        let s0 = sgn(e);
+        let s0 = lim_sgn(e);
         if (s0 == 1 || s0 == -1) { return s0; }
         return 0;
     }
@@ -496,11 +571,11 @@ fn asym_sign(e, d) {
     let le = limd(e, d + 1);
     if (le != 0) {
         if (isinf(le) == 1) {
-            let si = sgn(le);
+            let si = lim_sgn(le);
             if (si == 1 || si == -1) { return si; }
         }
         if (iszero(le) == 0) {
-            let sl = sgn(le);
+            let sl = lim_sgn(le);
             if (sl == 1 || sl == -1) { return sl; }
         }
     }
@@ -521,7 +596,7 @@ fn asym_sign(e, d) {
                 return asym_sign(dd, d + 1);
             }
             let c1 = maybe_simp(mkadd(mknum(1, 1), lu));
-            if (sgn(c1) == 1) {
+            if (lim_sgn(c1) == 1) {
                 return asym_sign(dd, d + 1);
             }
         }
@@ -540,10 +615,11 @@ fn lim_log(a, b, d) {
     let la = ln_asym_d(pos_a, d + 1);
     let lb = ln_asym_d(pos_b, d + 1);
     if (la == 0 || lb == 0) { return 0; }
-    let l = limd(mkadd(la, lb), d + 1);
+    let sum_ab = lim_expand_simp(mkadd(la, lb));
+    let l = limd(sum_ab, d + 1);
     if (l == 0) { return 0; }
     if (isinf(l) == 1) {
-        if (sgn(l) > 0) { return mkinf(sa * sb); }
+        if (lim_sgn(l) > 0) { return mkinf(sa * sb); }
         return mknum(0, 1);
     }
     let mag = exp_node(l);
@@ -563,11 +639,26 @@ fn lim_powc(b, ex, d) {
     if (lb == 0) { return 0; }
     let r = nnum(ex) / nden(ex);
     if (isinf(lb) == 1) {
-        if (r > 0) { return mkinf(1); }
+        if (r > 0) {
+            let sg = lim_sgn(lb);
+            if (sg < 0) {
+                if (nden(ex) != 1) { return 0; }
+                if (nnum(ex) % 2 == 0) { return mkinf(1); }
+                return mkinf(-1);
+            }
+            return mkinf(1);
+        }
         return mknum(0, 1);
     }
     if (iszero(lb) == 1) {
         if (r > 0) { return mknum(0, 1); }
+        let sb = asym_sign(b, d + 1);
+        if (sb == 0) { return 0; }
+        if (sb < 0) {
+            if (nden(ex) != 1) { return 0; }
+            if ((0 - nnum(ex)) % 2 == 0) { return mkinf(1); }
+            return mkinf(-1);
+        }
         return mkinf(1);
     }
     return maybe_simp(mkpowexpr(lb, ex));
@@ -588,18 +679,21 @@ fn lim_powe(e, d) {
         return lim_powc(b, ex, d);
     }
     if (nk(b) == K_ADD) {
-        let dd = dominant(na(b), nb(b), d + 1);
-        if (hasx(dd) == 1) {
-            if (nk(dd) == K_POWE) {
-                let q1 = mkpowexpr(na(dd), mkmul(nb(dd), ex));
-                return limd(q1, d + 1);
+        let lex = limd(ex, d + 1);
+        if (lex != 0 && isinf(lex) == 0) {
+            let dd = dominant(na(b), nb(b), d + 1);
+            if (hasx(dd) == 1) {
+                if (nk(dd) == K_POWE) {
+                    let q1 = mkpowexpr(na(dd), mkmul(nb(dd), ex));
+                    return limd(q1, d + 1);
+                }
+                if (nk(dd) == K_EXP) {
+                    let q2 = exp_node(mkmul(na(dd), ex));
+                    return limd(q2, d + 1);
+                }
+                let q3 = mkpowexpr(dd, ex);
+                return limd(q3, d + 1);
             }
-            if (nk(dd) == K_EXP) {
-                let q2 = exp_node(mkmul(na(dd), ex));
-                return limd(q2, d + 1);
-            }
-            let q3 = mkpowexpr(dd, ex);
-            return limd(q3, d + 1);
         }
     }
     let lb = ln_asym(b);
@@ -607,7 +701,7 @@ fn lim_powe(e, d) {
     let h = limd(mkmul(ex, lb), d + 1);
     if (h == 0) { return 0; }
     if (isinf(h) == 1) {
-        if (sgn(h) > 0) { return mkinf(1); }
+        if (lim_sgn(h) > 0) { return mkinf(1); }
         return mknum(0, 1);
     }
     return exp_node(h);
@@ -618,7 +712,7 @@ fn lim_exp(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (sgn(lu) > 0) { return mkinf(1); }
+        if (lim_sgn(lu) > 0) { return mkinf(1); }
         return mknum(0, 1);
     }
     return exp_node(lu);
@@ -629,7 +723,7 @@ fn lim_ln(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (sgn(lu) > 0) { return mkinf(1); }
+        if (lim_sgn(lu) > 0) { return mkinf(1); }
         return 0;
     }
     if (iszero(lu) == 1) { return mkinf(-1); }
@@ -642,7 +736,7 @@ fn lim_sqrt(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (sgn(lu) > 0) { return mkinf(1); }
+        if (lim_sgn(lu) > 0) { return mkinf(1); }
         return 0;
     }
     return maybe_simp(mksqrt(lu));
@@ -652,8 +746,10 @@ fn cmp(a, b, d) {
     if (d > 20) { return 0; }
     let ra = rank(a);
     let rb = rank(b);
-    if (ra > rb) { return 1; }
-    if (ra < rb) { return -1; }
+    if (ra != 0 && rb != 0) {
+        if (ra > rb) { return 1; }
+        if (ra < rb) { return -1; }
+    }
     let q0 = div(a, b);
     let q = simp(q0);
     if (q == 0) { q = q0; }
@@ -681,7 +777,7 @@ fn ln_asym_d(e, d) {
     }
     e = s;
     if (hasx(e) == 0) {
-        if (sgn(e) == 1) { return maybe_simp(mkln(e)); }
+        if (lim_sgn(e) == 1) { return maybe_simp(mkln(e)); }
         return 0;
     }
     let k = nk(e);
@@ -691,7 +787,7 @@ fn ln_asym_d(e, d) {
         let ex = nb(e);
         if (nk(b) == K_E) { return ex; }
         if (hasx(b) == 0) {
-            if (sgn(b) == 1) { return maybe_simp(mkmul(ex, mkln(b))); }
+            if (lim_sgn(b) == 1) { return maybe_simp(mkmul(ex, mkln(b))); }
             return 0;
         }
         let lb = ln_asym_d(b, d + 1);
@@ -749,9 +845,9 @@ fn ln_asym_d(e, d) {
             if (l1 == 0) { return 0; }
             return maybe_simp(mkadd(ld, l1));
         }
-        if (isinf(lu) == 1 || sgn(lu) == 4) { return 0; }
+        if (isinf(lu) == 1 || lim_sgn(lu) == 4) { return 0; }
         let c1 = maybe_simp(mkadd(mknum(1, 1), lu));
-        if (sgn(c1) != 1) { return 0; }
+        if (lim_sgn(c1) != 1) { return 0; }
         let v = maybe_simp(div(mkadd(u, mkneg(lu)), c1));
         let lv = limd(v, d + 1);
         if (lv == 0 || iszero(lv) == 0) { return 0; }

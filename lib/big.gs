@@ -230,7 +230,7 @@ proc bi_cmp_abs_str a, b {
 func bi_cmp_str(a, b) {
     local x = bi_norm($a);
     local y = bi_norm($b);
-    if x == y { return 0; }
+    if ("#" & x) == ("#" & y) { return 0; }
     local xn = length(x) > 0 and x[1] == "-";
     local yn = length(y) > 0 and y[1] == "-";
     if xn and yn == false { return -1; }
@@ -678,6 +678,7 @@ proc bi_root_str n, q {
 }
 proc bi_pow_str a, e {
     local n = $e;
+    if n < 0 { set_err "指数为负"; bi_pow_str = "0"; return 0; }
     if n > 100000 { set_err "指数过大"; }
     local res = "1";
     local base = $a;

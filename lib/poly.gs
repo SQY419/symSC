@@ -697,9 +697,22 @@ proc upoly_div_rem a, b {
 }
 
 proc upoly_exact_quot a, b {
+    if upoly_is_zero($b) {
+        upoly_exact_quot = 0;
+        return 0;
+    }
+    if upoly_is_zero($a) {
+        upoly_new 1;
+        upoly_exact_quot = upoly_new;
+        return 0;
+    }
     upoly_copy $a;
     local rem = upoly_copy;
     local db = upoly_deg($b);
+    if upoly_deg($a) < db {
+        upoly_exact_quot = 0;
+        return 0;
+    }
     local lbn = up_n($b, db);
     local lbd = up_d($b, db);
     local qlen = upoly_deg($a) - db + 1;
@@ -785,7 +798,11 @@ proc upoly_gcd a, b {
             steps++;
         }
     }
-    if upoly_is_zero(x) {
+    if poly_ok == false or steps > 200 {
+        poly_ok = false;
+        upoly_new 1;
+        upoly_gcd = upoly_new;
+    } elif upoly_is_zero(x) {
         upoly_new 1;
         upoly_gcd = upoly_new;
     } else {
@@ -1092,54 +1109,6 @@ func poly_divides_both(p, q, g) {
     return ok;
 }
 
-proc poly_shift p, vi, c {
-    poly_new;
-    local out = poly_new;
-    local t = 1;
-    until t > pt_count or poly_ok == false {
-        if pt_poly[t] == $p and pt_n[t] != 0 {
-            local e = pt_exp[(t - 1) * pv_count + $vi];
-            local k = 0;
-            local bin = 1;
-            until k > e or poly_ok == false {
-                # bin = C(e,k) * c^(e-k)
-                local v = 1;
-                until v > pv_count {
-                    poly_mono_exp[v] = pt_exp[(t - 1) * pv_count + v];
-                    v++;
-                }
-                poly_mono_exp[$vi] = k;
-                rat_mul pt_n[t], pt_d[t], bin, 1;
-                if rok == false {
-                    poly_ok = false;
-                } else {
-                    poly_add_mono out, rn, rd;
-                }
-                # update bin for next k: C(e,k+1)c^(e-k-1)
-                if k < e {
-                    local num = e - k;
-                    # bin * num / (k+1)
-                    local bn = bin * num;
-                    local bd = k + 1;
-                    if abs(bn) > MAX_SAFE {
-                        poly_ok = false;
-                    } else {
-                        bin = bn / bd;
-                        # multiply by c for the c^(e-k-1) factor
-                        bin = bin * $c;
-                        if abs(bin) > MAX_SAFE {
-                            poly_ok = false;
-                        }
-                    }
-                }
-                k++;
-            }
-        }
-        t++;
-    }
-    poly_shift = out;
-}
-
 list poly_gcd_mexp;
 
 proc poly_gcd_via_kron p, q {
@@ -1252,6 +1221,7 @@ proc poly_gcd_via_kron p, q {
                     u_copy_r_to_b;
                     gsteps++;
                 }
+                if gsteps > 200 { poly_ok = false; }
                 u_normalize_a;
                 if poly_ok and err == "" {
                     u_to_poly base;
@@ -1396,23 +1366,27 @@ proc poly_from_ast root {
         add 0 to poly_mono_exp;
         z++;
     }
-    delete poly_ast_val;
-    local i = 1;
-    until i > node_count {
-        add 0 to poly_ast_val;
-        i++;
+    if poly_ast_arena_gen != arena_gen {
+        delete poly_ast_val;
+        poly_ast_arena_gen = arena_gen;
     }
-    delete poly_ast_stk_node;
-    delete poly_ast_stk_state;
-    local sp = 0;
-    sp++;
-    add $root to poly_ast_stk_node;
-    add 0 to poly_ast_stk_state;
+    until length(poly_ast_val) >= node_count {
+        add 0 to poly_ast_val;
+    }
+    local sp = 1;
+    if length(poly_ast_stk_node) == 0 {
+        add $root to poly_ast_stk_node;
+        add 0 to poly_ast_stk_state;
+    } else {
+        poly_ast_stk_node[1] = $root;
+        poly_ast_stk_state[1] = 0;
+    }
     until sp == 0 or poly_ok == false or err != "" {
         local n = poly_ast_stk_node[sp];
         local st = poly_ast_stk_state[sp];
         sp--;
         if st == 0 {
+            poly_ast_val[n] = 0;
             sp++;
             if sp > length(poly_ast_stk_node) {
                 add n to poly_ast_stk_node;
@@ -1463,6 +1437,14 @@ proc poly_from_ast root {
             if k == K.Num {
                 poly_const nd_num[n], nd_den[n];
                 p = poly_const;
+            } elif k == K.Big {
+                bi_cmp_abs_str nd_txt[n], (MAX_SAFE & "");
+                if bi_cmp_abs_str <= 0 {
+                    poly_const (nd_txt[n] + 0), 1;
+                    p = poly_const;
+                } else {
+                    poly_ok = false;
+                }
             } elif k == K.Var {
                 local vi = pv_index(nd_txt[n]);
                 if vi == 0 {
@@ -1500,5 +1482,6 @@ proc poly_from_ast root {
 }
 
 list poly_ast_val;
+var poly_ast_arena_gen = -1;
 list poly_ast_stk_node;
 list poly_ast_stk_state;

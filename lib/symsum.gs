@@ -332,8 +332,10 @@ func sym_simp(e) {
 # Try a symbolic polynomial sum.  Returns the result node, or 0 when the term
 # is not polynomial (numeric bounds may then fall back to the loop).
 func symsum_try(e, b, en, v) {
+    local b_is_int = (nd_kind[$b] == K.Num and nd_den[$b] == 1) or nd_kind[$b] == K.Big;
+    local e_is_int = (nd_kind[$en] == K.Num and nd_den[$en] == 1) or nd_kind[$en] == K.Big;
     local symbolic = true;
-    if nd_kind[$b] == K.Num and nd_kind[$en] == K.Num and nd_den[$b] == 1 and nd_den[$en] == 1 {
+    if b_is_int and e_is_int {
         symbolic = false;
     }
     if nd_kind[$b] == K.Num and nd_den[$b] != 1 {
@@ -344,20 +346,27 @@ func symsum_try(e, b, en, v) {
     }
     local bb = $b;
     local ee = $en;
-    if symbolic == false and nd_num[bb] > nd_num[ee] {
-        bb = $en;
-        ee = $b;
+    local bs = "";
+    local es = "";
+    if symbolic == false {
+        bs = nt_dec(bb);
+        es = nt_dec(ee);
+        if nt_cmp(bs, es) > 0 {
+            bb = $en;
+            ee = $b;
+            local ts = bs;
+            bs = es;
+            es = ts;
+        }
+        if nt_cmp(bs, "0") < 0 {
+            return 0;
+        }
     }
-    # Big negative-bound power sums need a different decomposition; use the
-    # ordinary numeric loop for now (small ranges) instead of risking a wrong
-    # closed form.
-    if symbolic == false and (nd_num[bb] < 0 or nd_num[ee] < 0) {
+    local both_small = (symbolic == false and nd_kind[bb] == K.Num and nd_kind[ee] == K.Num);
+    if both_small and sym_has_powe($e) == 1 {
         return 0;
     }
-    if symbolic == false and sym_has_powe($e) == 1 {
-        return 0;
-    }
-    if symbolic == false and sym_has_powe($e) == 0 {
+    if both_small and sym_has_powe($e) == 0 {
         local num = symsum_numeric($e, bb, ee, $v);
         if err == "" and num != 0 {
             return num;

@@ -332,6 +332,36 @@ fn ag_sum(poly, base, b, en, v) {
     if (sym_deg() > 2) {
         return 0;
     }
+    if (isinf(b) == 1) {
+        if (sign(b) >= 0) {
+            return 0;
+        }
+        if (isinf(en) == 1) {
+            if (sign(en) > 0 && sym_deg() == 0) {
+                let sbase = sum_sign_val(base);
+                if (sbase == 1) {
+                    let c0 = sym_coef(0);
+                    let sc0 = sum_sign_val(c0);
+                    if (sc0 == 1) { return mkinf(1); }
+                    if (sc0 == -1) { return mkinf(-1); }
+                }
+            }
+            return 0;
+        }
+        let degp = sym_deg();
+        let npoly = sym_coef(0);
+        if (degp >= 1) {
+            npoly = mkadd(npoly, mkmul(mkneg(sym_coef(1)), mkvar(v)));
+        }
+        if (degp >= 2) {
+            npoly = mkadd(npoly, mkmul(sym_coef(2), mkpow(mkvar(v), 2)));
+        }
+        let invb = sym_simp(mkpow(base, -1));
+        if (invb == 0) {
+            invb = mkpow(base, -1);
+        }
+        return ag_sum(npoly, invb, mkneg(en), mkinf(1), v);
+    }
     if (isinf(en) == 1) {
         if (sign(en) <= 0) {
             return 0;

@@ -2,6 +2,7 @@ costumes "blank.svg";
 %include data/cases
 list results;
 list finished;
+var cas_result = "";
 
 %include lib/consts
 %include lib/util
@@ -48,6 +49,8 @@ list finished;
 %include lib/solvex
 %include lib/symsum
 %include lib/integrate
+%include lib/risch
+%include lib/groebner
 %include lib/apart
 %include lib/lsolve
 %include lib/mfactor

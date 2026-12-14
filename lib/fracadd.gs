@@ -14,6 +14,44 @@ var tf_den = 1;
 var fa_count = 0;
 list fa_mscan;
 list fa_uniq;
+list fa_lcm_base;
+list fa_lcm_exp;
+list fa_df_base;
+list fa_df_exp;
+list fa_df_stk;
+
+proc fa_extract_den_facs d {
+    delete fa_df_base;
+    delete fa_df_exp;
+    delete fa_df_stk;
+    if $d == 0 or is_one($d) { return 0; }
+    local sp = 1;
+    add $d to fa_df_stk;
+    until sp == 0 {
+        local x = fa_df_stk[sp];
+        sp--;
+        if nd_kind[x] == K.Mul {
+            sp++;
+            if sp > length(fa_df_stk) { add nd_b[x] to fa_df_stk; } else { fa_df_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(fa_df_stk) { add nd_a[x] to fa_df_stk; } else { fa_df_stk[sp] = nd_a[x]; }
+        } elif not is_one(x) {
+            local fb = x;
+            local fe = 1;
+            if nd_kind[x] == K.Pow and nd_den[x] == 1 and nd_num[x] > 0 {
+                fb = nd_a[x];
+                fe = nd_num[x];
+            }
+            local fk = 1;
+            local fnd = 0;
+            until fk > length(fa_df_base) or fnd > 0 {
+                if nd_sig[fa_df_base[fk]] == nd_sig[fb] { fnd = fk; } else { fk++; }
+            }
+            if fnd > 0 { fa_df_exp[fnd] = fa_df_exp[fnd] + fe; }
+            else { add fb to fa_df_base; add fe to fa_df_exp; }
+        }
+    }
+}
 
 proc fa_push_terms root {
     delete fa_terms;
@@ -28,6 +66,24 @@ proc fa_push_terms root {
             if sp > length(fa_stk) { add nd_b[x] to fa_stk; } else { fa_stk[sp] = nd_b[x]; }
             sp++;
             if sp > length(fa_stk) { add nd_a[x] to fa_stk; } else { fa_stk[sp] = nd_a[x]; }
+        } elif nd_kind[x] == K.Mul and nd_kind[nd_a[x]] == K.Num and nd_num[nd_a[x]] == -1 and nd_den[nd_a[x]] == 1 and nd_kind[nd_b[x]] == K.Add {
+            mk_neg nd_a[nd_b[x]];
+            local fna = mk_neg;
+            mk_neg nd_b[nd_b[x]];
+            local fnb = mk_neg;
+            sp++;
+            if sp > length(fa_stk) { add fnb to fa_stk; } else { fa_stk[sp] = fnb; }
+            sp++;
+            if sp > length(fa_stk) { add fna to fa_stk; } else { fa_stk[sp] = fna; }
+        } elif nd_kind[x] == K.Mul and nd_kind[nd_b[x]] == K.Num and nd_num[nd_b[x]] == -1 and nd_den[nd_b[x]] == 1 and nd_kind[nd_a[x]] == K.Add {
+            mk_neg nd_a[nd_a[x]];
+            local fna2 = mk_neg;
+            mk_neg nd_b[nd_a[x]];
+            local fnb2 = mk_neg;
+            sp++;
+            if sp > length(fa_stk) { add fnb2 to fa_stk; } else { fa_stk[sp] = fnb2; }
+            sp++;
+            if sp > length(fa_stk) { add fna2 to fa_stk; } else { fa_stk[sp] = fna2; }
         } else {
             add x to fa_terms;
         }
@@ -125,68 +181,152 @@ proc combine_fractions root {
         if has_den == false {
             combine_fractions = 0;
         } else {
-            mk_num 1, 1;
-            local common = mk_num;
-            delete fa_uniq;
+            delete fa_lcm_base;
+            delete fa_lcm_exp;
             local big_den_cnt = 0;
             i = 1;
             until i > length(fa_dens) or big_den_cnt > 4 {
-                local found = false;
-                local j = 1;
-                until j > length(fa_uniq) or found {
-                    if nd_sig[fa_uniq[j]] == nd_sig[fa_dens[i]] { found = true; }
-                    else { j++; }
-                }
-                if found == false {
-                    add fa_dens[i] to fa_uniq;
-                    local fd = fa_dens[i];
-                    if nd_kind[fd] == K.Big or (nd_kind[fd] == K.Pow and nd_kind[nd_a[fd]] == K.Big) {
-                        big_den_cnt++;
+                fa_extract_den_facs fa_dens[i];
+                local fi = 1;
+                until fi > length(fa_df_base) or big_den_cnt > 4 {
+                    local fb = fa_df_base[fi];
+                    local fe = fa_df_exp[fi];
+                    local found = 0;
+                    local j = 1;
+                    until j > length(fa_lcm_base) or found > 0 {
+                        if nd_sig[fa_lcm_base[j]] == nd_sig[fb] { found = j; }
+                        else { j++; }
                     }
-                    mk_mul common, fd;
-                    common = mk_mul;
+                    if found > 0 {
+                        if fe > fa_lcm_exp[found] { fa_lcm_exp[found] = fe; }
+                    } else {
+                        add fb to fa_lcm_base;
+                        add fe to fa_lcm_exp;
+                        if nd_kind[fb] == K.Big { big_den_cnt++; }
+                    }
+                    fi++;
                 }
                 i++;
             }
             if big_den_cnt > 4 {
                 combine_fractions = 0;
             } else {
+                mk_num 1, 1;
+                local common = mk_num;
+                local ui = 1;
+                until ui > length(fa_lcm_base) or err != "" {
+                    local lf = fa_lcm_base[ui];
+                    if fa_lcm_exp[ui] > 1 {
+                        mk_pow lf, fa_lcm_exp[ui];
+                        lf = mk_pow;
+                    }
+                    mk_mul common, lf;
+                    common = mk_mul;
+                    ui++;
+                }
                 mk_num 0, 1;
                 local sum = mk_num;
                 i = 1;
-                until i > length(fa_nums) {
+                until i > length(fa_nums) or err != "" {
                     local term = 0;
                     if nd_sig[fa_dens[i]] == nd_sig[common] {
                         term = fa_nums[i];
                     } else {
-                        mk_pow fa_dens[i], -1;
-                        local inv = mk_pow;
-                        mk_mul fa_nums[i], common;
-                        local base = mk_mul;
-                        mk_mul base, inv;
+                        fa_extract_den_facs fa_dens[i];
+                        mk_num 1, 1;
+                        local mult = mk_num;
+                        ui = 1;
+                        until ui > length(fa_lcm_base) or err != "" {
+                            local cur_e = 0;
+                            local fk = 1;
+                            until fk > length(fa_df_base) or cur_e > 0 {
+                                if nd_sig[fa_df_base[fk]] == nd_sig[fa_lcm_base[ui]] { cur_e = fa_df_exp[fk]; }
+                                else { fk++; }
+                            }
+                            local diff_e = fa_lcm_exp[ui] - cur_e;
+                            if diff_e == 1 {
+                                mk_mul mult, fa_lcm_base[ui];
+                                mult = mk_mul;
+                            } elif diff_e > 1 {
+                                mk_pow fa_lcm_base[ui], diff_e;
+                                mk_mul mult, mk_pow;
+                                mult = mk_mul;
+                            }
+                            ui++;
+                        }
+                        mk_mul fa_nums[i], mult;
                         term = mk_mul;
                     }
                     mk_add sum, term;
                     sum = mk_add;
                     i++;
                 }
-                rules_simplify sum;
-                if err == "" { sum = rules_simplify; }
-                if fa_sum_has_mul(sum) {
-                    expand_expr sum;
-                    if err == "" { sum = expand_expr; }
-                    rules_simplify sum;
-                    if err == "" { sum = rules_simplify; }
-                }
-                if err == "" { sum = rules_simplify; }
-                mk_pow common, -1;
-                local invc = mk_pow;
-                mk_mul sum, invc;
                 if err == "" {
+                    rules_simplify sum;
+                    if err == "" and rules_simplify != 0 { sum = rules_simplify; }
+                }
+                if err == "" {
+                    combine_powers sum;
+                    if err == "" and combine_powers != 0 { sum = combine_powers; }
+                }
+                if err == "" and fa_sum_has_mul(sum) {
+                    expand_expr sum;
+                    if err == "" and expand_expr != 0 { sum = expand_expr; }
+                    if err == "" {
+                        rules_simplify sum;
+                        if err == "" and rules_simplify != 0 { sum = rules_simplify; }
+                    }
+                }
+                if err == "" and sum != 0 and pr_is_neg(sum) {
+                    local flip_idx = 0;
+                    ui = 1;
+                    until ui > length(fa_lcm_base) or flip_idx > 0 {
+                        if fa_lcm_exp[ui] == 1 and nd_kind[fa_lcm_base[ui]] == K.Add {
+                            local lx = fa_lcm_base[ui];
+                            until nd_kind[lx] != K.Add { lx = nd_a[lx]; }
+                            if pr_is_neg(lx) { flip_idx = ui; }
+                        }
+                        if flip_idx == 0 { ui++; }
+                    }
+                    if flip_idx > 0 {
+                        mk_num -1, 1;
+                        local fm1 = mk_num;
+                        expand_mul fm1, fa_lcm_base[flip_idx];
+                        if err == "" and expand_mul != 0 {
+                            fa_lcm_base[flip_idx] = expand_mul;
+                            mk_neg sum;
+                            if err == "" and mk_neg != 0 { sum = mk_neg; }
+                            mk_num 1, 1;
+                            common = mk_num;
+                            ui = 1;
+                            until ui > length(fa_lcm_base) or err != "" {
+                                local lf2 = fa_lcm_base[ui];
+                                if fa_lcm_exp[ui] > 1 {
+                                    mk_pow lf2, fa_lcm_exp[ui];
+                                    lf2 = mk_pow;
+                                }
+                                mk_mul common, lf2;
+                                common = mk_mul;
+                                ui++;
+                            }
+                        } else {
+                            err = "";
+                        }
+                    }
+                }
+                if err == "" {
+                    mk_pow common, -1;
+                    local invc = mk_pow;
+                    if err == "" and invc != 0 {
+                        mk_mul sum, invc;
+                    }
+                }
+                if err == "" and mk_mul != 0 {
                     combine_fractions = mk_mul;
                     frac_combined = true;
+                } else {
+                    combine_fractions = 0;
                 }
-                else { combine_fractions = 0; }
             }
         }
     }
@@ -332,6 +472,30 @@ func frn_scale_terms(q) {
 func frac_ratio_norm(root) {
     local orig = $root;
     if $root == 0 or err != "" { return 0; }
+    # Fast scan: skip O(node_count) pass when no negative exponent exists anywhere in the tree.
+    delete frn_stk;
+    local fsp = 1;
+    add $root to frn_stk;
+    local has_neg = false;
+    until fsp == 0 or has_neg {
+        local fx = frn_stk[fsp];
+        fsp--;
+        local fk = nd_kind[fx];
+        if fk == K.Pow and nd_num[fx] < 0 {
+            has_neg = true;
+        } elif fk == K.PowE and nd_kind[nd_b[fx]] == K.Num and nd_num[nd_b[fx]] < 0 {
+            has_neg = true;
+        } elif fk == K.Add or fk == K.Mul or fk == K.PowE {
+            fsp++;
+            if fsp > length(frn_stk) { add nd_b[fx] to frn_stk; } else { frn_stk[fsp] = nd_b[fx]; }
+            fsp++;
+            if fsp > length(frn_stk) { add nd_a[fx] to frn_stk; } else { frn_stk[fsp] = nd_a[fx]; }
+        } elif fk == K.Pow or (fk >= K.Sin and fk <= K.Atan) or fk == K.Sgn or fk == K.Approx or fk == K.Unknown {
+            fsp++;
+            if fsp > length(frn_stk) { add nd_a[fx] to frn_stk; } else { frn_stk[fsp] = nd_a[fx]; }
+        }
+    }
+    if not has_neg { return $root; }
     delete frn_val;
     delete frn_node;
     delete frn_state;
@@ -356,7 +520,7 @@ func frac_ratio_norm(root) {
                 sp++;
                 if sp > length(frn_node) { add nd_a[n] to frn_node; add 0 to frn_state; }
                 else { frn_node[sp] = nd_a[n]; frn_state[sp] = 0; }
-            } elif k0 == K.Pow or (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Unknown {
+            } elif k0 == K.Pow or (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Sgn or k0 == K.Approx or k0 == K.Unknown {
                 sp++;
                 if sp > length(frn_node) { add nd_a[n] to frn_node; add 0 to frn_state; }
                 else { frn_node[sp] = nd_a[n]; frn_state[sp] = 0; }
@@ -378,7 +542,7 @@ func frac_ratio_norm(root) {
             } elif k == K.PowE {
                 mk_pow_expr frn_val[nd_a[n]], frn_val[nd_b[n]];
                 r = mk_pow_expr;
-            } elif k == K.Sqrt or k == K.Exp or k == K.Ln or (k >= K.Sin and k <= K.Atan) {
+            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
                 mk_func k, frn_val[nd_a[n]];
                 r = mk_func;
             } elif k == K.Unknown {
@@ -435,9 +599,13 @@ func frn_apply(m) {
     until fi > length(frn_num) {
         local cf = frn_num[fi];
         if nd_kind[cf] == K.Num {
+            local ann = abs(nd_num[cf]);
+            local andd = nd_den[cf];
+            if (ann > 0 and abs(rn) > floor(1000000000 / ann)) or (andd > 0 and rd > floor(1000000000 / andd)) {
+                return out;
+            }
             rn = rn * nd_num[cf];
             rd = rd * nd_den[cf];
-            if abs(rn) > 1000000000 or rd > 1000000000 { return out; }
         } else {
             add cf to frn_keep;
         }
