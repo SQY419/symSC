@@ -14,12 +14,12 @@ CAS in Scratch
 
 
 用 [GoboScript](https://github.com/aspizu/goboscript) 实现的、可编译到原版 Scratch 3.0 的符号计算。
-无**第三方扩展**依赖。
+无**第三方扩展**。
 
 
-以前的版本是 [symSc](https://github.com/SQY419/Beta-Math/tree/main/symSC)，有数学输出。本实现没有数学输出，只有线性输出。旧版本不支持 Vector 等诸多特性。
+以前的版本是 [symSc](https://github.com/SQY419/Beta-Math/tree/main/symSC)，有数学输出。本实现也有数学输出，但不如旧版的美观。旧版本不支持 Vector ，不定积分等内容。
 
-支持有理数、任意精度整数、BigFloat 科学计数法、多项式、根式、三角、微积分、极限、向量/矩阵/嵌套列表、变量定义。
+支持有理数、任意精度整数、BigFloat 科学计数法、多项式、根式、三角、微积分、极限、向量、矩阵、嵌套列表、变量定义。
 
 **欢迎反馈 bug。**
 
@@ -80,12 +80,14 @@ approx(2^(2^100))
 
 **算法**
 
-- 有理数：约分 + 安全整数运算；大整数系数使用十进制 BigInt
+- 有理数：约分 + 安全整数运算
 - 高精度整数：十进制压位，平方-乘幂
 - 多项式 GCD：一元精确除法、二元 modular GCD、n 元 Kronecker/网格插值
-- 幂与根式：同底合并、指数律、`abs`/`unitV` 向量处理
-- 极限：有限点洛必达/级数；无穷远用 Gruntz 风格 leading-term 比较
-- BigFloat：尾数 + 十进制指数两个 double；超出 double 的幂回退到 `log10` 路径
+- 幂与根式：同底合并、指数律等模式匹配
+- 极限：有限点洛必达或者级数，无穷远用 Gruntz: leading-term 比较
+- BigFloat：尾数 + 十进制指数两个 double，例如`1.14514e+1919810`
+- 不定积分：换元法、分部积分、Risch-Norman
+- 方程求解：求根公式，因式分解，结式消元、简易 Gröbner 基
 
 ***
 
