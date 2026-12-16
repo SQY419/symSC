@@ -1841,6 +1841,29 @@ proc split_term x {
     }
 }
 
+proc comb_add_const cn, cd {
+    local k = 1;
+    local found = 0;
+    until k > comb_count {
+        if comb_base[k] == 0 {
+            found = k;
+            k = comb_count + 1;
+        } else {
+            k++;
+        }
+    }
+    if found > 0 {
+        rs_add comb_ns[found], comb_ds[found], $cn, $cd;
+        comb_ns[found] = rs_n;
+        comb_ds[found] = rs_d;
+    } else {
+        comb_count++;
+        add 0 to comb_base;
+        add $cn to comb_ns;
+        add $cd to comb_ds;
+    }
+}
+
 proc try_pythagorean {
     local i = 1;
     until i > comb_count or err != "" {
@@ -1860,26 +1883,50 @@ proc try_pythagorean {
                                 local cd = comb_ds[i];
                                 comb_ns[i] = "0";
                                 comb_ns[j] = "0";
-                                local k = 1;
-                                local found = 0;
-                                until k > comb_count {
-                                    if comb_base[k] == 0 {
-                                        found = k;
-                                        k = comb_count + 1;
-                                    } else {
-                                        k++;
-                                    }
-                                }
-                                if found > 0 {
-                                    rs_add comb_ns[found], comb_ds[found], cn, cd;
-                                    comb_ns[found] = rs_n;
-                                    comb_ds[found] = rs_d;
-                                } else {
-                                    comb_count++;
-                                    add 0 to comb_base;
-                                    add cn to comb_ns;
-                                    add cd to comb_ds;
-                                }
+                                comb_add_const cn, cd;
+                                matched = 1;
+                            }
+                        }
+                    }
+                    j++;
+                }
+            } elif nd_kind[bp] == K.Pow and nd_num[bp] == 2 and nd_kind[nd_a[bp]] == K.Unknown and ("#" & nd_txt[nd_a[bp]]) == "#cosh" {
+                local u = nd_a[nd_a[bp]];
+                local j = 1;
+                local matched = 0;
+                until j > comb_count or matched > 0 {
+                    if j != i and ("[" & comb_ns[j]) != "[0" and comb_base[j] != 0 {
+                        local cp = comb_base[j];
+                        if nd_kind[cp] == K.Pow and nd_num[cp] == 2 and nd_kind[nd_a[cp]] == K.Unknown and ("#" & nd_txt[nd_a[cp]]) == "#sinh" {
+                            local v = nd_a[nd_a[cp]];
+                            bi_neg_str comb_ns[j];
+                            if nd_sig[u] == nd_sig[v] and ("[" & comb_ns[i]) == ("[" & bi_neg_str) and ("[" & comb_ds[i]) == ("[" & comb_ds[j]) {
+                                local cn = comb_ns[i];
+                                local cd = comb_ds[i];
+                                comb_ns[i] = "0";
+                                comb_ns[j] = "0";
+                                comb_add_const cn, cd;
+                                matched = 1;
+                            }
+                        }
+                    }
+                    j++;
+                }
+            } elif nd_kind[bp] == K.Pow and nd_num[bp] == 2 and nd_kind[nd_a[bp]] == K.Unknown and ("#" & nd_txt[nd_a[bp]]) == "#tanh" {
+                local u = nd_a[nd_a[bp]];
+                local j = 1;
+                local matched = 0;
+                until j > comb_count or matched > 0 {
+                    if j != i and ("[" & comb_ns[j]) != "[0" and comb_base[j] != 0 {
+                        local cp = comb_base[j];
+                        if nd_kind[cp] == K.Pow and nd_num[cp] == -2 and nd_kind[nd_a[cp]] == K.Unknown and ("#" & nd_txt[nd_a[cp]]) == "#cosh" {
+                            local v = nd_a[nd_a[cp]];
+                            if nd_sig[u] == nd_sig[v] and ("[" & comb_ns[i]) == ("[" & comb_ns[j]) and ("[" & comb_ds[i]) == ("[" & comb_ds[j]) {
+                                local cn = comb_ns[i];
+                                local cd = comb_ds[i];
+                                comb_ns[i] = "0";
+                                comb_ns[j] = "0";
+                                comb_add_const cn, cd;
                                 matched = 1;
                             }
                         }
@@ -2877,6 +2924,11 @@ func is_zero_strong(e) {
     rules_simplify s;
     if err == "" and rules_simplify != 0 { s = rules_simplify; } else { err = ""; }
     if is_zero(s) {
+        err = esav;
+        return true;
+    }
+    local hs = specfunc_try_hyp_exp_simp(s);
+    if hs != 0 and is_zero(hs) {
         err = esav;
         return true;
     }

@@ -173,6 +173,7 @@ proc ltx_split_left {
     local n = length(s);
     local e = n;
     until e < 1 or s[e] != " " { e -= 1; }
+    until e < 1 or s[e] != "!" { e -= 1; }
     local st = e;
     if e >= 1 and s[e] == ")" {
         local d = 0;
@@ -239,6 +240,7 @@ proc ltx_take_operand s, i {
             }
         }
     }
+    until p > n or $s[p] != "!" or (p < n and $s[p + 1] == "=") { p += 1; }
     # An exponent belongs to this operand: 1/x^2 is 1/(x^2), not (1/x)^2.
     local more = true;
     until not more {

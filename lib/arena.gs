@@ -495,23 +495,51 @@ proc cmp_float_to_rat id {
     }
 }
 
+func cmp_eval_ord(op, ord) {
+    if $op == 0 { if $ord < 0 { return 1; } return 0; }
+    if $op == 1 { if $ord > 0 { return 1; } return 0; }
+    if $op == 2 or $op == 7 { if $ord == 0 { return 1; } return 0; }
+    if $op == 3 { if $ord <= 0 { return 1; } return 0; }
+    if $op == 4 { if $ord >= 0 { return 1; } return 0; }
+    if $op == 5 { if $ord != 0 { return 1; } return 0; }
+    return 0;
+}
+
 proc mk_cmp a, b, op {
     if $a == 0 or $b == 0 or err != "" {
         mk_cmp = 0;
+    } elif $op == 7 {
+        mk_cmp_node $a, $b, 7;
+        mk_cmp = mk_cmp_node;
+    } elif $op == 6 {
+        if (nd_kind[$a] == K.Bool and nd_num[$a] == 0) or (nd_kind[$b] == K.Bool and nd_num[$b] == 0) {
+            mk_bool 0;
+            mk_cmp = mk_bool;
+        } elif nd_kind[$a] == K.Bool and nd_num[$a] == 1 {
+            mk_cmp = $b;
+        } elif nd_kind[$b] == K.Bool and nd_num[$b] == 1 {
+            mk_cmp = $a;
+        } else {
+            mk_cmp_node $a, $b, 6;
+            mk_cmp = mk_cmp_node;
+        }
     } elif nd_kind[$a] == K.UN or nd_kind[$b] == K.UN or is_container($a) or is_container($b) or arena_may_be_complex($a) or arena_may_be_complex($b) {
-        if $op == 2 and nd_kind[$a] != K.UN and nd_kind[$b] != K.UN and nd_sig[$a] == nd_sig[$b] {
-            mk_bool 1;
+        if ($op == 2 or $op == 5) and nd_kind[$a] != K.UN and nd_kind[$b] != K.UN and nd_sig[$a] == nd_sig[$b] {
+            if $op == 2 { mk_bool 1; } else { mk_bool 0; }
             mk_cmp = mk_bool;
         } else {
             mk_cmp_node $a, $b, $op;
             mk_cmp = mk_cmp_node;
         }
     } elif nd_kind[$a] == K.Bool or nd_kind[$b] == K.Bool or nd_kind[$a] == K.Nil or nd_kind[$b] == K.Nil {
-        if $op == 2 and nd_kind[$a] == nd_kind[$b] {
-            if nd_kind[$a] == K.Nil or nd_num[$a] == nd_num[$b] { mk_bool 1; } else { mk_bool 0; }
+        if ($op == 2 or $op == 5) and nd_kind[$a] == nd_kind[$b] {
+            local eqv = 0;
+            if nd_kind[$a] == K.Nil or nd_num[$a] == nd_num[$b] { eqv = 1; }
+            if $op == 5 { eqv = 1 - eqv; }
+            mk_bool eqv;
             mk_cmp = mk_bool;
-        } elif $op == 2 and cmp_is_atom($a) and cmp_is_atom($b) {
-            mk_bool 0;
+        } elif ($op == 2 or $op == 5) and cmp_is_atom($a) and cmp_is_atom($b) {
+            if $op == 5 { mk_bool 1; } else { mk_bool 0; }
             mk_cmp = mk_bool;
         } else {
             mk_cmp_node $a, $b, $op;
@@ -521,11 +549,9 @@ proc mk_cmp a, b, op {
         if nd_kind[$a] == K.Inf and nd_kind[$b] == K.Inf {
             local sa = nd_num[$a];
             local sb = nd_num[$b];
-            local res = 0;
-            if $op == 0 { if sa < sb { res = 1; } }
-            elif $op == 1 { if sa > sb { res = 1; } }
-            else { if sa == sb { res = 1; } }
-            mk_bool res;
+            local ord0 = 0;
+            if sa < sb { ord0 = -1; } elif sa > sb { ord0 = 1; }
+            mk_bool cmp_eval_ord($op, ord0);
             mk_cmp = mk_bool;
         } else {
             local other = $b;
@@ -558,10 +584,9 @@ proc mk_cmp a, b, op {
                 }
             }
             if fin_ok {
-                local res = 0;
-                if $op == 0 and si < 0 { res = 1; }
-                elif $op == 1 and si > 0 { res = 1; }
-                mk_bool res;
+                local ord1 = 1;
+                if si < 0 { ord1 = -1; }
+                mk_bool cmp_eval_ord($op, ord1);
                 mk_cmp = mk_bool;
             } else {
                 mk_cmp_node $a, $b, $op;
@@ -594,14 +619,10 @@ proc mk_cmp a, b, op {
             bi_mul_str bn, ad;
             local p2 = bi_mul_str;
             local c = cmp_bi_signed(p1, p2);
-            local res = 0;
-            if $op == 0 { if c < 0 { res = 1; } }
-            elif $op == 1 { if c > 0 { res = 1; } }
-            else { if c == 0 { res = 1; } }
-            mk_bool res;
+            mk_bool cmp_eval_ord($op, c);
             mk_cmp = mk_bool;
-        } elif $op == 2 and nd_sig[$a] == nd_sig[$b] {
-            mk_bool 1;
+        } elif nd_sig[$a] == nd_sig[$b] {
+            mk_bool cmp_eval_ord($op, 0);
             mk_cmp = mk_bool;
         } else {
             local decided = false;
@@ -626,29 +647,20 @@ proc mk_cmp a, b, op {
                 }
                 if is_zero(diff) and not (arena_has_float($a) and not arena_has_float($b)) and not (arena_has_float($b) and not arena_has_float($a)) {
                     decided = true;
-                    if $op == 2 { res = 1; }
+                    res = cmp_eval_ord($op, 0);
                 } elif nd_kind[diff] == K.BigFloat and nd_num[diff] != 0 {
                     decided = true;
-                    if nd_num[diff] > 0 and $op == 1 { res = 1; }
-                    elif nd_num[diff] < 0 and $op == 0 { res = 1; }
+                    if nd_num[diff] > 0 { res = cmp_eval_ord($op, 1); } else { res = cmp_eval_ord($op, -1); }
                 } elif is_big(diff) {
                     decided = true;
                     local c = cmp_bi_signed(nd_txt[diff], "0");
-                    if c > 0 and $op == 1 { res = 1; }
-                    elif c < 0 and $op == 0 { res = 1; }
-                    elif c == 0 and $op == 2 { res = 1; }
+                    res = cmp_eval_ord($op, c);
                 } else {
                     local cs = cx_real_sign(diff);
                     if err != "" { err = ""; cs = 4; }
-                    if cs == 1 {
+                    if cs == 1 or cs == -1 or cs == 0 {
                         decided = true;
-                        if $op == 1 { res = 1; }
-                    } elif cs == -1 {
-                        decided = true;
-                        if $op == 0 { res = 1; }
-                    } elif cs == 0 {
-                        decided = true;
-                        if $op == 2 { res = 1; }
+                        res = cmp_eval_ord($op, cs);
                     } else {
                         ev_strict_underflow = true;
                         eval_expr diff;
@@ -682,8 +694,7 @@ proc mk_cmp a, b, op {
                                 }
                                 if ord != 0 {
                                     decided = true;
-                                    if ord > 0 and $op == 1 { res = 1; }
-                                    elif ord < 0 and $op == 0 { res = 1; }
+                                    res = cmp_eval_ord($op, ord);
                                 }
                             } else {
                                 err = "";
@@ -714,10 +725,16 @@ proc mk_inf sign {
 }
 
 proc mk_genfunc name, ch {
-    mk_genfunc = new_node(K.Unknown, $ch, 0, 0, 1, norm_ident($name));
-    if mk_genfunc != 0 {
-        nd_sig[mk_genfunc] = "G" & nd_txt[mk_genfunc] & "(" & nd_sig[$ch] & ")";
-        nd_deg[mk_genfunc] = 1;
+    local nm = norm_ident($name);
+    if is_known_specfunc(nm) {
+        specfunc_make nm, $ch;
+        mk_genfunc = specfunc_make;
+    } else {
+        mk_genfunc = new_node(K.Unknown, $ch, 0, 0, 1, nm);
+        if mk_genfunc != 0 {
+            nd_sig[mk_genfunc] = "G" & nm & "(" & nd_sig[$ch] & ")";
+            nd_deg[mk_genfunc] = 1;
+        }
     }
 }
 
@@ -1949,6 +1966,38 @@ proc mk_pow_expr base, e {
                 mk_undef;
                 mk_pow_expr = mk_undef;
             }
+        } elif is_zero(ebase) and as_cnt > 0 and not arena_may_be_complex(eexp) {
+            sign_of eexp;
+            if sign_of == 1 {
+                mk_num 0, 1;
+                mk_pow_expr = mk_num;
+            } elif sign_of == -1 or sign_of == 0 or sign_of == 3 {
+                mk_undef;
+                mk_pow_expr = mk_undef;
+            } else {
+                local zid = new_node(K.PowE, ebase, eexp, 0, 1, "");
+                if zid != 0 {
+                    nd_sig[zid] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
+                    nd_deg[zid] = 0;
+                }
+                mk_pow_expr = zid;
+            }
+        } elif nd_kind[ebase] == K.Num and nd_num[ebase] == -1 and nd_den[ebase] == 1 and as_cnt > 0 and (nd_kind[eexp] != K.Num or nd_den[eexp] != 1) {
+            local par1 = as_int_parity(eexp);
+            if par1 == 2 {
+                mk_num 1, 1;
+                mk_pow_expr = mk_num;
+            } elif par1 == 3 {
+                mk_num -1, 1;
+                mk_pow_expr = mk_num;
+            } else {
+                local pid1 = new_node(K.PowE, ebase, eexp, 0, 1, "");
+                if pid1 != 0 {
+                    nd_sig[pid1] = "Q(" & nd_sig[ebase] & "," & nd_sig[eexp] & ")";
+                    nd_deg[pid1] = 0;
+                }
+                mk_pow_expr = pid1;
+            }
         } elif is_one(ebase) {
             mk_num 1, 1;
             mk_pow_expr = mk_num;
@@ -1988,6 +2037,8 @@ proc mk_pow_expr base, e {
                 } else {
                     sign_of ubase;
                     if sign_of == 1 or (sign_of == 2 and nd_num[ebase] > 0) {
+                        can_m = true;
+                    } elif as_cnt > 0 and nd_kind[eexp] == K.Num and nd_den[eexp] % 2 != 0 and (nd_num[ebase] % nd_den[eexp]) == 0 and as_expr_is_real(ubase) {
                         can_m = true;
                     }
                 }

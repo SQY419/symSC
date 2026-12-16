@@ -269,6 +269,9 @@ proc sign_of n {
                         } else {
                             res = 4;
                         }
+                        if res == 4 and as_cnt > 0 {
+                            res = as_linear_sign(cur);
+                        }
                     } elif k == K.Mul {
                         res = sg_mul_sign(sa, sb);
                     } elif k == K.PowE {
@@ -278,6 +281,13 @@ proc sign_of n {
                             res = 5;
                         } elif nd_kind[en] == K.Num and nd_den[en] == 1 {
                             res = sg_pow_int_sign(sa, nd_num[en]);
+                        } elif as_cnt > 0 and as_int_parity(en) >= 2 {
+                            local ep = as_int_parity(en);
+                            if ep == 2 {
+                                res = sg_pow_int_sign(sa, 2);
+                            } else {
+                                res = sg_pow_int_sign(sa, 3);
+                            }
                         } elif sa == 1 {
                             res = 1;
                         } elif sa == 2 {
@@ -329,6 +339,8 @@ proc sign_of n {
                                 else { res = 0; }
                             } elif lak == K.Pi or lak == K.E {
                                 res = 1;
+                            } elif as_cnt > 0 {
+                                res = as_cmp_one_sign(la);
                             } else {
                                 res = 4;
                             }
@@ -355,6 +367,30 @@ proc sign_of n {
                         local nm = nd_txt[cur];
                         if nm != "re" and nm != "im" and nm != "arg" and cs == 5 {
                             res = 5;
+                        } elif nm == "cosh" {
+                            res = 1;
+                        } elif nm == "sinh" or nm == "tanh" or nm == "asinh" {
+                            res = cs;
+                        } elif nm == "acosh" {
+                            if as_cnt > 0 {
+                                local acs = as_cmp_one_sign(nd_a[cur]);
+                                if acs == 1 { res = 1; }
+                                elif acs == 2 or acs == 0 { res = 2; }
+                                else { res = 5; }
+                            } else {
+                                res = 5;
+                            }
+                        } elif nm == "atanh" {
+                            if cs == 0 { res = 0; }
+                            elif sg_in_unit_real(nd_a[cur]) and not sg_is_out_of_unit(nd_a[cur]) and nd_sig[nd_a[cur]] != "N1/1" and nd_sig[nd_a[cur]] != "N-1/1" {
+                                res = cs;
+                            } elif as_cnt > 0 and as_in_open_unit(nd_a[cur]) {
+                                res = cs;
+                            } else {
+                                res = 5;
+                            }
+                        } elif nm == "factorial" and as_cnt > 0 and as_int_nonneg(nd_a[cur]) {
+                            res = 1;
                         } else {
                             res = 4;
                         }
@@ -398,8 +434,14 @@ proc sign_of n {
                         if nd_num[cur] < 0 { res = -1; } else { res = 1; }
                     } elif k == K.I {
                         res = 5;
-                    } elif k == K.Var and is_big(cur) {
-                        res = sg_big_sign(cur);
+                    } elif k == K.Var {
+                        if is_big(cur) {
+                            res = sg_big_sign(cur);
+                        } elif as_cnt > 0 {
+                            res = as_var_sign(nd_txt[cur]);
+                        } else {
+                            res = 4;
+                        }
                     } else {
                         res = 4;
                     }

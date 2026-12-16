@@ -126,8 +126,46 @@ fn pdeg(e) {
     return 999;
 }
 
+fn lim_hyp_rw(e) {
+    if (e == 0 || hasx(e) == 0) { return e; }
+    let k = nk(e);
+    if (k == K_ADD) { return mkadd(lim_hyp_rw(na(e)), lim_hyp_rw(nb(e))); }
+    if (k == K_MUL) { return mkmul(lim_hyp_rw(na(e)), lim_hyp_rw(nb(e))); }
+    if (k == K_POW) { return mkpow(lim_hyp_rw(na(e)), nnum(e)); }
+    if (k == K_POWE) { return mkpowexpr(lim_hyp_rw(na(e)), lim_hyp_rw(nb(e))); }
+    if (k == K_EXP) { return mkexp(lim_hyp_rw(na(e))); }
+    if (k == K_LN) { return mkln(lim_hyp_rw(na(e))); }
+    if (k == K_SQRT) { return mksqrt(lim_hyp_rw(na(e))); }
+    if (k == K_UNKNOWN) {
+        let nm = ntxt(e);
+        let u = lim_hyp_rw(na(e));
+        let ev = mkvar("e");
+        if (nm == "sinh") {
+            return mkmul(mknum(1, 2), mkadd(mkpowexpr(ev, u), mkneg(mkpowexpr(ev, mkneg(u)))));
+        }
+        if (nm == "cosh") {
+            return mkmul(mknum(1, 2), mkadd(mkpowexpr(ev, u), mkpowexpr(ev, mkneg(u))));
+        }
+        if (nm == "tanh") {
+            let eu = mkpowexpr(ev, u);
+            let enu = mkpowexpr(ev, mkneg(u));
+            return div(mkadd(eu, mkneg(enu)), mkadd(eu, enu));
+        }
+        if (nm == "asinh") {
+            return mkln(mkadd(u, mksqrt(mkadd(mkpow(u, 2), mknum(1, 1)))));
+        }
+        if (nm == "acosh") {
+            return mkln(mkadd(u, mksqrt(mkadd(mkpow(u, 2), mknum(-1, 1)))));
+        }
+        if (nm == "atanh") {
+            return mkmul(mknum(1, 2), mkln(div(mkadd(mknum(1, 1), u), mkadd(mknum(1, 1), mkneg(u)))));
+        }
+    }
+    return e;
+}
+
 fn lim(e) {
-    return limd(e, 0);
+    return limd(lim_hyp_rw(e), 0);
 }
 
 fn limd(e, d) {

@@ -217,6 +217,17 @@ proc tg_special kind, arg {
                 } else { tg_special = vv; }
             }
         }
+    } elif as_cnt > 0 {
+        local par = as_extract_pi_mult($arg);
+        if par >= 1 {
+            if $kind == K.Sin or $kind == K.Tan {
+                tg_num 0, 1;
+                tg_special = tg_num;
+            } elif $kind == K.Cos {
+                if par == 2 { tg_num 1, 1; tg_special = tg_num; }
+                elif par == 3 { tg_num -1, 1; tg_special = tg_num; }
+            }
+        }
     }
 }
 
@@ -299,7 +310,7 @@ var tg_shift_sign = 1;
 list tg_terms;
 list tg_stk2;
 
-proc tg_pi_shift arg {
+proc tg_pi_shift kind, arg {
     tg_pi_shift = 0;
     tg_shift_sign = 1;
     if nd_kind[$arg] != K.Add {
@@ -329,6 +340,18 @@ proc tg_pi_shift arg {
             if tg_ok and tg_d == 1 {
                 found = i;
                 k = tg_n;
+            } elif as_cnt > 0 {
+                local spar = as_extract_pi_mult(tg_terms[i]);
+                if $kind == K.Tan and spar >= 1 {
+                    found = i;
+                    k = 2;
+                } elif spar == 2 {
+                    found = i;
+                    k = 2;
+                } elif spar == 3 {
+                    found = i;
+                    k = 1;
+                }
             }
             i++;
         }
@@ -524,7 +547,7 @@ proc tg_func kind, arg {
                 if $kind == K.Cos or v == 0 { tg_func = v; }
                 else { mk_num -1, 1; mk_mul mk_num, v; tg_func = mk_mul; }
             } else {
-                tg_pi_shift $arg;
+                tg_pi_shift $kind, $arg;
                 if tg_pi_shift != 0 {
                     local sgn = tg_shift_sign;
                     tg_func $kind, tg_pi_shift;

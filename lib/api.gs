@@ -111,9 +111,9 @@ proc split_args inner {
     }
 }
 
-list help_names = ["simplify", "expand", "diff", "integrate", "lsolve", "subst", "eval", "approx", "gcd", "lcm", "series", "limit", "solve", "csolve", "groebner", "complex", "factor", "isprime", "perm", "comb", "powmod", "ifactor", "texpand", "tlinear", "tcollect", "sin2cos", "cos2sin", "halftan", "trigsin", "trigcos", "trigtan", "collect", "makelist", "length", "unitv", "cross", "dot", "transpose", "det", "purge", "sum", "prod", "cat", "help", "hold", "csc", "sec", "cot", "mod", "unlimit", "pow2exp", "apart", "re", "im", "conj", "arg"];
-list help_usage = ["simplify(expr)", "expand(expr)", "diff(expr[, var[, n]]) or diff(expr, var=a)", "integrate(expr[, var[, a, b]])", "lsolve([[a,b,c],...])", "subst(expr, var=value)", "eval(expr, var=value, ...)", "approx(expr)", "gcd(a, b)", "lcm(a, b)", "series(expr, x=a, n)", "limit(expr, x, a)", "solve(expr|{eqs}[, var|{vars}[, all]])", "csolve(expr[, var])", "groebner({f1,...}[, {vars}[, order]])", "complex(a, b)", "factor(expr[, var])", "isprime(n)", "perm(n, k)", "comb(n, k)", "powmod(a, b, m)", "ifactor(n)", "texpand(expr)", "tlinear(expr)", "tcollect(expr)", "sin2cos(expr)", "cos2sin(expr)", "halftan(expr)", "trigsin(expr)", "trigcos(expr)", "trigtan(expr)", "collect(expr, var)", "makelist(expr, var, begin, end)", "length(container)", "unitV(vector)", "cross(a, b)", "dot(a, b)", "transpose(matrix)", "det(matrix)", "purge(name)", "sum(expr|container)", "prod(expr|container)", "cat(a, b)", "help([function])", "hold(expr)", "csc(x)", "sec(x)", "cot(x)", "mod(a, b) / a%b", "unlimit()", "pow2exp(expr)", "apart(expr[, var])", "re(z)", "im(z)", "conj(z)", "arg(z)"];
-list help_desc = ["Simplify: combine terms, cancel fractions, simplify trig/radicals.", "Expand brackets and polynomial products.", "Differentiate with respect to an optional variable; third argument is order, var=a evaluates at a.", "Indefinite integral with respect to an optional variable; 4 arguments give a definite integral. Rational functions use partial fractions.", "Solve an augmented linear system by Gaussian elimination.", "Substitute a variable with an expression.", "Exact evaluation with one argument; variables stay symbolic.", "Numerical approximation; big values use BigFloat. approx(integrate(...)) uses adaptive Gauss-Kronrod.", "Polynomial greatest common divisor.", "Polynomial least common multiple.", "Taylor/asymptotic expansion at a point.", "Limit at a finite point or infinity.", "Solve a factored polynomial equation (linear/quadratic/binomial radicals) or a linear system; real roots; no solution is {}.", "Solve a polynomial equation over the complex numbers (exact factors plus numeric degree 3-8 factors).", "Compute reduced monic Gröbner basis over Q[x1..x4] with lex (default), grevlex, or grlex order.", "Build a complex number a + b*i; re/im/conj/arg are one-argument functions.", "Factor a polynomial over Q; multivariate inputs use Kronecker/Zassenhaus.", "Primality test (Miller-Rabin + Pollard-Rho witness).", "Permutations P(n,k).", "Binomial coefficient C(n,k).", "Modular exponentiation a^b mod m.", "Integer factorization by Pollard-Rho; returns a product of prime powers.", "Expand trigonometric functions.", "Linearize trigonometric products.", "Collect trigonometric terms.", "Rewrite sin in terms of cos.", "Rewrite cos in terms of sin.", "Half-angle tangent substitution.", "Rewrite trigonometric functions via sin.", "Rewrite trigonometric functions via cos.", "Rewrite trigonometric functions via tan.", "Collect like terms by a variable.", "Build a list from begin to end.", "Number of elements in a container.", "Normalize a vector to unit length.", "Cross product of two 3D vectors.", "Dot product of two vectors.", "Transpose a matrix.", "Determinant of a square matrix (1x1/2x2/3x3).", "Remove a variable definition and return its value; missing names return empty.", "Sum a polynomial range (bounds may be symbolic) or a container.", "Product a range prod(expr,var,begin,end) or a container.", "Concatenate two containers.", "Show help; help(function) shows one entry.", "Return the inner expression text without simplification.", "Rewrite csc(x) as 1/sin(x).", "Rewrite sec(x) as 1/cos(x).", "Rewrite cot(x) as cos(x)/sin(x).", "Integer remainder; a%b is equivalent to mod(a,b).", "Lift node/term/order limits; returns True.", "Rewrite powers as exponentials: a^b -> e^(b*ln(a)).", "Partial fraction decomposition of a rational function over Q.", "Real part of a complex number.", "Imaginary part of a complex number.", "Complex conjugate.", "Argument (phase) of a complex number."];
+list help_names = ["simplify", "expand", "diff", "integrate", "lsolve", "subst", "eval", "approx", "gcd", "lcm", "series", "limit", "solve", "csolve", "groebner", "complex", "factor", "isprime", "perm", "comb", "powmod", "ifactor", "texpand", "tlinear", "tcollect", "sin2cos", "cos2sin", "halftan", "trigsin", "trigcos", "trigtan", "collect", "makelist", "length", "unitv", "cross", "dot", "transpose", "det", "purge", "sum", "prod", "cat", "help", "hold", "csc", "sec", "cot", "mod", "unlimit", "pow2exp", "apart", "re", "im", "conj", "arg", "trace", "rref", "rank", "inv", "nullspace", "charpoly", "eigenvals", "eigenvects", "assume", "assumptions", "forget", "laplace", "ilaplace", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "factorial", "gamma", "floor", "ceil"];
+list help_usage = ["simplify(expr)", "expand(expr)", "diff(expr[, var[, n]]) or diff(expr, var=a)", "integrate(expr[, var[, a, b]])", "lsolve([[a,b,c],...])", "subst(expr, var=value)", "eval(expr, var=value, ...)", "approx(expr)", "gcd(a, b)", "lcm(a, b)", "series(expr, x=a, n)", "limit(expr, x, a)", "solve(expr|{eqs}[, var|{vars}[, all]])", "csolve(expr[, var])", "groebner({f1,...}[, {vars}[, order]])", "complex(a, b)", "factor(expr[, var])", "isprime(n)", "perm(n, k)", "comb(n, k)", "powmod(a, b, m)", "ifactor(n)", "texpand(expr)", "tlinear(expr)", "tcollect(expr)", "sin2cos(expr)", "cos2sin(expr)", "halftan(expr)", "trigsin(expr)", "trigcos(expr)", "trigtan(expr)", "collect(expr, var)", "makelist(expr, var, begin, end)", "length(container)", "unitV(vector)", "cross(a, b)", "dot(a, b)", "transpose(matrix)", "det(matrix)", "purge(name)", "sum(expr|container)", "prod(expr|container)", "cat(a, b)", "help([function])", "hold(expr)", "csc(x)", "sec(x)", "cot(x)", "mod(a, b) / a%b", "unlimit()", "pow2exp(expr)", "apart(expr[, var])", "re(z)", "im(z)", "conj(z)", "arg(z)", "trace(matrix)", "rref(matrix)", "rank(matrix)", "inv(matrix)", "nullspace(matrix)", "charpoly(matrix[, var])", "eigenvals(matrix)", "eigenvects(matrix)", "assume(cond1[, ...])", "assumptions()", "forget([var1, ...])", "laplace(expr, t, s)", "ilaplace(expr, s, t)", "sinh(x)", "cosh(x)", "tanh(x)", "asinh(x)", "acosh(x)", "atanh(x)", "factorial(n) / n!", "gamma(x)", "floor(x)", "ceil(x)"];
+list help_desc = ["Simplify: combine terms, cancel fractions, simplify trig/radicals.", "Expand brackets and polynomial products.", "Differentiate with respect to an optional variable; third argument is order, var=a evaluates at a.", "Indefinite integral with respect to an optional variable; 4 arguments give a definite integral. Rational functions use partial fractions.", "Solve an augmented linear system by Gaussian elimination.", "Substitute a variable with an expression.", "Exact evaluation with one argument; variables stay symbolic.", "Numerical approximation; big values use BigFloat. approx(integrate(...)) uses adaptive Gauss-Kronrod.", "Polynomial greatest common divisor.", "Polynomial least common multiple.", "Taylor/asymptotic expansion at a point.", "Limit at a finite point or infinity.", "Solve a factored polynomial equation (linear/quadratic/binomial radicals), a system, or a real univariate inequality; no solution is {}.", "Solve a polynomial equation over the complex numbers (exact factors plus numeric degree 3-8 factors).", "Compute reduced monic Gröbner basis over Q[x1..x4] with lex (default), grevlex, or grlex order.", "Build a complex number a + b*i; re/im/conj/arg are one-argument functions.", "Factor a polynomial over Q; multivariate inputs use Kronecker/Zassenhaus.", "Primality test (Miller-Rabin + Pollard-Rho witness).", "Permutations P(n,k).", "Binomial coefficient C(n,k).", "Modular exponentiation a^b mod m.", "Integer factorization by Pollard-Rho; returns a product of prime powers.", "Expand trigonometric functions.", "Linearize trigonometric products.", "Collect trigonometric terms.", "Rewrite sin in terms of cos.", "Rewrite cos in terms of sin.", "Half-angle tangent substitution.", "Rewrite trigonometric functions via sin.", "Rewrite trigonometric functions via cos.", "Rewrite trigonometric functions via tan.", "Collect like terms by a variable.", "Build a list from begin to end.", "Number of elements in a container.", "Normalize a vector to unit length.", "Cross product of two 3D vectors.", "Dot product of two vectors.", "Transpose a matrix.", "Determinant of an n x n square matrix.", "Remove a variable definition and return its value; missing names return empty.", "Sum a polynomial range (bounds may be symbolic) or a container.", "Product a range prod(expr,var,begin,end) or a container.", "Concatenate two containers.", "Show help; help(function) shows one entry.", "Return the inner expression text without simplification.", "Rewrite csc(x) as 1/sin(x).", "Rewrite sec(x) as 1/cos(x).", "Rewrite cot(x) as cos(x)/sin(x).", "Integer remainder; a%b is equivalent to mod(a,b).", "Lift node/term/order limits; returns True.", "Rewrite powers as exponentials: a^b -> e^(b*ln(a)).", "Partial fraction decomposition of a rational function over Q.", "Real part of a complex number.", "Imaginary part of a complex number.", "Complex conjugate.", "Argument (phase) of a complex number.", "Trace (sum of diagonal elements) of a square matrix.", "Reduced row echelon form of a matrix over exact expressions.", "Exact generic rank of a matrix.", "Exact inverse of an invertible square matrix.", "Basis vectors of the right nullspace {v : A*v = 0}.", "Monic characteristic polynomial det(var*I - A) (default var is x).", "Distinct eigenvalues of a square matrix.", "Eigenvalues, algebraic multiplicities, and eigenspace bases {{lambda, mult, {v1,...}}, ...}.", "Add domain/sign/parity assumptions on variables (e.g. x > 0, 0 < a < 1, n, integer).", "List all currently active variable assumptions.", "Clear assumptions on specified variables, or all assumptions if called with no arguments.", "Forward unilateral Laplace transform from time t to frequency s.", "Inverse Laplace transform of a strictly proper expression from s to t.", "Hyperbolic sine.", "Hyperbolic cosine.", "Hyperbolic tangent.", "Inverse hyperbolic sine.", "Inverse hyperbolic cosine.", "Inverse hyperbolic tangent.", "Exact non-negative integer factorial.", "Euler Gamma function (exact at positive integers and half-integers; Lanczos/Stirling in approx).", "Greatest integer less than or equal to x.", "Least integer greater than or equal to x."];
 
 func find_top_eq(s) {
     local st = "";
@@ -287,7 +287,118 @@ proc solve_parse_var_list text {
     }
 }
 
+list iq_part_buf;
+
+func solve_has_top_ineq(s) {
+    local pdep = 0;
+    local i = 1;
+    local n = length($s);
+    until i > n {
+        local c = $s[i];
+        if c == "(" or c == "[" {
+            pdep++;
+        } elif c == ")" or c == "]" {
+            if pdep > 0 { pdep--; }
+        } elif pdep == 0 {
+            if c == "<" or c == ">" {
+                return true;
+            }
+            if c == "!" and i < n and $s[i + 1] == "=" {
+                return true;
+            }
+        }
+        i++;
+    }
+    return false;
+}
+
+proc solve_build_ineq_node etext, vtext, allflag {
+    solve_build_ineq_node = 0;
+    if $allflag != 0 {
+        set_err "solve 方程格式错误";
+        return 0;
+    }
+    delete iq_in_nodes;
+    delete iq_part_buf;
+    local t = trim($etext);
+    local tl = length(t);
+    if tl == 0 {
+        set_err "solve 方程格式错误";
+        return 0;
+    }
+    if tl >= 2 and t[1] == "{" and t[tl] == "}" and find_close(t, 1) == tl {
+        local inner = trim(substr(t, 2, tl - 1));
+        if length(inner) == 0 {
+            set_err "solve 方程格式错误";
+            return 0;
+        }
+        split_args_to_ad inner;
+        local i = 1;
+        until i > length(ad_args) {
+            add ad_args[i] to iq_part_buf;
+            i++;
+        }
+    } else {
+        add t to iq_part_buf;
+    }
+    local k = 1;
+    until k > length(iq_part_buf) or err != "" {
+        local pt = iq_part_buf[k];
+        if length(pt) == 0 {
+            set_err "solve 方程格式错误";
+        } else {
+            local eq = find_top_eq(pt);
+            if eq > 0 {
+                pt = substr(pt, 1, eq - 1) & " == " & substr(pt, eq + 1, length(pt));
+            }
+            parse_text pt;
+            if parse_ok == false or err != "" {
+                if length(err) == 0 { set_err "solve 方程格式错误"; }
+            } elif nd_kind[parse_root] != K.Cmp and nd_kind[parse_root] != K.Bool {
+                set_err "solve 方程格式错误";
+            } else {
+                add parse_root to iq_in_nodes;
+            }
+        }
+        k++;
+    }
+    if err != "" { return 0; }
+    local vname = "x";
+    if trim($vtext) != "" {
+        solve_parse_var_list $vtext;
+        if err != "" { return 0; }
+        if solve_nvars != 1 {
+            set_err "solve 的变量无效";
+            return 0;
+        }
+        vname = solve_vars[1];
+    } else {
+        poly_reset;
+        k = 1;
+        until k > length(iq_in_nodes) {
+            collect_vars_ast iq_in_nodes[k];
+            k++;
+        }
+        if pv_count > 1 {
+            set_err "solve 需要指定变量";
+            return 0;
+        } elif pv_count == 1 {
+            vname = pv_name[1];
+        }
+    }
+    local res = vm_ineq(1, 0, vname);
+    if err == "" and res == 0 {
+        set_err "solve 暂不支持该不等式";
+    }
+    solve_build_ineq_node = res;
+}
+
 proc solve_build_node etext, vtext, allflag {
+    if solve_has_top_ineq($etext) {
+        solve_build_ineq_node $etext, $vtext, $allflag;
+        solve_build_node = solve_build_ineq_node;
+        return 0;
+    }
     poly_reset;
     solve_reset;
     solve_all = $allflag;
@@ -445,11 +556,14 @@ func cmd_simplify_node(text) {
     if parse_ok == false or err != "" {
         return 0;
     }
-    if nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil {
+    if nd_kind[parse_root] == K.Bool or nd_kind[parse_root] == K.Nil or nd_kind[parse_root] == K.Cmp {
         return parse_root;
     }
     if has_unknown_container(parse_root) {
         return parse_root;
+    }
+    if nd_kind[parse_root] == K.Vec {
+        return vm_linalg(9, parse_root, 0);
     }
     if nd_kind[parse_root] == K.Approx and cx_needs(nd_a[parse_root]) {
         local inner = nd_a[parse_root];
@@ -513,6 +627,9 @@ func cmd_simplify_node(text) {
     if err != "" { return 0; }
     local cxr = cx_normalize(cur);
     if err == "" and cxr != 0 { cur = cxr; }
+    if err != "" { return 0; }
+    local hs = specfunc_try_hyp_exp_any(cur);
+    if err == "" and hs != 0 and is_zero(hs) { cur = hs; }
     if err != "" { return 0; }
     return cur;
 }
@@ -1301,14 +1418,14 @@ func defint_bad_node(r) {
         if defint_visited[n] == 0 {
             defint_visited[n] = 1;
             local k = nd_kind[n];
-            if k == K.UN or k == K.Inf {
+            if k == K.UN or k == K.Inf or (k == K.PowE and is_zero(nd_a[n])) {
                 bad = true;
             } elif k == K.Add or k == K.Mul or k == K.PowE {
                 sp++;
                 if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
                 sp++;
                 if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown {
                 sp++;
                 if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
             }
@@ -2273,14 +2390,20 @@ list cmd_meta_names = [
     "purge",
     "unlimit",
     "help", "帮助",
-    "groebner", "格罗布纳基"
+    "groebner", "格罗布纳基",
+    "trace", "rref", "rank", "inv", "nullspace", "charpoly", "eigenvals", "eigenvects",
+    "assume", "assumptions", "forget",
+    "laplace", "ilaplace"
 ];
 list cmd_meta_id = [
     1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 7, 7, 8, 8,
     9, 9, 10, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 17,
     18, 19, 20, 21, 22,
     23, 24, 25, 26, 27, 28, 29, 30, 31,
-    32, 33, 34, 35, 35, 36, 36
+    32, 33, 34, 35, 35, 36, 36,
+    37, 38, 39, 40, 41, 42, 43, 44,
+    45, 46, 47,
+    48, 49
 ];
 var cmd_used_text = false;
 var cmd_used_help = false;
@@ -2543,6 +2666,84 @@ func cmd_exec_node(cmd, is_nested) {
         return 0;
     } elif cid == 36 {
         return cmd_groebner_node();
+    } elif cid >= 37 and cid <= 41 {
+        if arg_count != 1 {
+            if cid == 37 { set_err "trace 需要 1 个参数"; }
+            elif cid == 38 { set_err "rref 需要 1 个参数"; }
+            elif cid == 39 { set_err "rank 需要 1 个参数"; }
+            elif cid == 40 { set_err "inv 需要 1 个参数"; }
+            else { set_err "nullspace 需要 1 个参数"; }
+            return 0;
+        }
+        parse_text args[1];
+        if parse_ok == false or err != "" {
+            if length(err) == 0 { set_err "无法解析表达式"; }
+            return 0;
+        }
+        return vm_linalg(cid - 36, parse_root, 0);
+    } elif cid == 42 {
+        if arg_count < 1 or arg_count > 2 {
+            set_err "charpoly 需要 1 或 2 个参数";
+            return 0;
+        }
+        local vname = "x";
+        if arg_count == 2 {
+            local vt = trim(args[2]);
+            local vnm = norm_ident(vt);
+            if not is_simple_ident(vt) or is_reserved_ident(vnm) or bind_lookup(vnm) != 0 {
+                set_err "charpoly 的变量无效";
+                return 0;
+            }
+            vname = vnm;
+        }
+        parse_text args[1];
+        if parse_ok == false or err != "" {
+            if length(err) == 0 { set_err "无法解析表达式"; }
+            return 0;
+        }
+        return vm_linalg(6, parse_root, vname);
+    } elif cid == 43 or cid == 44 {
+        if arg_count != 1 {
+            if cid == 43 { set_err "eigenvals 需要 1 个参数"; }
+            else { set_err "eigenvects 需要 1 个参数"; }
+            return 0;
+        }
+        parse_text args[1];
+        if parse_ok == false or err != "" {
+            if length(err) == 0 { set_err "无法解析表达式"; }
+            return 0;
+        }
+        return vm_linalg(cid - 36, parse_root, 0);
+    } elif cid == 45 {
+        return cmd_assume_node();
+    } elif cid == 46 {
+        return cmd_assumptions_node();
+    } elif cid == 47 {
+        return cmd_forget_node();
+    } elif cid == 48 or cid == 49 {
+        if arg_count != 3 {
+            if cid == 48 { set_err "laplace 需要 3 个参数"; }
+            else { set_err "ilaplace 需要 3 个参数"; }
+            return 0;
+        }
+        local v2t = trim(args[2]);
+        local v3t = trim(args[3]);
+        local v2 = norm_ident(v2t);
+        local v3 = norm_ident(v3t);
+        if not is_simple_ident(v2t) or not is_simple_ident(v3t) or is_reserved_ident(v2) or is_reserved_ident(v3) or bind_lookup(v2) != 0 or bind_lookup(v3) != 0 or v2 == v3 {
+            if cid == 48 { set_err "laplace 的变量无效"; }
+            else { set_err "ilaplace 的变量无效"; }
+            return 0;
+        }
+        parse_text args[1];
+        if parse_ok == false or err != "" {
+            if length(err) == 0 { set_err "无法解析表达式"; }
+            return 0;
+        }
+        if cid == 48 {
+            return vm_laplace(1, parse_root, v2, v3);
+        }
+        return vm_laplace(2, parse_root, v3, v2);
     }
     return 0;
 }
@@ -2876,7 +3077,7 @@ proc expand_nested_text s {
 }
 
 func is_reserved_ident(n) {
-    return is_builtin_cmd_name($n) or $n == "sin" or $n == "cos" or $n == "tan" or $n == "csc" or $n == "sec" or $n == "cot" or $n == "exp" or $n == "ln" or $n == "log" or $n == "sqrt" or $n == "abs" or $n == "asin" or $n == "acos" or $n == "atan" or $n == "arctan" or $n == "sgn" or $n == "re" or $n == "im" or $n == "conj" or $n == "arg" or $n == "makelist" or $n == "cross" or $n == "dot" or $n == "transpose" or $n == "det" or $n == "mod" or $n == "length" or $n == "unitv" or $n == "approx" or $n == "purge" or $n == "sum" or $n == "prod" or $n == "cat" or $n == "hold" or $n == "nil" or $n == "pi" or $n == "e" or $n == "i" or $n == "oo" or $n == "inf" or $n == "infinity" or $n == "undef" or $n == "true" or $n == "false" or $n == "help";
+    return is_builtin_cmd_name($n) or is_known_specfunc($n) or $n == "sin" or $n == "cos" or $n == "tan" or $n == "csc" or $n == "sec" or $n == "cot" or $n == "exp" or $n == "ln" or $n == "log" or $n == "sqrt" or $n == "abs" or $n == "asin" or $n == "acos" or $n == "atan" or $n == "arctan" or $n == "sgn" or $n == "re" or $n == "im" or $n == "conj" or $n == "arg" or $n == "makelist" or $n == "cross" or $n == "dot" or $n == "transpose" or $n == "det" or $n == "mod" or $n == "length" or $n == "unitv" or $n == "approx" or $n == "purge" or $n == "sum" or $n == "prod" or $n == "cat" or $n == "hold" or $n == "nil" or $n == "pi" or $n == "e" or $n == "i" or $n == "oo" or $n == "inf" or $n == "infinity" or $n == "undef" or $n == "true" or $n == "false" or $n == "help";
 }
 
 func fn_lookup(n) {
@@ -3115,10 +3316,10 @@ proc fn_apply_text name, argstr {
                             local tok = substr(cur_t, st, pos - 1);
                             local ntok = norm_ident(tok);
                             local j = skip_spaces(cur_t, pos);
-                            if j <= blen and cur_t[j] == "(" and (ntok == "hold" or ntok == "purge" or is_binding_cmd(ntok)) {
+                            if j <= blen and cur_t[j] == "(" and (ntok == "hold" or ntok == "purge" or ntok == "forget" or ntok == "assumptions" or is_binding_cmd(ntok)) {
                                 local cl = find_close(cur_t, j);
                                 if cl > 0 {
-                                    if ntok == "hold" or ntok == "purge" {
+                                    if ntok == "hold" or ntok == "purge" or ntok == "forget" or ntok == "assumptions" {
                                         out &= substr(cur_t, st, cl);
                                         pos = cl + 1;
                                     } else {
@@ -3184,6 +3385,10 @@ proc fn_apply_text name, argstr {
                                                     vi++;
                                                 }
                                             }
+                                            if (ntok == "laplace" or ntok == "ilaplace") and nac >= 3 {
+                                                local a3 = trim(ad_args[3]);
+                                                if is_simple_ident(a3) { bcsv = merge_skip_csv(bcsv, norm_ident(a3)); }
+                                            }
                                             if bcsv != "" {
                                                 local si = 1;
                                                 local sst = 1;
@@ -3237,6 +3442,8 @@ proc fn_apply_text name, argstr {
                                                 } else {
                                                     add arg_s to fnh_txt; add new_m to fnh_map; add 0 to fnh_mode;
                                                 }
+                                            } elif ai == 3 and (ntok == "laplace" or ntok == "ilaplace") {
+                                                add arg_s to fnh_txt; add new_m to fnh_map; add 0 to fnh_mode;
                                             } elif is_se and find_top_eq(arg_s) > 0 {
                                                 local eq2 = find_top_eq(arg_s);
                                                 add substr(arg_s, eq2 + 1, length(arg_s)) to fnh_txt; add cur_m to fnh_map; add 0 to fnh_mode;
@@ -3374,6 +3581,7 @@ var purged_found = false;
 
 proc def_purge n {
     fn_purge $n;
+    as_forget_var $n;
     purged_value = "0";
     purged_found = false;
     local i = 1;
@@ -3429,7 +3637,7 @@ proc split_args_to_ad inner {
 }
 
 func is_binding_cmd(nm) {
-    return $nm == "diff" or $nm == "求导" or $nm == "integrate" or $nm == "积分" or $nm == "limit" or $nm == "series" or $nm == "solve" or $nm == "求解" or $nm == "csolve" or $nm == "factor" or $nm == "因式分解" or $nm == "apart" or $nm == "部分分式" or $nm == "collect" or $nm == "makelist" or $nm == "sum" or $nm == "prod" or $nm == "subst" or $nm == "代入" or $nm == "eval" or $nm == "求值";
+    return $nm == "diff" or $nm == "求导" or $nm == "integrate" or $nm == "积分" or $nm == "limit" or $nm == "series" or $nm == "solve" or $nm == "求解" or $nm == "csolve" or $nm == "factor" or $nm == "因式分解" or $nm == "apart" or $nm == "部分分式" or $nm == "collect" or $nm == "makelist" or $nm == "sum" or $nm == "prod" or $nm == "subst" or $nm == "代入" or $nm == "eval" or $nm == "求值" or $nm == "charpoly" or $nm == "laplace" or $nm == "ilaplace";
 }
 
 func skip_csv_has(csv, nm) {
@@ -3496,6 +3704,14 @@ func extract_bvars_from_ad(nm) {
         return bv;
     }
     local a2 = trim(ad_args[2]);
+    if $nm == "laplace" or $nm == "ilaplace" {
+        if is_simple_ident(a2) { bv = merge_skip_csv(bv, norm_ident(a2)); }
+        if nac >= 3 {
+            local a3 = trim(ad_args[3]);
+            if is_simple_ident(a3) { bv = merge_skip_csv(bv, norm_ident(a3)); }
+        }
+        return bv;
+    }
     if $nm == "solve" or $nm == "求解" or $nm == "csolve" {
         local alen = length(a2);
         if alen >= 2 and ((a2[1] == "{" and a2[alen] == "}") or (a2[1] == "[" and a2[alen] == "]")) {
@@ -3561,7 +3777,7 @@ func apply_defs_once(s, base_skip) {
                     local tok = substr(cur_t, st, i - 1);
                     local nm = norm_ident(tok);
                     local j = skip_spaces(cur_t, i);
-                    if j <= tlen and cur_t[j] == "(" and (nm == "hold" or nm == "purge") {
+                    if j <= tlen and cur_t[j] == "(" and (nm == "hold" or nm == "purge" or nm == "forget" or nm == "assumptions") {
                         local cl = find_close(cur_t, j);
                         if cl > 0 {
                             out &= substr(cur_t, st, cl);
@@ -3608,6 +3824,10 @@ func apply_defs_once(s, base_skip) {
                                         add "" to ad_stk_skip;
                                         add 1 to ad_stk_mode;
                                     }
+                                } elif ai == 3 and (nm == "laplace" or nm == "ilaplace") {
+                                    add arg_s to ad_stk_txt;
+                                    add "" to ad_stk_skip;
+                                    add 1 to ad_stk_mode;
                                 } elif (nm == "subst" or nm == "代入" or nm == "eval" or nm == "求值") and find_top_eq(arg_s) > 0 {
                                     local eq2 = find_top_eq(arg_s);
                                     add substr(arg_s, eq2 + 1, length(arg_s)) to ad_stk_txt;
@@ -3786,7 +4006,7 @@ func fn_rhs_needs_defer(rhs, fname, params_csv) {
                 if cl == 0 { return false; }
                 local inner = substr($rhs, j + 1, cl - 1);
                 if is_builtin_cmd_name(nm) or is_parse_multi_fn(nm) {
-                    if nm == "hold" or nm == "purge" {
+                    if nm == "hold" or nm == "purge" or nm == "forget" or nm == "assumptions" or nm == "assume" {
                         return true;
                     }
                     split_args_to_ad inner;
@@ -3808,6 +4028,8 @@ func fn_rhs_needs_defer(rhs, fname, params_csv) {
                                     return true;
                                 }
                             }
+                        } elif ai == 3 and (nm == "laplace" or nm == "ilaplace") {
+                            # bound variable argument
                         } else {
                             if text_uses_ident_except(ad_args[ai], $params_csv, "") {
                                 return true;
@@ -3816,7 +4038,7 @@ func fn_rhs_needs_defer(rhs, fname, params_csv) {
                         ai++;
                     }
                     i = cl + 1;
-                } elif func_kind(nm) < 0 and nm != "complex" and nm != "re" and nm != "im" and nm != "conj" and nm != "arg" and nm != "approx" and nm != "length" and nm != "unitv" and nm != "transpose" and nm != "det" {
+                } elif func_kind(nm) < 0 and not is_known_specfunc(nm) and nm != "complex" and nm != "re" and nm != "im" and nm != "conj" and nm != "arg" and nm != "approx" and nm != "length" and nm != "unitv" and nm != "transpose" and nm != "det" {
                     if fn_lookup(nm) == 0 or nm == $fname {
                         return true;
                     }

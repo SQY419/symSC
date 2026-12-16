@@ -398,6 +398,11 @@ proc rule_log_rewrite node {
                 } else {
                     rule_log_rewrite = 0;
                 }
+            } elif ck == K.PowE and rule_is_pos_real(nd_a[ch]) and as_expr_is_real(nd_b[ch]) {
+                mk_func k, nd_a[ch];
+                local lg2 = mk_func;
+                mk_mul nd_b[ch], lg2;
+                rule_log_rewrite = mk_mul;
             } else {
                 rule_log_rewrite = 0;
             }
@@ -550,6 +555,9 @@ proc rules_apply node {
                 rule_sqrt_power $node;
                 r = rule_sqrt_power;
             }
+        } elif rk == K.Mul {
+            rule_mul_specfunc $node;
+            r = rule_mul_specfunc;
         } elif rk == K.Ln {
             rule_ln_exp $node;
             r = rule_ln_exp;
@@ -612,7 +620,7 @@ proc rules_pass root {
                 } elif k == K.Mul {
                     mk_mul rs_val[nd_a[n]], rs_val[nd_b[n]];
                     r = mk_mul;
-                } elif (k == K.Unknown or k == K.Sqrt) and is_bigfrac(nd_a[n]) {
+                } elif ((k == K.Unknown and not is_known_specfunc(nd_txt[n])) or k == K.Sqrt) and is_bigfrac(nd_a[n]) {
                     r = n;
                 } elif k == K.Pow and nd_kind[nd_a[n]] == K.Big and nd_num[n] < 0 {
                     r = n;
