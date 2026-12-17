@@ -2476,15 +2476,38 @@ fn sl_sx_trig_append(u, val, v) {
         }
         return 1;
     }
-    let tgt1 = sl_sx_pick_period_target(arg, nb1, tnode);
-    let pbr1 = sl_sx_sub(arg, tgt1);
-    if (pbr1 == 0) { return 2; }
-    sx_op(2, 2, pbr1, 0);
+    if (sl_sx_push_period_branches(arg, nb1, tnode, has_b2) == 0) { return 2; }
     if (has_b2 == 1) {
-        let tgt2 = sl_sx_pick_period_target(arg, nb2, tnode);
-        let pbr2 = sl_sx_sub(arg, tgt2);
-        if (pbr2 == 0) { return 2; }
-        sx_op(2, 2, pbr2, 0);
+        if (sl_sx_push_period_branches(arg, nb2, tnode, 1) == 0) { return 2; }
+    }
+    return 1;
+}
+
+fn sl_sx_push_period_branches(arg, nb, tnode, has_b2) {
+    let tgt = sl_sx_pick_period_target(arg, nb, tnode);
+    let pbr = sl_sx_sub(arg, tgt);
+    if (pbr == 0) { return 0; }
+    sx_op(2, 2, pbr, 0);
+    let sa = sign(arg);
+    if (iszero(nb) == 1 && has_b2 == 0) {
+        if (sa == 2 || sa == 4) {
+            let p_hi = sl_sx_sub(arg, tnode);
+            if (p_hi == 0) { return 0; }
+            sx_op(2, 2, p_hi, 0);
+        }
+        if (sa == 3 || sa == 4) {
+            let p_lo = sl_sx_sub(arg, mkneg(tnode));
+            if (p_lo == 0) { return 0; }
+            sx_op(2, 2, p_lo, 0);
+        }
+    } else {
+        if (sa == 4 && iszero(nb) == 0) {
+            let m1 = solve_simp(mkadd(nb, mkneg(tnode)));
+            if (m1 == 0) { m1 = mkadd(nb, mkneg(tnode)); }
+            let p_neg = sl_sx_sub(arg, m1);
+            if (p_neg == 0) { return 0; }
+            sx_op(2, 2, p_neg, 0);
+        }
     }
     return 1;
 }

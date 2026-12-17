@@ -474,7 +474,198 @@ fn sl_iq_seg_ast(vname, lt, lnode, lo, ht, hn, ho) {
     return as_op(11, vn, hn, op);
 }
 
+fn sl_as_validate(idx) {
+    let dom = as_op(18, 3, idx, 0);
+    let s = 2 * idx - 1;
+    if (dom >= 1) {
+        let side = 0;
+        while (side <= 1) {
+            let sl = s + side;
+            if (as_op(17, 1, sl, 0) == 1) {
+                let bn = as_op(18, 10, as_op(18, 4, sl, 0), 0);
+                if (bn == 0) { return 0; }
+                let step_d = 1 - 2 * side;
+                let ib = 0;
+                let fc_ok = 1;
+                if (as_op(17, 2, sl, 0) == 1) {
+                    let fc0 = sp_op(14, bn, 5, side);
+                    if (fc0 == 0 || as_op(18, 12, fc0, 0) == 0) { fc_ok = 0; }
+                    else { ib = mkadd(fc0, mknum(step_d, 1)); }
+                } else {
+                    ib = sp_op(14, bn, 5, 1 - side);
+                    if (ib == 0 || as_op(18, 12, ib, 0) == 0) { fc_ok = 0; }
+                }
+                if (fc_ok == 1) {
+                    let bp = sp_op(14, ib, 4, 0);
+                    if ((dom == 2 && bp == 3) || (dom == 3 && bp == 2)) {
+                        ib = mkadd(ib, mknum(step_d, 1));
+                    }
+                    as_op(18, 6, sl, as_op(18, 19, ib, 0));
+                    as_op(18, 7, sl, 0);
+                }
+            }
+            side = side + 1;
+        }
+    }
+    let changed = 1;
+    while (changed == 1) {
+        changed = 0;
+        let nlen = as_op(18, 13, idx, 0);
+        let wi = 1;
+        while (wi <= nlen) {
+            let pt = as_op(18, 14, wi, 0);
+            let drop = 0;
+            if (as_op(17, 1, s, 0) == 1) {
+                let cl = as_op(18, 11, pt, as_op(18, 4, s, 0));
+                if (cl == -1 || (cl == 0 && as_op(17, 2, s, 0) == 1)) { drop = 1; }
+                else {
+                    if (cl == 0) { as_op(18, 7, s, 1); drop = 1; changed = 1; }
+                }
+            }
+            if (drop == 0 && as_op(17, 1, s + 1, 0) == 1) {
+                let ch = as_op(18, 11, pt, as_op(18, 4, s + 1, 0));
+                if (ch == 1 || (ch == 0 && as_op(17, 2, s + 1, 0) == 1)) { drop = 1; }
+                else {
+                    if (ch == 0) { as_op(18, 7, s + 1, 1); drop = 1; changed = 1; }
+                }
+            }
+            if (drop == 1) { nlen = as_op(18, 15, wi, 0); } else { wi = wi + 1; }
+        }
+        as_op(18, 16, idx, 0);
+        if (changed == 1 && dom >= 1) {
+            let side = 0;
+            while (side <= 1) {
+                let sl = s + side;
+                if (as_op(17, 1, sl, 0) == 1 && as_op(17, 2, sl, 0) == 1) {
+                    let bn2 = as_op(18, 10, as_op(18, 4, sl, 0), 0);
+                    if (as_op(18, 12, bn2, 0) == 1) {
+                        let stp = 1;
+                        if (dom >= 2) { stp = 2; }
+                        if (side == 1) { stp = 0 - stp; }
+                        as_op(18, 6, sl, as_op(18, 19, mkadd(bn2, mknum(stp, 1)), 0));
+                        as_op(18, 7, sl, 0);
+                    }
+                }
+                side = side + 1;
+            }
+        }
+    }
+    if (as_op(17, 1, s, 0) == 1 && as_op(17, 1, s + 1, 0) == 1) {
+        let cb = as_op(18, 11, as_op(18, 4, s, 0), as_op(18, 4, s + 1, 0));
+        if (cb == 1 || (cb == 0 && (as_op(17, 2, s, 0) == 1 || as_op(17, 2, s + 1, 0) == 1))) {
+            return as_op(13, 4, 0, 0);
+        }
+    }
+    as_op(18, 9, idx, 0);
+    return 1;
+}
+
+fn sl_as_add_bound(nm, bop) {
+    let btxt = as_op(18, 20, 0, 0);
+    let idx = as_op(18, 8, nm, 0);
+    let s = 2 * idx - 1;
+    if (bop == 1 || bop == 4 || bop == 0 || bop == 3) {
+        let is_hi = 0;
+        if (bop == 0 || bop == 3) { is_hi = 1; }
+        let sl = s + is_hi;
+        let st = 0;
+        if (bop == 1 || bop == 0) { st = 1; }
+        if (as_op(17, 1, sl, 0) == 0) {
+            as_op(18, 5, sl, 1);
+            as_op(18, 6, sl, btxt);
+            as_op(18, 7, sl, st);
+        } else {
+            let c = as_op(18, 11, btxt, as_op(18, 4, sl, 0));
+            if (c == 99) { return as_op(13, 3, 0, 0); }
+            if ((is_hi == 0 && c == 1) || (is_hi == 1 && c == -1)) {
+                as_op(18, 6, sl, btxt);
+                as_op(18, 7, sl, st);
+            } else {
+                if (c == 0 && st == 1) { as_op(18, 7, sl, 1); }
+            }
+        }
+        return sl_as_validate(idx);
+    }
+    if (bop == 2 || bop == 7) {
+        if (sl_as_add_bound(nm, 4) == 0) { return 0; }
+        if (sl_as_add_bound(nm, 3) == 0) { return 0; }
+        let dom = as_op(18, 3, idx, 0);
+        if (dom >= 1) {
+            let bp = sp_op(14, as_op(18, 10, btxt, 0), 4, 0);
+            if (bp == 0 || (dom == 2 && bp != 2) || (dom == 3 && bp != 3)) {
+                return as_op(13, 4, 0, 0);
+            }
+        }
+        return 1;
+    }
+    if (bop == 5) {
+        let nlen = as_op(18, 13, idx, 0);
+        let dup = 0;
+        let k = 1;
+        while (k <= nlen && dup == 0) {
+            if (as_op(18, 11, as_op(18, 14, k, 0), btxt) == 0) { dup = 1; }
+            k = k + 1;
+        }
+        if (dup == 0) { as_op(18, 17, idx, btxt); }
+    }
+    return sl_as_validate(idx);
+}
+
+fn sl_as_list_node() {
+    list_begin();
+    let cnt = as_op(18, 1, 0, 0);
+    let i = 1;
+    while (i <= cnt) {
+        let vn = mkvar(as_op(18, 2, i, 0));
+        let s = 2 * i - 1;
+        let dom = as_op(18, 3, i, 0);
+        let bh_lo = as_op(17, 1, s, 0);
+        let bh_hi = as_op(17, 1, s + 1, 0);
+        let nlen = as_op(18, 13, i, 0);
+        if (dom >= 1) {
+            list_add(as_op(18, 18, dom, vn));
+        } else {
+            if (bh_lo == 0 && bh_hi == 0 && nlen == 0) {
+                list_add(as_op(18, 18, 0, vn));
+            }
+        }
+        if (bh_lo == 1 && bh_hi == 1) {
+            let lnode = as_op(18, 10, as_op(18, 4, s, 0), 0);
+            let hnode = as_op(18, 10, as_op(18, 4, s + 1, 0), 0);
+            let bs_lo = as_op(17, 2, s, 0);
+            let bs_hi = as_op(17, 2, s + 1, 0);
+            if (bs_lo == 0 && bs_hi == 0 && as_op(4, lnode, hnode, 0) == 0) {
+                list_add(as_op(11, vn, lnode, 2));
+            } else {
+                let c1 = as_op(11, lnode, vn, 3 - 3 * bs_lo);
+                let c2 = as_op(11, vn, hnode, 3 - 3 * bs_hi);
+                list_add(as_op(11, c1, c2, 6));
+            }
+        } else {
+            if (bh_lo == 1) {
+                list_add(as_op(11, vn, as_op(18, 10, as_op(18, 4, s, 0), 0), 4 - 3 * as_op(17, 2, s, 0)));
+            } else {
+                if (bh_hi == 1) {
+                    list_add(as_op(11, vn, as_op(18, 10, as_op(18, 4, s + 1, 0), 0), 3 - 3 * as_op(17, 2, s + 1, 0)));
+                }
+            }
+        }
+        if (nlen > 0) {
+            let k = 1;
+            while (k <= nlen) {
+                list_add(as_op(11, vn, as_op(18, 10, as_op(18, 14, k, 0), 0), 5));
+                k = k + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return list_end();
+}
+
 fn ineq_main(op, a, vname) {
+    if (op == 2) { return sl_as_validate(a); }
+    if (op == 3) { return sl_as_list_node(); }
+    if (op == 4) { return sl_as_add_bound(a, vname); }
     let m = as_op(12, 1, 0, 0);
     if (m <= 0) {
         list_begin();

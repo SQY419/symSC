@@ -107,34 +107,15 @@ func specfunc_floor_ceil_add(u, is_ceil) {
     return vm_laplace(7, $u, 0, $is_ceil);
 }
 
-# Non-recursive 1D/2D container mapper for special functions.
+# Arbitrary-depth stack-safe container mapper for special functions.
 proc specfunc_map_cont nm, c {
-    local outer_k = nd_kind[$c];
-    local outer_n = nd_den[$c];
-    local outer_s = nd_num[$c];
-    ctb_begin outer_k;
-    local i = 1;
-    until i > outer_n or err != "" {
-        local elem = ct_elems[outer_s + i - 1];
-        if is_container(elem) {
-            local inner_k = nd_kind[elem];
-            local inner_n = nd_den[elem];
-            local inner_s = nd_num[elem];
-            ctb_begin inner_k;
-            local j = 1;
-            until j > inner_n or err != "" {
-                specfunc_make $nm, ct_elems[inner_s + j - 1];
-                local r2 = specfunc_make;
-                if err == "" and r2 != 0 { ctb_add r2; }
-                j++;
-            }
-            if err != "" { ctb_depth--; } else { ctb_end; ctb_add ctb_out; }
-        } else {
-            specfunc_make $nm, elem;
-            local r1 = specfunc_make;
-            if err == "" and r1 != 0 { ctb_add r1; }
+    ctb_begin nd_kind[$c];
+    until ctb_idx[ctb_depth] > nd_den[$c] or err != "" {
+        specfunc_make $nm, ct_elems[nd_num[$c] + ctb_idx[ctb_depth] - 1];
+        if err == "" and specfunc_make != 0 {
+            ctb_add specfunc_make;
         }
-        i++;
+        ctb_idx[ctb_depth]++;
     }
     if err != "" {
         ctb_depth--;
@@ -181,11 +162,27 @@ proc specfunc_make nm, ch {
                 if dom_ok and k == "#cosh" {
                     sign_of u;
                     if sign_of == -1 or sign_of == 0 or sign_of == 3 { dom_ok = false; }
-                    elif cx_is_const_real(u) { mk_num 1, 1; if as_cmp_nodes(u, mk_num) == -1 { dom_ok = false; } }
-                    elif as_cnt > 0 and as_cmp_one_sign(u) == -1 { dom_ok = false; }
+                    else {
+                        mk_num -1, 1; mk_add u, mk_num; sign_of mk_add;
+                        if sign_of == -1 { dom_ok = false; }
+                        elif cx_is_const_real(u) { mk_num 1, 1; if as_cmp_nodes(u, mk_num) == -1 { dom_ok = false; } }
+                        elif as_cnt > 0 and as_cmp_one_sign(u) == -1 { dom_ok = false; }
+                    }
                 } elif dom_ok and k == "#tanh" {
                     if sg_is_out_of_unit(u) { dom_ok = false; }
-                    elif cx_is_const_real(u) { mk_func K.Abs, u; local au = mk_func; mk_num 1, 1; if as_cmp_nodes(au, mk_num) >= 0 { dom_ok = false; } }
+                    else {
+                        mk_num -1, 1; mk_add u, mk_num; sign_of mk_add;
+                        if sign_of == 1 or sign_of == 2 or sign_of == 0 { dom_ok = false; }
+                        else {
+                            mk_num 1, 1; mk_add u, mk_num; sign_of mk_add;
+                            if sign_of == -1 or sign_of == 3 or sign_of == 0 { dom_ok = false; }
+                            elif cx_is_const_real(u) {
+                                mk_func K.Abs, u; local au = mk_func; mk_num 1, 1;
+                                local cu1 = as_cmp_nodes(au, mk_num);
+                                if cu1 == 1 or cu1 == 0 { dom_ok = false; }
+                            }
+                        }
+                    }
                 }
                 if dom_ok { specfunc_make = u; } else { specfunc_raw $nm, $ch; specfunc_make = specfunc_raw; }
             } elif ck == K.Unknown and ("#" & $nm) == ("#a" & nd_txt[$ch]) and not cx_needs(nd_a[$ch]) {
@@ -396,117 +393,14 @@ func specfunc_eval_float(nm, x) {
     return 0;
 }
 
-func specfunc_bf_from_log10(lg, sign_mul) {
-    if not is_finite_num($lg) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    local ex = floor($lg);
-    local frac = $lg - ex;
-    local mm = $sign_mul * antiln(frac * 2.3025850929940457);
-    if abs(mm) >= 10 { mm = mm / 10; ex++; }
-    elif abs(mm) < 1 and mm != 0 { mm = mm * 10; ex--; }
-    ap_bf_from_parts mm, ex;
-    return ap_bf_from_parts;
-}
-
-func specfunc_stirling_log10(z) {
-    local inv = 1 / $z;
-    local inv2 = inv * inv;
-    local corr = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680)));
-    local lnv = 0.91893853320467274 + ($z - 0.5) * ln($z) - $z + corr;
-    return lnv * 0.43429448190325183;
-}
-
-# BigFloat evaluator for K.Unknown special functions (called from sl_ap_bf_eval).
+# BigFloat base-range fallback evaluator for K.Unknown special functions.
 func specfunc_bf_eval(nm, bf_a) {
-    if $bf_a == 0 { return 0; }
     bf_parts $bf_a, 1;
     local m = bf_m1;
     local ex = bf_e1;
-    if not is_finite_num(m) or not is_finite_num(ex) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
     if m != 0 {
         until abs(m) < 10 { m = m / 10; ex++; }
         until abs(m) >= 1 { m = m * 10; ex--; }
-    }
-    local k = "#" & $nm;
-    if k == "#tanh" {
-        if ex >= 2 {
-            if m > 0 { mk_bigfloat "1e0"; } else { mk_bigfloat "-1e0"; }
-            return mk_bigfloat;
-        }
-        if ex < -20 { return $bf_a; }
-    }
-    if k == "#sinh" or k == "#cosh" {
-        if ex > 300 {
-            set_err "指数过大";
-            return 0;
-        }
-        if ex >= 2 {
-            local xv = m * antiln(ex * 2.3025850929940457);
-            local lg = abs(xv) * 0.43429448190325183 - 0.3010299956639812;
-            local sg = 1;
-            if k == "#sinh" and m < 0 { sg = -1; }
-            return specfunc_bf_from_log10(lg, sg);
-        }
-    }
-    if k == "#gamma" or k == "#factorial" {
-        if ex > 12 {
-            set_err "指数过大";
-            return 0;
-        }
-        local zv = 0;
-        if m != 0 and ex >= -300 {
-            zv = m * antiln(ex * 2.3025850929940457);
-        }
-        if k == "#factorial" {
-            if zv < 0 or zv != floor(zv) {
-                set_err "阶乘参数必须是非负整数";
-                return 0;
-            }
-            zv = zv + 1;
-        }
-        if zv > 150 {
-            return specfunc_bf_from_log10(specfunc_stirling_log10(zv), 1);
-        }
-        if zv < -150 {
-            if zv == floor(zv) {
-                set_err "gamma 的定义域错误";
-                return 0;
-            }
-            local zm = zv - 2 * floor(zv / 2);
-            local sp = sin(180 * zm);
-            if abs(sp) <= 1e-15 {
-                set_err "gamma 的定义域错误";
-                return 0;
-            }
-            local lg_den = specfunc_stirling_log10(1 - zv) + log(abs(sp));
-            local lg_res = 0.49714987269413385 - lg_den;
-            local sg2 = 1;
-            if sp < 0 { sg2 = -1; }
-            return specfunc_bf_from_log10(lg_res, sg2);
-        }
-    }
-    if ex > 308 {
-        if k == "#asinh" or k == "#acosh" {
-            if k == "#acosh" and m < 0 {
-                set_err "acosh 的定义域错误";
-                return 0;
-            }
-            local lnv = ln(2 * abs(m)) + ex * 2.3025850929940457;
-            if k == "#asinh" and m < 0 { lnv = 0 - lnv; }
-            ap_bf_from_parts lnv, 0;
-            return ap_bf_from_parts;
-        }
-        if k == "#atanh" {
-            set_err "atanh 的定义域错误";
-            return 0;
-        }
-        set_err "数值结果不是有限数";
-        return 0;
     }
     local dv = 0;
     if m != 0 and ex >= -320 {
@@ -646,41 +540,54 @@ proc la_pop_matrix {
     }
 }
 
-func la_eig_lt(a, b) {
-    if $a == $b or nd_sig[$a] == nd_sig[$b] { return 0; }
-    local se = err;
-    err = "";
-    cx_pair $a;
-    local aok = (err == "" and cx_pok);
-    local ar = cx_pr;
-    local ai = cx_pi;
-    err = "";
-    cx_pair $b;
-    local bok = (err == "" and cx_pok);
-    local br = cx_pr;
-    local bi = cx_pi;
-    err = "";
-    if aok and bok {
-        env_clear; eval_expr ar; local arv = eval_expr; local ae1 = err; err = "";
-        env_clear; eval_expr br; local brv = eval_expr; local be1 = err; err = "";
-        if ae1 == "" and be1 == "" and is_finite_num(arv) and is_finite_num(brv) {
-            if abs(arv - brv) > 1e-11 {
-                err = se;
-                if arv < brv { return 1; }
-                return 0;
-            }
-            env_clear; eval_expr ai; local aiv = eval_expr; local ae2 = err; err = "";
-            env_clear; eval_expr bi; local biv = eval_expr; local be2 = err; err = "";
-            if ae2 == "" and be2 == "" and is_finite_num(aiv) and is_finite_num(biv) {
-                if abs(aiv - biv) > 1e-11 {
-                    err = se;
-                    if aiv < biv { return 1; }
-                    return 0;
-                }
+var la_cx_ok = false;
+var la_cx_r = 0;
+var la_cx_i = 0;
+
+proc la_eval_cx n {
+    la_cx_ok = false;
+    if $n != 0 {
+        local se = err; err = "";
+        cx_pair $n;
+        if err == "" and cx_pok {
+            local pr = cx_pr; local pi = cx_pi;
+            err = ""; env_clear; eval_expr pr; local rv = eval_expr; local e1 = err;
+            err = ""; env_clear; eval_expr pi; local iv = eval_expr; local e2 = err;
+            if e1 == "" and e2 == "" and is_finite_num(rv) and is_finite_num(iv) {
+                la_cx_ok = true; la_cx_r = rv; la_cx_i = iv;
             }
         }
+        err = se;
     }
-    err = se;
+}
+
+func la_cabs(n) {
+    la_eval_cx $n;
+    if la_cx_ok { return sqrt(la_cx_r * la_cx_r + la_cx_i * la_cx_i); }
+    return -1;
+}
+
+func la_num_node(n) {
+    if $n == 0 { return 0; }
+    la_eval_cx $n;
+    if not la_cx_ok { return $n; }
+    local rv = la_cx_r; local iv = la_cx_i;
+    if abs(rv) <= 1e-13 { rv = 0; }
+    if abs(iv) <= 1e-13 { iv = 0; }
+    local rn = 0;
+    if rv == 0 { mk_num 0, 1; rn = mk_num; } else { rn = new_float(rv); }
+    if iv == 0 { return rn; }
+    return cx_build(rn, new_float(iv));
+}
+
+func la_eig_lt(a, b) {
+    if $a == $b or nd_sig[$a] == nd_sig[$b] { return 0; }
+    la_eval_cx $a; local aok = la_cx_ok; local arv = la_cx_r; local aiv = la_cx_i;
+    la_eval_cx $b;
+    if aok and la_cx_ok {
+        if abs(arv - la_cx_r) > 1e-11 { if arv < la_cx_r { return 1; } return 0; }
+        if abs(aiv - la_cx_i) > 1e-11 { if aiv < la_cx_i { return 1; } return 0; }
+    }
     if nd_sig[$a] < nd_sig[$b] { return 1; }
     return 0;
 }
@@ -791,6 +698,10 @@ func la_op(op, a, b, c) {
             mk_neg $b;
             mk_add $a, mk_neg;
             if is_zero_strong(mk_add) { res = 1; }
+            elif arena_has_float($a) or arena_has_float($b) {
+                local dm = la_cabs(mk_add);
+                if dm >= 0 and dm <= 1e-7 { res = 1; }
+            }
         } else {
             res = la_eig_lt($a, $b);
         }
@@ -810,6 +721,10 @@ func la_op(op, a, b, c) {
                 local cv = cx_normalize(la_simp(sv));
                 if err == "" and cv != 0 { sv = cv; } else { err = ""; }
                 if is_zero_strong(sv) { res = 1; }
+                elif arena_has_float($c) or arena_has_float($a) {
+                    local vm = la_cabs(sv);
+                    if vm >= 0 and vm <= 1e-6 { res = 1; }
+                }
             }
             err = se;
         }
@@ -821,6 +736,29 @@ func la_op(op, a, b, c) {
         local cr = cx_normalize(cur);
         if err == "" and cr != 0 { cur = cr; } else { err = ""; }
         res = cur;
+    } elif $op == 23 {
+        if $a == 0 {
+            if (arena_has_float($b) or arena_has_float($c)) and la_cabs($b) >= 0 {
+                local ok_m = 1;
+                local base = la_f_base[la_depth];
+                local tot = la_f_rows[la_depth] * la_f_cols[la_depth];
+                local mi = 0;
+                until mi >= tot or ok_m == 0 {
+                    if la_cabs(la_buf[base + mi]) < 0 { ok_m = 0; }
+                    mi++;
+                }
+                res = ok_m;
+            }
+        } elif $a == 1 {
+            if la_cabs($b) > la_cabs($c) { res = 1; }
+        } elif $a == 2 {
+            local vb = la_cabs($b);
+            local vc = la_cabs($c);
+            if vc < 0 { vc = 0; }
+            if vb >= 0 and vb <= 1e-7 * (1 + vc) { res = 1; }
+        } elif $a == 3 {
+            res = la_num_node($b);
+        }
     }
     return res;
 }
@@ -1039,6 +977,35 @@ func sp_op(op, a, b, c) {
             if err == "" {
                 rules_simplify diff_expr;
                 if err == "" { res = rules_simplify; }
+            }
+            err = "";
+        } elif $a == 11 or $a == 12 {
+            local vtmp = "__lps";
+            if $a == 12 { vtmp = "__lpt"; }
+            pr_expr $b;
+            local rtxt = pr_out;
+            subst_clear;
+            mk_var $c;
+            subst_add vtmp, mk_var;
+            if subst_den_zero(rtxt) == 1 {
+                mk_undef;
+                res = mk_undef;
+            } else {
+                subst_expr $b;
+                if err != "" {
+                    err = "";
+                    mk_undef;
+                    res = mk_undef;
+                } else {
+                    res = la_simp(subst_expr);
+                }
+            }
+            err = "";
+        } elif $a == 13 {
+            subst_clear; subst_expr $c;
+            if err == "" and subst_expr != 0 {
+                sign_of subst_expr;
+                if sign_of == -1 { add $b to sd_raw_dens; }
             }
             err = "";
         }

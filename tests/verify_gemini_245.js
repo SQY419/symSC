@@ -1,8 +1,8 @@
-// Acceptance verification suite for Gemini Handoff Tasks 2, 4, and 5:
-//   - Task 2: Advanced Linear Algebra (4x4/5x5 det, trace, rref, rank, inv, nullspace, charpoly, eigenvals, eigenvects)
+// Acceptance verification suite for Gemini Handoff Tasks 2, 4, and 5 + Code Review Fixes:
+//   - Task 2: Advanced Linear Algebra (trace, rref, rank, inv, nullspace, charpoly, eigenvals, eigenvects; help(det) aligned with pre-existing n x n det)
 //   - Task 4: Assumption System (assume/assumptions/forget/purge/clear) & Univariate Real Inequality Solver
 //   - Task 5: Hyperbolic/Inverse-Hyperbolic, Factorial/Gamma/Floor/Ceil & Forward/Inverse Laplace Transforms
-//   - 2D TeX / reSTeX rendering zero-error checks
+//   - Code Review Regression Suite: ENG-01..ENG-04 & MATH-01..MATH-08 + 2D TeX / reSTeX rendering zero-error checks
 //
 // Usage:
 //   NODE_PATH=tests/node_modules node tests/verify_gemini_245.js [symSC.sb3]
@@ -134,10 +134,11 @@ async function createSession(filePath) {
   // =========================================================================
   // 1. Task 2: Advanced Linear Algebra Suite
   // =========================================================================
-  out('--- [1/4] Task 2: Linear Algebra Suite ---');
+  out('--- [1/7] Task 2: Linear Algebra Suite ---');
   {
+    // Note: arbitrary n x n det (det_nxn / det_big in lib/algebra.gs) pre-existed in 8ce7f32; Task 2 aligned stale help(det) text.
     const hd = s.ask('help(det)');
-    check('T2.01 help(det) updated beyond 3x3', !hd.res.includes('1x1/2x2/3x3') && hd.res.includes('n x n'), hd.res);
+    check('T2.01 help(det) doc aligned with pre-existing n x n det', !hd.res.includes('1x1/2x2/3x3') && hd.res.includes('n x n'), hd.res);
 
     eq('T2.02 det 4x4 numeric', 'det([[1,2,3,4],[5,6,7,8],[2,6,4,8],[3,1,1,2]])', '72');
     eq('T2.03 det 5x5 tridiagonal', 'det([[2,1,0,0,0],[1,2,1,0,0],[0,1,2,1,0],[0,0,1,2,1],[0,0,0,1,2]])', '6');
@@ -502,9 +503,148 @@ async function createSession(filePath) {
   }
 
   // =========================================================================
-  // 6. 2D LaTeX & reSTeX Rendering Zero-Error Contract
+  // 6. Code Review Regression Suite (ENG-01..ENG-04, MATH-01..MATH-08)
   // =========================================================================
-  out('--- [6/6] 2D LaTeX & reSTeX Rendering Checks ---');
+  out('--- [6/7] Code Review Regression Suite (ENG-01..04, MATH-01..08) ---');
+  {
+    // ENG-01: Arbitrary-depth (3D/4D+) stack-safe container mapping for special functions
+    eq('CR.ENG01.1 3D sinh container', 'sinh({{{0, x}}, {{0, -x}}})', '{{{0, sinh(x)}}, {{0, -sinh(x)}}}');
+    eq('CR.ENG01.2 3D floor container', 'floor([[[1/2, 3/2]], [[5/2, 7/2]]])', '[[[0, 1]], [[2, 3]]]');
+    eq('CR.ENG01.3 3D factorial container', '({{{1, 2}}, {{3, 4}}})!', '{{{1, 2}}, {{6, 24}}}');
+    eq('CR.ENG01.4 4D ceil container', 'ceil([[[[1/3, -1/3]]]])', '[[[[1, 0]]]]');
+    expectErr('CR.ENG01.5 3D container error unwinds cleanly', '({{{1, -2}}, {{3, 4}}})!', '阶乘参数必须是非负整数');
+    eq('CR.ENG01.6 post-error container state clean', 'sinh([[0, x], [-x, 0]])', '[[0, sinh(x)], [-sinh(x), 0]]');
+
+    // ENG-02: Dummy-variable shadowing against global assume(...)
+    s.ask('forget()');
+    s.ask('assume(x > 0, t < 0)');
+    eq('CR.ENG02.1 definite integrate shadows assume(x>0)', 'integrate(abs(x)*sin(x), x, -1, 1)', '0');
+    eq('CR.ENG02.1b definite integrate sqrt(x^2) on [-2,-1] not collapsed to -3/2', 'integrate(sqrt(x^2), x, -2, -1)', 'integrate(sqrt(x^2), x, -2, -1)');
+    eq('CR.ENG02.2 approx(integrate) shadows assume(x>0)', 'approx(integrate(abs(x), x, -2, -1))', '1.5');
+    eq('CR.ENG02.3 limit at negative point shadows assume(x>0)', 'limit(abs(x)/x, x, -2)', '-1');
+    expectErr('CR.ENG02.4 two-sided limit at 0 shadows assume(x>0)', 'limit(abs(x)/x, x, 0)', '极限无法求值');
+    eqZero('CR.ENG02.5 series at x=-2 shadows assume(x>0)', 'expand(series(abs(x), x=-2, 2) - (-x))');
+    eq('CR.ENG02.6 diff at point x=-2 shadows assume(x>0)', 'diff(abs(x), x=-2)', '-1');
+    eq('CR.ENG02.7 sum shadows assume(x>0)', 'sum(abs(x), x, -2, 2)', '6');
+    eq('CR.ENG02.8 prod shadows assume(x>0)', 'prod(abs(x) + 1, x, -1, 1)', '4');
+    eq('CR.ENG02.9 makelist shadows assume(x>0)', 'makelist(abs(x), x, -1, 1)', '{1, 0, 1}');
+    eq('CR.ENG02.10 laplace shadows assume(t<0)', 'laplace(abs(t), t, s)', '1/s^2');
+    eq('CR.ENG02.11 outer assume(x>0) preserved after calls', 'abs(x)', 'x');
+    s.ask('forget()');
+
+    // ENG-03: Custom function hygiene on free output vars of laplace / ilaplace / charpoly
+    s.ask('g_lp(a) = laplace(cos(a*t), t, s)');
+    eq('CR.ENG03.1 g_lp(s) no __bv leak', 'g_lp(s)', '1/(2*s)');
+    eq('CR.ENG03.2 g_lp(2*s) no __bv leak', 'g_lp(2*s)', '1/(5*s)');
+    s.ask('g_lp2(a) = laplace(e^(a*t), t, s)');
+    eq('CR.ENG03.3 g_lp2(2*s) no __bv leak', 'g_lp2(2*s)', '-1/s');
+    const glpPole = s.ask('g_lp2(s)');
+    check('CR.ENG03.4 g_lp2(s) pole has no __bv leak', !glpPole.res.includes('__bv'), glpPole.res);
+    s.ask('p_ilp(a) = ilaplace(1/(s - a), s, t)');
+    eq('CR.ENG03.5 ilaplace output var collision p_ilp(t)', 'p_ilp(t)', 'e^(t^2)');
+    s.ask('h_cp(a) = charpoly([[a, 1], [0, 2]], x)');
+    eq('CR.ENG03.6 charpoly output var collision h_cp(x)', 'h_cp(x)', '0');
+    eqZero('CR.ENG03.7 charpoly h_cp(x + 1)', 'h_cp(x + 1) - (2 - x)');
+    s.ask('q_lp(a, s) = laplace(sin(a*t), t, s)');
+    eqZero('CR.ENG03.8 laplace output var as param q_lp(3, s + 1)', 'q_lp(3, s + 1) - 3/((s + 1)^2 + 9)');
+    s.ask('purge(g_lp)'); s.ask('purge(g_lp2)'); s.ask('purge(p_ilp)'); s.ask('purge(h_cp)'); s.ask('purge(q_lp)');
+
+    // ENG-04: LaTeX relational operators \le, \ge, \ne, =
+    const rIneqTex = s.ask('solve(x^2 - 5*x + 6 >= 0)');
+    const dIneqTex = s.renderTex(rIneqTex.tex);
+    check('CR.ENG04.1 LaTeX emits \\le and \\ge and renders', rIneqTex.tex.includes('\\le') && rIneqTex.tex.includes('\\ge') && !rIneqTex.tex.includes('<=') && !rIneqTex.tex.includes('>=') && dIneqTex.rtErr === '' && dIneqTex.stamps > 0, rIneqTex.tex);
+    const rNeTex = s.ask('hold(x != 0)');
+    const dNeTex = s.renderTex(rNeTex.tex);
+    check('CR.ENG04.2 LaTeX emits \\ne and renders', rNeTex.tex.includes('\\ne') && !rNeTex.tex.includes('!=') && dNeTex.rtErr === '' && dNeTex.stamps > 0, rNeTex.tex);
+    const rEqTex = s.ask('hold(x == 1)');
+    const dEqTex = s.renderTex(rEqTex.tex);
+    check('CR.ENG04.3 LaTeX emits = for == and renders', !rEqTex.tex.includes('==') && rEqTex.tex.includes('=') && dEqTex.rtErr === '' && dEqTex.stamps > 0, rEqTex.tex);
+
+    // MATH-01: Incomparable constant bound (sentinel 99) never implies x > 0 or x > 1
+    s.ask('forget()');
+    s.ask('assume(x > sin(1/1000000) - 1/1000000)');
+    eq('CR.MATH01.1 sgn(x) stays symbolic under negative-bound incomparable expr', 'sgn(x)', 'sgn(x)');
+    eq('CR.MATH01.2 abs(x) stays symbolic under negative-bound incomparable expr', 'abs(x)', 'abs(x)');
+    s.ask('forget()');
+    s.ask('assume(x > 1 + sin(1/1000000) - 1/1000000)');
+    eq('CR.MATH01.3 sgn(ln(x)) stays symbolic under <1 incomparable expr', 'sgn(ln(x))', 'sgn(ln(x))');
+    s.ask('forget()');
+
+    // MATH-02: Pre-cancellation zero-denominator poles excluded in real inequality solver
+    eq('CR.MATH02.1 solve(abs(x)/x > 0, x) excludes 0', 'solve(abs(x)/x > 0, x)', '{x > 0}');
+    eq('CR.MATH02.2 solve((x - 1)/(x^2 - 1) >= 0, x) excludes x=1', 'solve((x - 1)/(x^2 - 1) >= 0, x)', '{-1 < x < 1, x > 1}');
+    eq('CR.MATH02.3 solve(x/x > 0, x) excludes x=0', 'solve(x/x > 0, x)', '{x < 0, x > 0}');
+    eq('CR.MATH02.4 1-arg solve(x/x > 0) infers x and excludes 0', 'solve(x/x > 0)', '{x < 0, x > 0}');
+    eq('CR.MATH02.5 negative power solve(x^(-1)*x > 0, x) excludes 0', 'solve(x^(-1)*x > 0, x)', '{x < 0, x > 0}');
+
+    // MATH-03: Forward/inverse Laplace target variable collision isolation
+    eq('CR.MATH03.1 laplace(t*cos(s*t), t, s) == 0', 'laplace(t * cos(s*t), t, s)', '0');
+    eq('CR.MATH03.2 laplace(cos(s*t), t, s) == 1/(2*s)', 'laplace(cos(s*t), t, s)', '1/(2*s)');
+    eq('CR.MATH03.3 laplace(e^(s*t), t, s) == undef', 'laplace(e^(s*t), t, s)', 'undef');
+    eq('CR.MATH03.4 ilaplace(1/(s - t), s, t) == e^(t^2)', 'ilaplace(1/(s - t), s, t)', 'e^(t^2)');
+
+    // MATH-04: Numeric tolerance partial-pivoting nullspace for 3x3+ irreducible eigenvects
+    function verifyNumericEigenvects(tag, matStr, expectedCount) {
+      s.ask(`NM = ${matStr}`);
+      const ev = s.ask('NEV = eigenvects(NM)');
+      const cnt = Number(s.ask('length(NEV)').res);
+      let okAll = cnt === expectedCount;
+      for (let i = 1; i <= cnt; i++) {
+        const vcnt = Number(s.ask(`length(NEV[${i}][3])`).res);
+        if (vcnt < 1) { okAll = false; continue; }
+        for (let j = 1; j <= vcnt; j++) {
+          s.ask(`NRV = approx(NM * NEV[${i}][3][${j}] - NEV[${i}][1] * NEV[${i}][3][${j}])`);
+          const dim = Number(s.ask('length(NRV)').res);
+          let vnorm = 0;
+          for (let d = 1; d <= dim; d++) {
+            const re = Number(s.ask(`approx(re(NRV[${d}]))`).res);
+            const im = Number(s.ask(`approx(im(NRV[${d}]))`).res);
+            const vr = Number(s.ask(`approx(re(NEV[${i}][3][${j}][${d}]))`).res);
+            const vi = Number(s.ask(`approx(im(NEV[${i}][3][${j}][${d}]))`).res);
+            vnorm += vr * vr + vi * vi;
+            if (!Number.isFinite(re) || !Number.isFinite(im) || Math.hypot(re, im) > 1e-6) okAll = false;
+          }
+          if (!(vnorm > 1e-10)) okAll = false;
+          s.ask('purge(NRV)');
+        }
+      }
+      check(tag, okAll, ev.res);
+      s.ask('purge(NM)'); s.ask('purge(NEV)');
+    }
+    verifyNumericEigenvects('CR.MATH04.1 symmetric 3x3 irreducible integer eigenvects', '[[1, 2, 0], [2, 2, 1], [0, 1, 3]]', 3);
+    verifyNumericEigenvects('CR.MATH04.2 companion 3x3 complex-float eigenvects', '[[0, 1, 0], [0, 0, 1], [1, 1, 0]]', 3);
+
+    // MATH-05: ilaplace on combined half-integer power sums
+    eqZero('CR.MATH05.1 round-trip sqrt(t) + 1/sqrt(t)', 'expand(ilaplace(laplace(sqrt(t) + 1/sqrt(t), t, s), s, t) - (sqrt(t) + 1/sqrt(t)))');
+    eqZero('CR.MATH05.2 round-trip t + sqrt(t)', 'expand(ilaplace(laplace(t + sqrt(t), t, s), s, t) - (t + sqrt(t)))');
+    eqZero('CR.MATH05.3 ilaplace((2*s + 1)/s^(3/2))', 'expand(ilaplace((2*s + 1)/s^(3/2), s, t) - (2/(sqrt(pi)*sqrt(t)) + 2*sqrt(t)/sqrt(pi)))');
+    eqZero('CR.MATH05.4 round-trip cos(t) + 1/sqrt(t)', 'expand(ilaplace(laplace(cos(t) + 1/sqrt(t), t, s), s, t) - (cos(t) + 1/sqrt(t)))');
+
+    // MATH-06: cosh(acosh(u)) & tanh(atanh(u)) guard when u is provably out of real domain
+    const thOut1 = s.ask('tanh(atanh(x^2 + 2))');
+    check('CR.MATH06.1 tanh(atanh(x^2+2)) does not collapse', thOut1.res.includes('atanh') && thOut1.res !== 'x^2 + 2', thOut1.res);
+    const thOut2 = s.ask('tanh(atanh(-x^2 - 2))');
+    check('CR.MATH06.2 tanh(atanh(-x^2-2)) does not collapse', thOut2.res.includes('atanh') && thOut2.res !== '-x^2 - 2', thOut2.res);
+    const chOut1 = s.ask('cosh(acosh(1/2 - x^2))');
+    check('CR.MATH06.3 cosh(acosh(1/2-x^2)) does not collapse', chOut1.res.includes('acosh'), chOut1.res);
+
+    // MATH-07: Principal-period composed trig boundaries & negative half-period
+    eq('CR.MATH07.1 solve(cos(x^2)=1, x)', 'solve(cos(x^2) = 1, x)', '{-sqrt(2)*sqrt(pi), 0, sqrt(2)*sqrt(pi)}');
+    eq('CR.MATH07.2 solve(tan(x^2)=0, x)', 'solve(tan(x^2) = 0, x)', '{-sqrt(pi), 0, sqrt(pi)}');
+    eq('CR.MATH07.3 solve(sin(x^2 - 4)=0, x)', 'solve(sin(x^2 - 4) = 0, x)', '{-sqrt(pi + 4), -2, -sqrt(-pi + 4), sqrt(-pi + 4), 2, sqrt(pi + 4)}');
+
+    // MATH-08: Large transcendental bounds (>1e14) in integer-domain assume
+    s.ask('forget()');
+    const lgAs = s.ask('assume(n, integer, n > 10^20 + pi)');
+    check('CR.MATH08.1 integer assume > 10^20 + pi accepted', !lgAs.res.startsWith('错误：'), lgAs.res);
+    eq('CR.MATH08.2 sgn(n) == 1 & sin(n*pi) == 0 under large integer bound', '[sgn(n), sin(n*pi)]', '[1, 0]');
+    s.ask('forget()');
+  }
+
+  // =========================================================================
+  // 7. 2D LaTeX & reSTeX Rendering Zero-Error Contract
+  // =========================================================================
+  out('--- [7/7] 2D LaTeX & reSTeX Rendering Checks ---');
   {
     const renderSamples = [
       'rref([[1, 2, -1], [2, 4, 0]])',

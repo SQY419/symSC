@@ -238,6 +238,10 @@ func alg_op(op, a, b, c) {
             elif $b == 8 { set_err "asin 的定义域错误"; }
             elif $b == 9 { set_err "acos 的定义域错误"; }
             elif $b == 10 { set_err "除数为零"; }
+            elif $b == 11 { set_err "阶乘参数必须是非负整数"; }
+            elif $b == 12 { set_err "gamma 的定义域错误"; }
+            elif $b == 13 { set_err "acosh 的定义域错误"; }
+            elif $b == 14 { set_err "atanh 的定义域错误"; }
             else { set_err "数值结果不是有限数"; }
         } elif $a == 2 {
             err = "";

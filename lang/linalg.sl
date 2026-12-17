@@ -92,9 +92,96 @@ fn sl_la_is_piv_col(col, rk, cols) {
     return 0;
 }
 
-# Build nullspace basis {v_1, ...} for the matrix currently on top of la_buf.
-fn sl_la_nullspace_cur(rows, cols) {
-    let rk = sl_la_gj_elim(rows, cols);
+# Tolerance-aware partial-pivoting Gauss-Jordan RREF for float-eigenvalue (A - lam*I).
+fn sl_la_gj_elim_num(n) {
+    let scale = mknum(0, 1);
+    let i = 1;
+    while (i <= n) {
+        let j = 1;
+        while (j <= n) {
+            let nv = la_op(23, 3, la_op(4, i, j, 0), 0);
+            la_op(5, i, j, nv);
+            if (la_op(23, 1, nv, scale) == 1) {
+                scale = nv;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let r = 1;
+    let c = 1;
+    while (r <= n && c <= n) {
+        let best_p = r;
+        let best_v = la_op(4, r, c, 0);
+        let p = r + 1;
+        while (p <= n) {
+            let cand = la_op(4, p, c, 0);
+            if (la_op(23, 1, cand, best_v) == 1) {
+                best_p = p;
+                best_v = cand;
+            }
+            p = p + 1;
+        }
+        if (la_op(23, 2, best_v, scale) == 1 || (r == n && c == n)) {
+            let zr = r;
+            while (zr <= n) {
+                la_op(5, zr, c, mknum(0, 1));
+                zr = zr + 1;
+            }
+        } else {
+            if (best_p != r) {
+                let sj = 1;
+                while (sj <= n) {
+                    let tv = la_op(4, r, sj, 0);
+                    la_op(5, r, sj, la_op(4, best_p, sj, 0));
+                    la_op(5, best_p, sj, tv);
+                    sj = sj + 1;
+                }
+            }
+            let piv = la_op(4, r, c, 0);
+            let inv_piv = la_op(23, 3, mkpow(piv, -1), 0);
+            la_op(5, r, c, mknum(1, 1));
+            let j2 = c + 1;
+            while (j2 <= n) {
+                let rj = la_op(4, r, j2, 0);
+                if (la_op(23, 2, rj, scale) == 0) {
+                    let qv = la_op(23, 3, mkmul(rj, inv_piv), 0);
+                    if (la_op(23, 2, qv, mknum(1, 1)) == 1) { qv = mknum(0, 1); }
+                    la_op(5, r, j2, qv);
+                } else {
+                    la_op(5, r, j2, mknum(0, 1));
+                }
+                j2 = j2 + 1;
+            }
+            let ri = 1;
+            while (ri <= n) {
+                if (ri != r) {
+                    let factor = la_op(4, ri, c, 0);
+                    la_op(5, ri, c, mknum(0, 1));
+                    if (la_op(23, 2, factor, scale) == 0) {
+                        let k = c + 1;
+                        while (k <= n) {
+                            let rk_val = la_op(4, r, k, 0);
+                            if (iszero(rk_val) == 0) {
+                                let sub = mkadd(la_op(4, ri, k, 0), mkneg(mkmul(factor, rk_val)));
+                                let sv = la_op(23, 3, sub, 0);
+                                if (la_op(23, 2, sv, scale) == 1) { sv = mknum(0, 1); }
+                                la_op(5, ri, k, sv);
+                            }
+                            k = k + 1;
+                        }
+                    }
+                }
+                ri = ri + 1;
+            }
+            r = r + 1;
+        }
+        c = c + 1;
+    }
+    return r - 1;
+}
+
+fn sl_la_nullspace_from_rk(rk, cols, is_num) {
     la_op(15, 1, 0, 0);
     if (rk == cols) {
         return la_op(15, 3, 0, 0);
@@ -110,7 +197,11 @@ fn sl_la_nullspace_cur(rows, cols) {
                 if (pc > 0) {
                     let val = la_op(4, r, f, 0);
                     if (la_op(7, val, 0, 0) == 0) {
-                        la_op(13, pc, la_op(8, mkneg(val), 0, 0), 0);
+                        if (is_num == 1) {
+                            la_op(13, pc, la_op(23, 3, mkneg(val), 0), 0);
+                        } else {
+                            la_op(13, pc, la_op(8, mkneg(val), 0, 0), 0);
+                        }
                     }
                 }
                 r = r + 1;
@@ -121,6 +212,17 @@ fn sl_la_nullspace_cur(rows, cols) {
         f = f + 1;
     }
     return la_op(15, 3, 0, 0);
+}
+
+# Build nullspace basis {v_1, ...} for the matrix currently on top of la_buf.
+fn sl_la_nullspace_cur(rows, cols) {
+    let rk = sl_la_gj_elim(rows, cols);
+    return sl_la_nullspace_from_rk(rk, cols, 0);
+}
+
+fn sl_la_nullspace_num(n) {
+    let rk = sl_la_gj_elim_num(n);
+    return sl_la_nullspace_from_rk(rk, n, 1);
 }
 
 # Faddeev-LeVerrier monic characteristic polynomial det(v * I_n - A).
@@ -426,7 +528,12 @@ fn linalg_main(op, a, b) {
                 la_op(5, di, di, la_op(8, mkadd(la_op(4, di, di, 0), nlam), 0, 0));
                 di = di + 1;
             }
-            let vecs = sl_la_nullspace_cur(n, n);
+            let vecs = 0;
+            if (la_op(23, 0, lam, a) == 1) {
+                vecs = sl_la_nullspace_num(n);
+            } else {
+                vecs = sl_la_nullspace_cur(n, n);
+            }
             la_op(2, 0, 0, 0);
             la_op(15, 1, 0, 0);
             la_op(15, 2, lam, 0);

@@ -312,6 +312,46 @@ func solve_has_top_ineq(s) {
     return false;
 }
 
+list iq_raw_dens;
+
+proc solve_ineq_collect_raw pt {
+    if find_char($pt, "/") == 0 and find_char($pt, "^") == 0 and find_sub($pt, "csc") == 0 and find_sub($pt, "sec") == 0 and find_sub($pt, "cot") == 0 {
+        return 0;
+    }
+    local se = err; local spok = parse_ok; local slok = lex_ok; local spr = parse_root;
+    err = "";
+    parse_raw_mode = true;
+    parse_text $pt;
+    parse_raw_mode = false;
+    local rok = (parse_ok and err == "" and parse_root != 0);
+    local rroot = parse_root;
+    parse_ok = spok; lex_ok = slok; parse_root = spr; err = "";
+    if not rok { err = se; return 0; }
+    delete sd_raw_dens;
+    local i = 1;
+    until i > length(raw_dens) {
+        add raw_dens[i] to sd_raw_dens;
+        i++;
+    }
+    if find_char($pt, "^") > 0 {
+        local dmy = vm_laplace(29, rroot, 0, 0);
+    }
+    i = 1;
+    until i > length(sd_raw_dens) {
+        subst_clear;
+        subst_expr sd_raw_dens[i];
+        if err != "" or subst_expr == 0 {
+            err = "";
+            mk_num 0, 1;
+            add mk_num to iq_raw_dens;
+        } else {
+            add subst_expr to iq_raw_dens;
+        }
+        i++;
+    }
+    err = se;
+}
+
 proc solve_build_ineq_node etext, vtext, allflag {
     solve_build_ineq_node = 0;
     if $allflag != 0 {
@@ -320,6 +360,7 @@ proc solve_build_ineq_node etext, vtext, allflag {
     }
     delete iq_in_nodes;
     delete iq_part_buf;
+    delete iq_raw_dens;
     local t = trim($etext);
     local tl = length(t);
     if tl == 0 {
@@ -358,6 +399,7 @@ proc solve_build_ineq_node etext, vtext, allflag {
                 set_err "solve 方程格式错误";
             } else {
                 add parse_root to iq_in_nodes;
+                solve_ineq_collect_raw pt;
             }
         }
         k++;
@@ -379,11 +421,32 @@ proc solve_build_ineq_node etext, vtext, allflag {
             collect_vars_ast iq_in_nodes[k];
             k++;
         }
+        k = 1;
+        until k > length(iq_raw_dens) {
+            collect_vars_ast iq_raw_dens[k];
+            k++;
+        }
         if pv_count > 1 {
             set_err "solve 需要指定变量";
             return 0;
         } elif pv_count == 1 {
             vname = pv_name[1];
+        }
+    }
+    if length(iq_raw_dens) > 0 {
+        mk_num 0, 1;
+        local z0 = mk_num;
+        k = 1;
+        until k > length(iq_raw_dens) {
+            local dn = iq_raw_dens[k];
+            if is_zero_strong(dn) {
+                mk_bool 0;
+                add mk_bool to iq_in_nodes;
+            } elif not is_const_node_in(dn, vname) {
+                mk_cmp_node dn, z0, 5;
+                if mk_cmp_node != 0 { add mk_cmp_node to iq_in_nodes; }
+            }
+            k++;
         }
     }
     local res = vm_ineq(1, 0, vname);
@@ -694,8 +757,10 @@ func cmd_diff_node() {
         }
     }
     if ok == false { return 0; }
+    if has_point { bound_push vname; }
     parse_text args[1];
     if parse_ok == false {
+        if has_point { bound_pop; }
         set_err "无法解析表达式";
         return 0;
     }
@@ -734,6 +799,7 @@ func cmd_diff_node() {
         subst_expr r;
         if err == "" { r = subst_expr; }
     }
+    if has_point { bound_pop; }
     if err == "" {
         rules_simplify r;
         if err == "" { r = rules_simplify; }
@@ -1582,6 +1648,7 @@ proc do_approx_integral_args {
         vname = nd_txt[parse_root];
     }
     if err == "" {
+        bound_push vname;
         parse_text expr_txt;
         if parse_ok == false {
             set_err "无法解析表达式";
@@ -1751,6 +1818,7 @@ proc do_approx_integral_args {
                 cas_result = "approx(integrate(" & api_render_arg(expr_txt) & ", " & vname & ", " & api_render_arg(orig_a) & ", " & api_render_arg(orig_b) & "))";
             }
         }
+        bound_pop;
     }
 }
 
@@ -2130,14 +2198,13 @@ func cmd_lcm_node() {
 
 func series_build_node(etext, vtext, otext) {
     series_build_node = 0;
-    parse_text $etext;
-    if parse_ok == false {
-        if err == "" { set_err "无法解析表达式"; }
-        return 0;
-    }
-    local e = parse_root;
     local ep = series_find_eq($vtext);
     if ep > length($vtext) {
+        parse_text $etext;
+        if parse_ok == false {
+            if err == "" { set_err "无法解析表达式"; }
+            return 0;
+        }
         set_err "series 第二个参数应为 x=点";
         return 0;
     }
@@ -2158,23 +2225,32 @@ func series_build_node(etext, vtext, otext) {
         set_err "series 阶数无效";
         return 0;
     }
-    local sb = vm_series(e, vname, pnt, nd_num[parse_root]);
-    if err != "" { return 0; }
+    local ord = nd_num[parse_root];
+    bound_push vname;
+    parse_text $etext;
+    if parse_ok == false {
+        bound_pop;
+        if err == "" { set_err "无法解析表达式"; }
+        return 0;
+    }
+    local e = parse_root;
+    local sb = vm_series(e, vname, pnt, ord);
+    if err != "" {
+        bound_pop;
+        return 0;
+    }
     if sb == 0 {
+        bound_pop;
         set_err "series 无法在该点展开";
         return 0;
     }
     rules_simplify sb;
     if err == "" and rules_simplify != 0 { sb = rules_simplify; }
+    bound_pop;
     return sb;
 }
 
 func limit_build_node(etext, vtext, ptext) {
-    parse_text $etext;
-    if parse_ok == false {
-        return 0;
-    }
-    local e = parse_root;
     local eq = series_find_eq($vtext);
     local vtxt = "";
     local ptxt = "";
@@ -2187,11 +2263,30 @@ func limit_build_node(etext, vtext, ptext) {
     }
     parse_text vtxt;
     if parse_ok == false or nd_kind[parse_root] != K.Var {
+        parse_text $etext;
+        if parse_ok == false { return 0; }
         set_err "limit 的变量无效";
         return 0;
     }
     local vname = nd_txt[parse_root];
-    if ptxt == "-oo" or ptxt == "-∞" or ptxt == "-inf" or ptxt == "-infinity" {
+    local is_ninf = (ptxt == "-oo" or ptxt == "-∞" or ptxt == "-inf" or ptxt == "-infinity");
+    local is_pinf = (ptxt == "oo" or ptxt == "∞" or ptxt == "inf" or ptxt == "infinity" or ptxt == "+oo" or ptxt == "+infinity");
+    local pnt = 0;
+    if not is_ninf and not is_pinf {
+        parse_text ptxt;
+        if parse_ok == false {
+            return 0;
+        }
+        pnt = parse_root;
+    }
+    bound_push vname;
+    parse_text $etext;
+    if parse_ok == false {
+        bound_pop;
+        return 0;
+    }
+    local e = parse_root;
+    if is_ninf {
         mk_var vname;
         local vx = mk_var;
         mk_neg vx;
@@ -2200,12 +2295,13 @@ func limit_build_node(etext, vtext, ptext) {
         subst_add vname, nx;
         subst_expr e;
         if err != "" {
+            bound_pop;
             return 0;
         }
         e = subst_expr;
-        ptxt = "oo";
+        is_pinf = true;
     }
-    if ptxt == "oo" or ptxt == "∞" or ptxt == "inf" or ptxt == "infinity" or ptxt == "+oo" or ptxt == "+infinity" {
+    if is_pinf {
         limit_inf_expr e, vname;
         local r = limit_inf_expr;
         if err != "" { err = ""; r = 0; }
@@ -2213,28 +2309,21 @@ func limit_build_node(etext, vtext, ptext) {
             vm_gruntz e, vname;
             r = vm_gruntz;
         }
-        # A difference of two divergent terms (x*(x*(e^(1/x)-1)-1)) is
-        # invisible to the leading-term walk, which answers oo.  When the
-        # expression is analytic in t=1/x the Laurent expansion gives the
-        # exact answer, so prefer it for an infinite or missing result.
         local inf_try = false;
         if r == 0 { inf_try = true; } elif nd_kind[r] == K.Inf { inf_try = true; }
         if inf_try {
             local sr = series_inf_limit(e, vname);
             if sinf_ok { r = sr; }
         }
+        bound_pop;
         if r == 0 {
             set_err "无穷极限暂不支持该形式";
             return 0;
         }
         return r;
     } else {
-        parse_text ptxt;
-        if parse_ok == false {
-            return 0;
-        }
-        local pnt = parse_root;
         limit_expr e, vname, pnt;
+        bound_pop;
         if err != "" or limit_ok == false {
             if err == "" { set_err "极限无法求值"; }
             return 0;
@@ -2425,13 +2514,16 @@ func cmd_exec_node(cmd, is_nested) {
                 return 0;
             }
             vname = nd_txt[parse_root];
+            bound_push vname;
             parse_text args[1];
             if parse_ok == false {
+                bound_pop;
                 set_err "无法解析表达式";
                 return 0;
             }
             local f = parse_root;
             local r = defint_node(f, vname, args[3], args[4]);
+            bound_pop;
             if defint_ok and r != 0 {
                 if nd_kind[r] == K.UN or nd_kind[r] == K.Inf {
                     return r;
@@ -2637,12 +2729,16 @@ func cmd_exec_node(cmd, is_nested) {
             }
             vname = vnm;
         }
+        bound_push vname;
         parse_text args[1];
         if parse_ok == false or err != "" {
+            bound_pop;
             if length(err) == 0 { set_err "无法解析表达式"; }
             return 0;
         }
-        return vm_linalg(6, parse_root, vname);
+        local cpr = vm_linalg(6, parse_root, vname);
+        bound_pop;
+        return cpr;
     } elif cid == 43 or cid == 44 {
         if arg_count != 1 {
             if cid == 43 { set_err "eigenvals 需要 1 个参数"; }
@@ -2676,15 +2772,24 @@ func cmd_exec_node(cmd, is_nested) {
             else { set_err "ilaplace 的变量无效"; }
             return 0;
         }
+        bound_push v2;
+        bound_push v3;
         parse_text args[1];
         if parse_ok == false or err != "" {
+            bound_pop;
+            bound_pop;
             if length(err) == 0 { set_err "无法解析表达式"; }
             return 0;
         }
+        local lpr = 0;
         if cid == 48 {
-            return vm_laplace(1, parse_root, v2, v3);
+            lpr = vm_laplace(1, parse_root, v2, v3);
+        } else {
+            lpr = vm_laplace(2, parse_root, v3, v2);
         }
-        return vm_laplace(2, parse_root, v3, v2);
+        bound_pop;
+        bound_pop;
+        return lpr;
     }
     return 0;
 }
@@ -3326,10 +3431,6 @@ proc fn_apply_text name, argstr {
                                                     vi++;
                                                 }
                                             }
-                                            if (ntok == "laplace" or ntok == "ilaplace") and nac >= 3 {
-                                                local a3 = trim(ad_args[3]);
-                                                if is_simple_ident(a3) { bcsv = merge_skip_csv(bcsv, norm_ident(a3)); }
-                                            }
                                             if bcsv != "" {
                                                 local si = 1;
                                                 local sst = 1;
@@ -3339,6 +3440,7 @@ proc fn_apply_text name, argstr {
                                                         local pm = fnh_is_param(bvn);
                                                         local wrap_ok = (ntok == "diff" or ntok == "求导") and eq2 == 0;
                                                         if not wrap_ok and (ntok == "integrate" or ntok == "积分") and nac == 2 { wrap_ok = true; }
+                                                        if not wrap_ok and ntok == "charpoly" and nac == 2 { wrap_ok = true; }
                                                         if pm > 0 and wrap_ok {
                                                             local nbv = fnh_fresh_bv(bv_seq, body);
                                                             bv_seq++;
@@ -3349,12 +3451,36 @@ proc fn_apply_text name, argstr {
                                                             local nbv = fnh_fresh_bv(bv_seq, body);
                                                             bv_seq++;
                                                             new_m = "|" & bvn & ":" & nbv & new_m;
+                                                            if wrap_ok {
+                                                                wrap_bv = nbv;
+                                                                wrap_val = bvn;
+                                                            }
                                                         } elif pm > 0 {
                                                             new_m = "|" & bvn & ":" & new_m;
                                                         }
                                                         sst = si + 1;
                                                     }
                                                     si++;
+                                                }
+                                            }
+                                            if (ntok == "laplace" or ntok == "ilaplace") and nac >= 3 {
+                                                local a3 = trim(ad_args[3]);
+                                                if is_simple_ident(a3) {
+                                                    local bv3 = norm_ident(a3);
+                                                    local pm3 = fnh_is_param(bv3);
+                                                    if pm3 > 0 {
+                                                        local nbv3 = fnh_fresh_bv(bv_seq, body);
+                                                        bv_seq++;
+                                                        new_m = "|" & bv3 & ":" & nbv3 & new_m;
+                                                        wrap_bv = nbv3;
+                                                        wrap_val = fn_avals[pm3];
+                                                    } elif fnh_any_aval_uses(bv3) {
+                                                        local nbv3 = fnh_fresh_bv(bv_seq, body);
+                                                        bv_seq++;
+                                                        new_m = "|" & bv3 & ":" & nbv3 & new_m;
+                                                        wrap_bv = nbv3;
+                                                        wrap_val = bv3;
+                                                    }
                                                 }
                                             }
                                         }

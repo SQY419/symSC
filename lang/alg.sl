@@ -2222,10 +2222,90 @@ fn sl_ap_bf_eval(n) {
     if (k == K_UNKNOWN) {
         let a = sl_ap_bf_eval(na(n));
         if (a == 0) { return 0; }
-        return alg_op(63, 26, ntxt(n), a);
+        return sl_ap_specfunc_bf(ntxt(n), a);
     }
     alg_op(64, 1, 1, 0);
     return 0;
+}
+
+fn sl_ap_bf_from_log10_sgn(lg, sg) {
+    if (alg_op(64, 8, 5, lg) == 0) { alg_op(64, 1, 99, 0); return 0; }
+    let ex = alg_op(64, 8, 8, lg);
+    let frac = lg - ex;
+    let mm = sg * alg_op(64, 8, 9, frac * (2302585092994046 / 1000000000000000));
+    if (sl_ap_abs(mm) >= 10) { mm = mm / 10; ex = ex + 1; }
+    else { if (sl_ap_abs(mm) < 1 && mm != 0) { mm = mm * 10; ex = ex - 1; } }
+    return alg_op(63, 1, mm, ex);
+}
+
+fn sl_ap_stirling_log10(z) {
+    let inv = 1 / z;
+    let inv2 = inv * inv;
+    let corr = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680)));
+    let lnv = (918938533204673 / 1000000000000000) + (z - (1 / 2)) * alg_op(64, 8, 2, z) - z + corr;
+    return lnv * (434294481903252 / 1000000000000000);
+}
+
+fn sl_ap_specfunc_bf(nm, bf_a) {
+    if (bf_a == 0) { return 0; }
+    if (alg_op(63, 6, bf_a, 0) == 0) { alg_op(64, 1, 99, 0); return 0; }
+    let m = alg_op(63, 7, 1, 0);
+    let ex = alg_op(63, 7, 2, 0);
+    if (m != 0) {
+        while (sl_ap_abs(m) >= 10) { m = m / 10; ex = ex + 1; }
+        while (sl_ap_abs(m) < 1) { m = m * 10; ex = ex - 1; }
+    }
+    let ln10 = 2302585092994046 / 1000000000000000;
+    if (nm == "tanh") {
+        if (ex >= 2) {
+            if (m > 0) { return alg_op(63, 3, "1e0", 0); }
+            return alg_op(63, 3, "-1e0", 0);
+        }
+        if (ex < -20) { return bf_a; }
+    }
+    if (nm == "sinh" || nm == "cosh") {
+        if (ex > 300) { alg_op(64, 1, 5, 0); return 0; }
+        if (ex >= 2) {
+            let xv = m * alg_op(64, 8, 9, ex * ln10);
+            let lg = sl_ap_abs(xv) * (434294481903252 / 1000000000000000) - (301029995663981 / 1000000000000000);
+            let sg = 1;
+            if (nm == "sinh" && m < 0) { sg = -1; }
+            return sl_ap_bf_from_log10_sgn(lg, sg);
+        }
+    }
+    if (nm == "gamma" || nm == "factorial") {
+        if (ex > 12) { alg_op(64, 1, 5, 0); return 0; }
+        let zv = 0;
+        if (m != 0 && ex >= -300) { zv = m * alg_op(64, 8, 9, ex * ln10); }
+        if (nm == "factorial") {
+            if (zv < 0 || zv != alg_op(64, 8, 8, zv)) { alg_op(64, 1, 11, 0); return 0; }
+            zv = zv + 1;
+        }
+        if (zv > 150) { return sl_ap_bf_from_log10_sgn(sl_ap_stirling_log10(zv), 1); }
+        if (zv < -150) {
+            if (zv == alg_op(64, 8, 8, zv)) { alg_op(64, 1, 12, 0); return 0; }
+            let zm = zv - 2 * alg_op(64, 8, 8, zv / 2);
+            let sp = alg_op(64, 8, 6, 180 * zm);
+            if (sl_ap_abs(sp) <= 1 / 1000000000000000) { alg_op(64, 1, 12, 0); return 0; }
+            let lg_den = sl_ap_stirling_log10(1 - zv) + alg_op(64, 8, 3, sl_ap_abs(sp));
+            let lg_res = (497149872694134 / 1000000000000000) - lg_den;
+            let sg2 = 1;
+            if (sp < 0) { sg2 = -1; }
+            return sl_ap_bf_from_log10_sgn(lg_res, sg2);
+        }
+    }
+    if (ex > 308) {
+        if (nm == "asinh" || nm == "acosh") {
+            if (nm == "acosh" && m < 0) { alg_op(64, 1, 13, 0); return 0; }
+            let lnv = alg_op(64, 8, 2, 2 * sl_ap_abs(m)) + ex * ln10;
+            if (nm == "asinh" && m < 0) { lnv = 0 - lnv; }
+            return alg_op(63, 1, lnv, 0);
+        }
+        if (nm == "atanh") { alg_op(64, 1, 14, 0); return 0; }
+        alg_op(64, 1, 99, 0);
+        return 0;
+    }
+    return alg_op(63, 26, nm, bf_a);
 }
 
 fn sl_approx_scalar(ch) {

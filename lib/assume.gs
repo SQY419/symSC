@@ -31,7 +31,7 @@ proc as_clear_all {
     delete as_bfok; delete as_bfv;
 }
 
-func as_find_var(nm) {
+func as_find_raw(nm) {
     if as_cnt == 0 { return 0; }
     local key = "#" & norm_ident($nm);
     local i = 1;
@@ -42,8 +42,13 @@ func as_find_var(nm) {
     return 0;
 }
 
+func as_find_var(nm) {
+    if as_cnt == 0 or is_bound_var($nm) { return 0; }
+    return as_find_raw($nm);
+}
+
 proc as_forget_var nm {
-    local idx = as_find_var($nm);
+    local idx = as_find_raw($nm);
     if idx > 0 {
         local s = 2 * idx - 1;
         delete as_var[idx]; delete as_dom[idx]; delete as_neq_csv[idx];
@@ -58,7 +63,7 @@ proc as_forget_var nm {
 }
 
 func as_ensure_var(nm) {
-    local idx = as_find_var($nm);
+    local idx = as_find_raw($nm);
     if idx > 0 { return idx; }
     as_cnt++;
     add norm_ident($nm) to as_var;
@@ -160,7 +165,7 @@ func as_calc_target_sign(s, lnode, hnode, tgt) {
     local vs = 4;
     if as_bh[$s] == 1 and $lnode != 0 {
         local c0 = as_cmp_nodes($lnode, $tgt);
-        if c0 > 0 or (c0 == 0 and as_bs[$s] == 1) { vs = 1; }
+        if c0 == 1 or (c0 == 0 and as_bs[$s] == 1) { vs = 1; }
         elif c0 == 0 {
             if as_bh[$s + 1] == 1 and $hnode != 0 and as_cmp_nodes($hnode, $tgt) == 0 and as_bs[$s + 1] == 0 { vs = 0; }
             else { vs = 2; }
@@ -168,7 +173,7 @@ func as_calc_target_sign(s, lnode, hnode, tgt) {
     }
     if vs == 4 and as_bh[$s + 1] == 1 and $hnode != 0 {
         local ch0 = as_cmp_nodes($hnode, $tgt);
-        if ch0 < 0 or (ch0 == 0 and as_bs[$s + 1] == 1) { vs = -1; }
+        if ch0 == -1 or (ch0 == 0 and as_bs[$s + 1] == 1) { vs = -1; }
         elif ch0 == 0 { vs = 3; }
     }
     return vs;
@@ -205,129 +210,15 @@ proc as_refresh_cache idx {
     err = se;
 }
 
+var as_tmp_btxt = "";
+
 func as_validate_and_tighten(idx) {
-    local dom = as_dom[$idx];
-    local s = 2 * $idx - 1;
-    if dom >= 1 {
-        local side = 0;
-        until side > 1 {
-            local sl = s + side;
-            if as_bh[sl] == 1 {
-                local bn = as_parse_const_node(as_bt[sl]);
-                if bn == 0 { return 0; }
-                local step_d = 1 - 2 * side;
-                local ib = 0;
-                if as_bs[sl] == 1 {
-                    local fc0 = specfunc_floor_ceil_const(bn, side);
-                    if fc0 == 0 or not is_int_node(fc0) { return 0; }
-                    mk_num step_d, 1; mk_add fc0, mk_num; ib = mk_add;
-                } else {
-                    ib = specfunc_floor_ceil_const(bn, 1 - side);
-                    if ib == 0 or not is_int_node(ib) { return 0; }
-                }
-                local bp = as_int_parity(ib);
-                if (dom == 2 and bp == 3) or (dom == 3 and bp == 2) {
-                    mk_num step_d, 1; mk_add ib, mk_num; ib = mk_add;
-                }
-                pr_expr ib;
-                as_bt[sl] = pr_out;
-                as_bs[sl] = 0;
-            }
-            side++;
-        }
-    }
-    local changed = true;
-    until not changed {
-        changed = false;
-        as_split_neq as_neq_csv[$idx];
-        local wi = 1;
-        local nlen = length(as_neq_tmp);
-        until wi > nlen {
-            local pt = as_neq_tmp[wi];
-            local drop = false;
-            if as_bh[s] == 1 {
-                local cl = as_cmp_txt(pt, as_bt[s]);
-                if cl < 0 or (cl == 0 and as_bs[s] == 1) { drop = true; }
-                elif cl == 0 { as_bs[s] = 1; drop = true; changed = true; }
-            }
-            if not drop and as_bh[s + 1] == 1 {
-                local ch = as_cmp_txt(pt, as_bt[s + 1]);
-                if ch > 0 or (ch == 0 and as_bs[s + 1] == 1) { drop = true; }
-                elif ch == 0 { as_bs[s + 1] = 1; drop = true; changed = true; }
-            }
-            if drop { delete as_neq_tmp[wi]; nlen--; } else { wi++; }
-        }
-        as_neq_csv[$idx] = as_join_neq();
-        if changed and dom >= 1 {
-            local side = 0;
-            until side > 1 {
-                local sl = s + side;
-                if as_bh[sl] == 1 and as_bs[sl] == 1 {
-                    local bn2 = as_parse_const_node(as_bt[sl]);
-                    local stp = 1;
-                    if dom >= 2 { stp = 2; }
-                    if side == 1 { stp = 0 - stp; }
-                    mk_num stp, 1; mk_add bn2, mk_num; pr_expr mk_add;
-                    as_bt[sl] = pr_out; as_bs[sl] = 0;
-                }
-                side++;
-            }
-        }
-    }
-    if as_bh[s] == 1 and as_bh[s + 1] == 1 {
-        local cb = as_cmp_txt(as_bt[s], as_bt[s + 1]);
-        if cb == 99 { return 0; }
-        if cb > 0 or (cb == 0 and (as_bs[s] == 1 or as_bs[s + 1] == 1)) {
-            set_err "假设条件矛盾";
-            return 0;
-        }
-    }
-    as_refresh_cache $idx;
-    return 1;
+    return vm_ineq(2, $idx, 0);
 }
 
 func as_add_bound(nm, op, btxt) {
-    local idx = as_ensure_var($nm);
-    local s = 2 * idx - 1;
-    if $op == 1 or $op == 4 or $op == 0 or $op == 3 {
-        local is_hi = ($op == 0 or $op == 3);
-        local sl = s;
-        if is_hi { sl = s + 1; }
-        local st = 0;
-        if $op == 1 or $op == 0 { st = 1; }
-        if as_bh[sl] == 0 {
-            as_bh[sl] = 1; as_bt[sl] = $btxt; as_bs[sl] = st;
-        } else {
-            local c = as_cmp_txt($btxt, as_bt[sl]);
-            if c == 99 { set_err "assume 参数无效"; return 0; }
-            if (not is_hi and c > 0) or (is_hi and c < 0) {
-                as_bt[sl] = $btxt; as_bs[sl] = st;
-            } elif c == 0 and st == 1 {
-                as_bs[sl] = 1;
-            }
-        }
-    } elif $op == 2 or $op == 7 {
-        if as_add_bound($nm, 4, $btxt) == 0 { return 0; }
-        if as_add_bound($nm, 3, $btxt) == 0 { return 0; }
-        if as_dom[idx] >= 1 {
-            local bp = as_int_parity(as_parse_const_node($btxt));
-            if bp == 0 or (as_dom[idx] == 2 and bp != 2) or (as_dom[idx] == 3 and bp != 3) {
-                set_err "假设条件矛盾";
-                return 0;
-            }
-        }
-        return 1;
-    } elif $op == 5 {
-        as_split_neq as_neq_csv[idx];
-        local dup = false;
-        local k = 1;
-        until k > length(as_neq_tmp) or dup {
-            if as_cmp_txt(as_neq_tmp[k], $btxt) == 0 { dup = true; }
-            k++;
-        }
-        if not dup { add $btxt to as_neq_tmp; as_neq_csv[idx] = as_join_neq(); }
-    }
-    return as_validate_and_tighten(idx);
+    as_tmp_btxt = $btxt;
+    return vm_ineq(4, $nm, $op);
 }
 
 func as_add_prop(nm, prop) {
@@ -362,48 +253,7 @@ func as_apply_cmp_ast(root) {
 }
 
 func as_list_node() {
-    ctb_begin K.List;
-    local i = 1;
-    until i > as_cnt {
-        mk_var as_var[i];
-        local vn = mk_var;
-        local s = 2 * i - 1;
-        local dom = as_dom[i];
-        if dom >= 1 {
-            local dnm = "integer";
-            if dom == 2 { dnm = "even"; } elif dom == 3 { dnm = "odd"; }
-            specfunc_raw dnm, vn; ctb_add specfunc_raw;
-        } elif as_bh[s] == 0 and as_bh[s + 1] == 0 and length(as_neq_csv[i]) == 0 {
-            specfunc_raw "real", vn; ctb_add specfunc_raw;
-        }
-        if as_bh[s] == 1 and as_bh[s + 1] == 1 {
-            local lnode = as_parse_const_node(as_bt[s]);
-            local hnode = as_parse_const_node(as_bt[s + 1]);
-            if as_bs[s] == 0 and as_bs[s + 1] == 0 and as_cmp_nodes(lnode, hnode) == 0 {
-                mk_cmp_node vn, lnode, 2; ctb_add mk_cmp_node;
-            } else {
-                mk_cmp_node lnode, vn, 3 - 3 * as_bs[s]; local c1 = mk_cmp_node;
-                mk_cmp_node vn, hnode, 3 - 3 * as_bs[s + 1]; local c2 = mk_cmp_node;
-                mk_cmp_node c1, c2, 6; ctb_add mk_cmp_node;
-            }
-        } elif as_bh[s] == 1 {
-            mk_cmp_node vn, as_parse_const_node(as_bt[s]), 4 - 3 * as_bs[s]; ctb_add mk_cmp_node;
-        } elif as_bh[s + 1] == 1 {
-            mk_cmp_node vn, as_parse_const_node(as_bt[s + 1]), 3 - 3 * as_bs[s + 1]; ctb_add mk_cmp_node;
-        }
-        if length(as_neq_csv[i]) > 0 {
-            as_split_neq as_neq_csv[i];
-            local k = 1;
-            until k > length(as_neq_tmp) {
-                mk_cmp_node vn, as_parse_const_node(as_neq_tmp[k]), 5;
-                ctb_add mk_cmp_node;
-                k++;
-            }
-        }
-        i++;
-    }
-    ctb_end;
-    return ctb_out;
+    return vm_ineq(3, 0, 0);
 }
 
 func cmd_assume_node() {
@@ -469,92 +319,9 @@ func as_var_sign(nm) {
     return as_vsign[idx];
 }
 
-list asl_stk;
-
 func as_linear_offset_sign(root, off_n, off_d) {
     if as_cnt == 0 or $root == 0 { return 4; }
-    delete asl_stk;
-    local sp = 1;
-    add $root to asl_stk;
-    local has_lo = 1; local has_hi = 1;
-    local lo_open = 0; local hi_open = 0;
-    local use_float = 0;
-    local lo_n = $off_n; local lo_d = $off_d;
-    local hi_n = $off_n; local hi_d = $off_d;
-    local lo_f = $off_n / $off_d; local hi_f = lo_f;
-    local terms = 0;
-    until sp == 0 {
-        local cur = asl_stk[sp];
-        sp--;
-        if nd_kind[cur] == K.Add {
-            sp++; if sp > length(asl_stk) { add nd_b[cur] to asl_stk; } else { asl_stk[sp] = nd_b[cur]; }
-            sp++; if sp > length(asl_stk) { add nd_a[cur] to asl_stk; } else { asl_stk[sp] = nd_a[cur]; }
-        } else {
-            terms++;
-            if terms > 12 { return 4; }
-            local tk = nd_kind[cur];
-            if tk == K.Num {
-                local cn = nd_num[cur]; local cd = nd_den[cur];
-                lo_f += cn / cd; hi_f += cn / cd;
-                if use_float == 0 {
-                    rat_add lo_n, lo_d, cn, cd; if rok { lo_n = rn; lo_d = rd; } else { err = ""; use_float = 1; }
-                    rat_add hi_n, hi_d, cn, cd; if rok { hi_n = rn; hi_d = rd; } else { err = ""; use_float = 1; }
-                }
-            } else {
-                local cn = 1; local cd = 1; local vnm = "";
-                if tk == K.Var and not is_big(cur) { vnm = nd_txt[cur]; }
-                elif tk == K.Mul {
-                    local ma = nd_a[cur]; local mb = nd_b[cur];
-                    if nd_kind[ma] == K.Num and nd_kind[mb] == K.Var and not is_big(mb) { cn = nd_num[ma]; cd = nd_den[ma]; vnm = nd_txt[mb]; }
-                    elif nd_kind[mb] == K.Num and nd_kind[ma] == K.Var and not is_big(ma) { cn = nd_num[mb]; cd = nd_den[mb]; vnm = nd_txt[ma]; }
-                    else { return 4; }
-                } else { return 4; }
-                local idx = as_find_var(vnm);
-                if idx == 0 { return 4; }
-                local cf = cn / cd;
-                local ls = 2 * idx - 1;
-                local hs = ls + 1;
-                if cn < 0 { local tmp = ls; ls = hs; hs = tmp; }
-                if as_bh[ls] == 0 { has_lo = 0; }
-                else {
-                    if as_bs[ls] == 1 { lo_open = 1; }
-                    if as_brok[ls] == 1 and use_float == 0 {
-                        rat_mul cn, cd, as_brn[ls], as_brd[ls];
-                        if rok { local pn = rn; local pd = rd; rat_add lo_n, lo_d, pn, pd; if rok { lo_n = rn; lo_d = rd; } else { err = ""; use_float = 1; } }
-                        else { err = ""; use_float = 1; }
-                    } else { use_float = 1; }
-                    if as_bfok[ls] == 1 { lo_f += cf * as_bfv[ls]; } else { has_lo = 0; }
-                }
-                if as_bh[hs] == 0 { has_hi = 0; }
-                else {
-                    if as_bs[hs] == 1 { hi_open = 1; }
-                    if as_brok[hs] == 1 and use_float == 0 {
-                        rat_mul cn, cd, as_brn[hs], as_brd[hs];
-                        if rok { local pn = rn; local pd = rd; rat_add hi_n, hi_d, pn, pd; if rok { hi_n = rn; hi_d = rd; } else { err = ""; use_float = 1; } }
-                        else { err = ""; use_float = 1; }
-                    } else { use_float = 1; }
-                    if as_bfok[hs] == 1 { hi_f += cf * as_bfv[hs]; } else { has_hi = 0; }
-                }
-            }
-        }
-    }
-    if use_float == 0 {
-        if has_lo == 1 {
-            if lo_n > 0 or (lo_n == 0 and lo_open == 1) { return 1; }
-            if lo_n == 0 and lo_open == 0 {
-                if has_hi == 1 and hi_n == 0 and hi_open == 0 { return 0; }
-                return 2;
-            }
-        }
-        if has_hi == 1 {
-            if hi_n < 0 or (hi_n == 0 and hi_open == 1) { return -1; }
-            if hi_n == 0 and hi_open == 0 { return 3; }
-        }
-        return 4;
-    }
-    if has_lo == 1 and lo_f > 0.000000001 { return 1; }
-    if has_hi == 1 and hi_f < -0.000000001 { return -1; }
-    return 4;
+    return vm_laplace(30, $root, $off_n, $off_d);
 }
 
 func as_linear_sign(node) {
@@ -768,6 +535,41 @@ func as_op(op, a, b, c) {
             res = as_add_bound($a, rop, pr_out);
             if res == 0 and length(err) == 0 { set_err "假设条件矛盾"; }
         }
+    } elif $op == 17 {
+        if $a == 0 { if not is_big($b) { res = as_find_var(nd_txt[$b]); } }
+        elif $a == 1 { res = as_bh[$b]; }
+        elif $a == 2 { res = as_bs[$b]; }
+        elif $a == 3 { res = as_brok[$b]; }
+        elif $a == 4 { res = as_brn[$b]; }
+        elif $a == 5 { res = as_brd[$b]; }
+        elif $a == 6 { res = as_bfok[$b]; }
+        elif $a == 7 { res = as_bfv[$b]; }
+    } elif $op == 18 {
+        if $a == 1 { res = as_cnt; }
+        elif $a == 2 { res = as_var[$b]; }
+        elif $a == 3 { res = as_dom[$b]; }
+        elif $a == 4 { res = as_bt[$b]; }
+        elif $a == 5 { as_bh[$b] = $c; res = $c; }
+        elif $a == 6 { as_bt[$b] = $c; res = 1; }
+        elif $a == 7 { as_bs[$b] = $c; res = $c; }
+        elif $a == 8 { res = as_ensure_var($b); }
+        elif $a == 9 { as_refresh_cache $b; res = 1; }
+        elif $a == 10 { res = as_parse_const_node($b); }
+        elif $a == 11 { res = as_cmp_txt($b, $c); }
+        elif $a == 12 { if is_int_node($b) { res = 1; } }
+        elif $a == 13 { as_split_neq as_neq_csv[$b]; res = length(as_neq_tmp); }
+        elif $a == 14 { res = as_neq_tmp[$b]; }
+        elif $a == 15 { delete as_neq_tmp[$b]; res = length(as_neq_tmp); }
+        elif $a == 16 { as_neq_csv[$b] = as_join_neq(); res = 1; }
+        elif $a == 17 { add $c to as_neq_tmp; as_neq_csv[$b] = as_join_neq(); res = 1; }
+        elif $a == 18 {
+            local dnm = "real";
+            if $b == 1 { dnm = "integer"; } elif $b == 2 { dnm = "even"; } elif $b == 3 { dnm = "odd"; }
+            specfunc_raw dnm, $c;
+            res = specfunc_raw;
+        }
+        elif $a == 19 { pr_expr $b; res = pr_out; }
+        elif $a == 20 { res = as_tmp_btxt; }
     }
     return res;
 }

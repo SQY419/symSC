@@ -591,6 +591,10 @@ func latex_prefrac_multi(s) {
         } elif d == 0 and (c in "=<>!") and (ltx_match($s, i, "==") or ltx_match($s, i, "<=") or ltx_match($s, i, ">=") or ltx_match($s, i, "!=")) {
             has_sep = true;
             local op = ltx_substr($s, i, i + 1);
+            if op == "<=" { op = "\\le"; }
+            elif op == ">=" { op = "\\ge"; }
+            elif op == "!=" { op = "\\ne"; }
+            elif op == "==" { op = "="; }
             local tc = ltx_trim(cur);
             if length(tc) > 0 { out &= latex_prefrac(tc) & " "; }
             out &= op & " ";
