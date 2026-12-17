@@ -3084,7 +3084,15 @@ fn i_parts_inv_try(u, dv, v) {
         return 0;
     }
     if (is_simple_poly(dv, v) == 0) {
-        return 0;
+        let ok_pow = 0;
+        if (k == K_LN && integ_depth_get() < 2) {
+            if (nk(dv) == K_SQRT && isvar(na(dv), v) == 1) { ok_pow = 1; }
+            if (nk(dv) == K_POW && nden(dv) == 1 && nk(na(dv)) == K_SQRT && isvar(na(na(dv)), v) == 1) { ok_pow = 1; }
+            if (nk(dv) == K_POWE && isvar(na(dv), v) == 1 && nk(nb(dv)) == K_NUM && !(nnum(nb(dv)) == -1 && nden(nb(dv)) == 1)) { ok_pow = 1; }
+        }
+        if (ok_pow == 0) {
+            return 0;
+        }
     }
     let du = integ_diff(u, v);
     if (du == 0) {

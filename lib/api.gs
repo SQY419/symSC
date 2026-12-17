@@ -512,39 +512,9 @@ proc show_help {
     }
 }
 
-list hu_stk;
-
 func has_unknown_container(root) {
-    if $root == 0 { return false; }
-    delete hu_stk;
-    local sp = 0;
-    sp++; add $root to hu_stk;
-    until sp == 0 {
-        local n = hu_stk[sp];
-        sp--;
-        local k = nd_kind[n];
-        if k == K.Unknown and is_container(nd_a[n]) {
-            return true;
-        }
-        if is_container(n) {
-            local j = 1;
-            until j > nd_den[n] {
-                sp++;
-                if sp > length(hu_stk) { add ct_elems[nd_num[n] + j - 1] to hu_stk; }
-                else { hu_stk[sp] = ct_elems[nd_num[n] + j - 1]; }
-                j++;
-            }
-        } elif k == K.Add or k == K.Mul or k == K.PowE {
-            sp++;
-            if sp > length(hu_stk) { add nd_b[n] to hu_stk; } else { hu_stk[sp] = nd_b[n]; }
-            sp++;
-            if sp > length(hu_stk) { add nd_a[n] to hu_stk; } else { hu_stk[sp] = nd_a[n]; }
-        } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
-            sp++;
-            if sp > length(hu_stk) { add nd_a[n] to hu_stk; } else { hu_stk[sp] = nd_a[n]; }
-        }
-    }
-    return false;
+    if $root == 0 or length(ct_elems) == 0 { return false; }
+    return vm_laplace(15, $root, 1, 0) == 1;
 }
 
 func cmd_simplify_node(text) {
@@ -666,128 +636,14 @@ func cmd_pow2exp_node() {
     return r;
 }
 
-list dp_der;
-list dp_fac;
-
 func diff_monomial_nth(root, v, n) {
-    if nd_kind[$root] != K.Pow or nd_kind[nd_a[$root]] != K.Var or nd_txt[nd_a[$root]] != $v {
-        return 0;
-    }
-    local m = nd_num[$root];
-    if m < 0 { return 0; }
-    if $n == 0 { return $root; }
-    if $n > m {
-        mk_num 0, 1;
-        return mk_num;
-    }
-    local coeff = "1";
-    local k = 0;
-    until k >= $n {
-        bi_mul_str coeff, (m - k) & "";
-        coeff = bi_mul_str;
-        k++;
-    }
-    local cn = 0;
-    if length(coeff) <= 15 {
-        mk_num coeff + 0, 1;
-        cn = mk_num;
-    } else {
-        mk_big coeff;
-        cn = mk_big;
-    }
-    local e = m - $n;
-    if e == 0 {
-        return cn;
-    }
-    mk_var $v;
-    local xv = mk_var;
-    mk_pow xv, e;
-    local pw = mk_pow;
-    mk_mul cn, pw;
-    return mk_mul;
+    if nd_kind[$root] != K.Pow { return 0; }
+    return vm_laplace(27, $root, $v, $n);
 }
 
 func diff_exp_poly(root, v, n) {
-    if nd_kind[$root] != K.Mul {
-        return 0;
-    }
-    delete dp_fac;
-    local sp = 0;
-    sp++; add $root to dp_fac;
-    local e_node = 0;
-    local p_node = 0;
-    until sp == 0 {
-        local x = dp_fac[sp];
-        sp--;
-        if nd_kind[x] == K.Mul {
-            sp++;
-            if sp > length(dp_fac) { add nd_b[x] to dp_fac; } else { dp_fac[sp] = nd_b[x]; }
-            sp++;
-            if sp > length(dp_fac) { add nd_a[x] to dp_fac; } else { dp_fac[sp] = nd_a[x]; }
-        } elif nd_kind[x] == K.PowE and nd_kind[nd_a[x]] == K.E and nd_kind[nd_b[x]] == K.Var and nd_txt[nd_b[x]] == $v {
-            if e_node != 0 { return 0; }
-            e_node = x;
-        } else {
-            if p_node == 0 { p_node = x; }
-            else {
-                mk_mul p_node, x;
-                p_node = mk_mul;
-            }
-        }
-    }
-    if e_node == 0 { return 0; }
-    if p_node == 0 {
-        mk_num 1, 1;
-        p_node = mk_num;
-    }
-    delete dp_der;
-    add p_node to dp_der;
-    local k = 1;
-    until k > 8 {
-        diff_expr dp_der[k], $v;
-        if err != "" { return 0; }
-        local d = diff_expr;
-        rules_simplify d;
-        if err != "" { return 0; }
-        d = rules_simplify;
-        add d to dp_der;
-        if is_zero(d) { k = 8; }
-        k++;
-    }
-    local deg = length(dp_der);
-    until deg > 1 and is_zero(dp_der[deg]) { deg--; }
-    if deg > 8 { return 0; }
-    local total = 0;
-    local c = 1;
-    local j = 0;
-    until j > deg - 1 {
-        if is_zero(dp_der[j + 1]) == false {
-            if c > MAX_SAFE { return 0; }
-            mk_num c, 1;
-            local cn = mk_num;
-            mk_mul cn, dp_der[j + 1];
-            local term = mk_mul;
-            if total == 0 { total = term; } else { mk_add total, term; total = mk_add; }
-        }
-        j++;
-        if j < deg {
-            local num = c * ($n - j + 1);
-            if abs(num) > MAX_SAFE or num % j != 0 { return 0; }
-            c = num / j;
-        }
-    }
-    if total == 0 {
-        mk_num 0, 1;
-        return mk_num;
-    }
-    mk_var "e";
-    local ev = mk_var;
-    mk_var $v;
-    local xv = mk_var;
-    mk_pow_expr ev, xv;
-    local en = mk_pow_expr;
-    mk_mul en, total;
-    return mk_mul;
+    if nd_kind[$root] != K.Mul { return 0; }
+    return vm_laplace(28, $root, $v, $n);
 }
 
 func cmd_diff_node() {
@@ -913,34 +769,7 @@ func defint_finite(x) {
 
 func defint_only_var(f, vname) {
     if $f == 0 { return true; }
-    delete defint_scan;
-    delete defint_visited;
-    local sp = 1;
-    add $f to defint_scan;
-    local only = true;
-    until sp == 0 or only == false {
-        local n = defint_scan[sp];
-        sp--;
-        if n > length(defint_visited) {
-            until length(defint_visited) >= n { add 0 to defint_visited; }
-        }
-        if defint_visited[n] == 0 {
-            defint_visited[n] = 1;
-            local k = nd_kind[n];
-            if k == K.Var and nd_txt[n] != $vname {
-                only = false;
-            } elif k == K.Add or k == K.Mul or k == K.PowE {
-                sp++;
-                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            }
-        }
-    }
-    return only;
+    return vm_laplace(15, $f, 2, $vname) == 1;
 }
 
 var defint_sample = 0;
@@ -993,88 +822,27 @@ list df_samples;
 var df_has_dep_sing = false;
 var df_soft_unsolved = false;
 
-func defint_strip_pos_pow(node) {
-    local x = $node;
-    local go = true;
-    until go == false or x == 0 {
-        if nd_kind[x] == K.Pow and nd_num[x] > 0 and nd_den[x] == 1 {
-            x = nd_a[x];
-        } else {
-            go = false;
-        }
-    }
-    return x;
-}
-
 func is_const_node_in(node, vname) {
     if $node == 0 { return true; }
-    delete defint_scan;
-    delete defint_visited;
-    local sp = 1;
-    add $node to defint_scan;
-    local only_const = true;
-    until sp == 0 or only_const == false {
-        local n = defint_scan[sp];
-        sp--;
-        if n > length(defint_visited) {
-            until length(defint_visited) >= n { add 0 to defint_visited; }
-        }
-        if defint_visited[n] == 0 {
-            defint_visited[n] = 1;
-            local k = nd_kind[n];
-            if k == K.Var and nd_txt[n] == $vname {
-                only_const = false;
-            } elif k == K.Add or k == K.Mul or k == K.PowE {
-                sp++;
-                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn {
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            }
-        }
-    }
-    return only_const;
+    local sv = lim_vname;
+    lim_vname = $vname;
+    vm_hasx $node;
+    lim_vname = sv;
+    return vm_hasx == 0;
 }
 
-list dc_scan;
 list dc_visited;
-
 list df_trig_dens;
-list df_tscan;
-list df_tvis;
+var df_anti_root = 0;
 
 func defint_has_trig_node(e) {
-    delete df_tscan;
-    delete df_tvis;
     if $e == 0 { return false; }
-    local sp = 1;
-    add $e to df_tscan;
-    until sp == 0 {
-        local n = df_tscan[sp];
-        sp--;
-        if n > length(df_tvis) {
-            until length(df_tvis) >= n { add 0 to df_tvis; }
-        }
-        if df_tvis[n] == 0 {
-            df_tvis[n] = 1;
-            local k = nd_kind[n];
-            if k == K.Sin or k == K.Cos or k == K.Tan {
-                return true;
-            }
-            if k == K.Add or k == K.Mul or k == K.PowE {
-                sp++; if sp > length(df_tscan) { add nd_b[n] to df_tscan; } else { df_tscan[sp] = nd_b[n]; }
-                sp++; if sp > length(df_tscan) { add nd_a[n] to df_tscan; } else { df_tscan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn {
-                sp++; if sp > length(df_tscan) { add nd_a[n] to df_tscan; } else { df_tscan[sp] = nd_a[n]; }
-            }
-        }
-    }
-    return false;
+    return vm_laplace(15, $e, 3, 0) == 1;
 }
 
 proc defint_collect_singular f, vname {
+    local anti = df_anti_root;
+    df_anti_root = 0;
     delete df_dens;
     delete df_logs;
     delete df_tans;
@@ -1083,63 +851,8 @@ proc defint_collect_singular f, vname {
     delete df_trig_dens;
     df_has_dep_sing = false;
     if $f == 0 { return 0; }
-    delete dc_scan;
     delete dc_visited;
-    local sp = 1;
-    add $f to dc_scan;
-    until sp == 0 {
-        local n = dc_scan[sp];
-        sp--;
-        if n > length(dc_visited) {
-            until length(dc_visited) >= n { add 0 to dc_visited; }
-        }
-        if dc_visited[n] == 0 {
-            dc_visited[n] = 1;
-            local k = nd_kind[n];
-            if k == K.Pow and nd_num[n] < 0 {
-                local base = defint_strip_pos_pow(nd_a[n]);
-                if not is_const_node_in(base, $vname) {
-                    df_has_dep_sing = true;
-                    add base to df_dens;
-                    if nd_kind[base] == K.Cos { add nd_a[base] to df_cos_dens; }
-                    elif nd_kind[base] == K.Sin { add nd_a[base] to df_sin_dens; }
-                    if defint_has_trig_node(base) { add base to df_trig_dens; }
-                }
-            } elif k == K.PowE {
-                local base = nd_a[n];
-                local expo = nd_b[n];
-                if not is_const_node_in(base, $vname) {
-                    if is_const_node_in(expo, $vname) {
-                        sign_of expo;
-                        if sign_of == -1 {
-                            df_has_dep_sing = true;
-                            add base to df_dens;
-                        }
-                    }
-                }
-            } elif k == K.Ln or k == K.Log {
-                if not is_const_node_in(nd_a[n], $vname) {
-                    df_has_dep_sing = true;
-                    add nd_a[n] to df_logs;
-                }
-            } elif k == K.Tan {
-                if not is_const_node_in(nd_a[n], $vname) {
-                    df_has_dep_sing = true;
-                    add nd_a[n] to df_tans;
-                    add nd_a[n] to df_cos_dens;
-                }
-            }
-            if k == K.Add or k == K.Mul or k == K.PowE {
-                sp++;
-                if sp > length(dc_scan) { add nd_b[n] to dc_scan; } else { dc_scan[sp] = nd_b[n]; }
-                sp++;
-                if sp > length(dc_scan) { add nd_a[n] to dc_scan; } else { dc_scan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn {
-                sp++;
-                if sp > length(dc_scan) { add nd_a[n] to dc_scan; } else { dc_scan[sp] = nd_a[n]; }
-            }
-        }
-    }
+    local dmy = vm_laplace(25, $f, $vname, anti);
 }
 
 func defint_check_trig_poles(u, vname, lo, hi, is_sin) {
@@ -1381,10 +1094,13 @@ func defint_guard(f, vname, lo, hi) {
         }
         di++;
     }
-    # Positivity check on ln/log arguments
+    # Positivity & local-minimum zero check on ln/log arguments
     local li = 1;
     until li > length(df_logs) {
         local ln_arg = df_logs[li];
+        if defint_scan_zero_in_window(ln_arg, $vname, $lo, $hi, 33) {
+            return false;
+        }
         si = 1;
         until si > npts {
             local pt = $lo + span * df_samples[si];
@@ -1399,96 +1115,220 @@ func defint_guard(f, vname, lo, hi) {
     return true;
 }
 
-list defint_scan;
-list defint_visited;
-
 func defint_bad_node(r) {
     if $r == 0 { return true; }
-    delete defint_scan;
-    delete defint_visited;
-    local sp = 1;
-    add $r to defint_scan;
-    local bad = false;
-    until sp == 0 or bad {
-        local n = defint_scan[sp];
-        sp--;
-        if n > length(defint_visited) {
-            until length(defint_visited) >= n { add 0 to defint_visited; }
-        }
-        if defint_visited[n] == 0 {
-            defint_visited[n] = 1;
-            local k = nd_kind[n];
-            if k == K.UN or k == K.Inf or (k == K.PowE and is_zero(nd_a[n])) {
-                bad = true;
-            } elif k == K.Add or k == K.Mul or k == K.PowE {
-                sp++;
-                if sp > length(defint_scan) { add nd_b[n] to defint_scan; } else { defint_scan[sp] = nd_b[n]; }
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown {
-                sp++;
-                if sp > length(defint_scan) { add nd_a[n] to defint_scan; } else { defint_scan[sp] = nd_a[n]; }
-            }
-        }
-    }
-    return bad;
+    return vm_laplace(15, $r, 4, 0) == 1;
 }
 
-# Evaluate an antiderivative at one bound.  Finite bounds use exact
-# substitution; infinite bounds go through the limit engine.
-proc defint_eval_at F, vname, bnode, btext {
+func defint_bad_node_ext(r) {
+    if $r == 0 { return true; }
+    return vm_laplace(15, $r, 4, 1) == 1;
+}
+
+# Evaluate an antiderivative at one bound.  Continuous finite bounds use
+# exact substitution; singular finite bounds use one-sided limits (dir=+1/-1);
+# infinite bounds go through the limit engine.
+proc defint_eval_at F, vname, bnode, btext, dir {
     defint_at_ok = false;
     defint_at = 0;
     if defint_is_inf($btext) or defint_is_neginf($btext) {
         pr_expr $F;
         local ft = pr_out;
         local lr = limit_build_node(ft, $vname, $btext);
-        if err == "" and lr != 0 and defint_bad_node(lr) == false {
+        if err == "" and lr != 0 and defint_bad_node_ext(lr) == false {
             defint_at = lr;
             defint_at_ok = true;
         } else {
             err = "";
         }
     } else {
-        subst_clear;
-        subst_add $vname, $bnode;
-        subst_expr $F;
-        if err != "" {
-            err = "";
-        } else {
-            local r = subst_expr;
-            if err == "" and r == 0 {
-                # A literal zero endpoint is represented by the zero node id.
-                defint_at = 0;
-                defint_at_ok = true;
+        env_clear;
+        err = "";
+        eval_expr $bnode;
+        local bv = eval_expr;
+        local b_num = (err == "" and defint_finite(bv));
+        err = "";
+        env_clear;
+        local f_only = defint_only_var($F, $vname);
+        local can_subst = (vm_laplace(15, $F, 6, 0) == 0);
+        if can_subst and b_num and f_only {
+            if not defint_eval_value_at($F, $vname, bv) {
+                can_subst = false;
             }
-            if defint_at_ok == false {
-            rules_simplify r;
-            if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
-            env_clear;
-            eval_expr $bnode;
-            local numeric = err == "" and defint_finite(eval_expr);
-            err = "";
-            if numeric and r != 0 and defint_only_var(r, $vname) {
-                env_clear;
-                eval_expr r;
-                if err != "" {
-                    err = "";
-                    r = 0;
+        }
+        if can_subst {
+            subst_clear;
+            subst_add $vname, $bnode;
+            subst_expr $F;
+            if err != "" {
+                err = "";
+            } else {
+                local r = subst_expr;
+                if r != 0 {
+                    rules_simplify r;
+                    if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
+                    if b_num and r != 0 and defint_only_var(r, $vname) {
+                        if not defint_eval_value_at(r, $vname, 0) {
+                            r = 0;
+                        }
+                    }
+                    if r != 0 and defint_bad_node(r) == false {
+                        defint_at = r;
+                        defint_at_ok = true;
+                    }
                 }
-                env_clear;
             }
-            if r != 0 and defint_bad_node(r) == false {
-                defint_at = r;
-                defint_at_ok = true;
-            }
+        }
+        if defint_at_ok == false and $dir != 0 {
+            local lop = 18;
+            if $dir < 0 { lop = 19; }
+            local lr2 = vm_laplace(lop, $F, $vname, $bnode);
+            err = "";
+            if lr2 != 0 and defint_bad_node_ext(lr2) == false {
+                local ok2 = true;
+                if b_num and nd_kind[lr2] != K.Inf and nd_kind[lr2] != K.UN and defint_only_var(lr2, $vname) {
+                    if not defint_eval_value_at(lr2, $vname, 0) { ok2 = false; }
+                }
+                if ok2 {
+                    defint_at = lr2;
+                    defint_at_ok = true;
+                }
             }
         }
     }
 }
 
-# Exact definite integral: F(b)-F(a).  Returns 0 when no exact antiderivative
-# or endpoint evaluation is available; callers must inspect defint_ok.
+list df_sp_nodes;
+list df_sp_vals;
+
+proc defint_add_split rnode, rv, glo, ghi {
+    if is_finite_num($rv) and $rv > $glo + 0.0000000001 and $rv < $ghi - 0.0000000001 {
+        local n = length(df_sp_vals);
+        local i = 1;
+        local dup = false;
+        local pos = n + 1;
+        until i > n or dup {
+            if abs($rv - df_sp_vals[i]) <= 0.000000001 {
+                dup = true;
+            } elif pos > n and $rv < df_sp_vals[i] {
+                pos = i;
+            }
+            i++;
+        }
+        if not dup {
+            if pos > n {
+                add $rnode to df_sp_nodes;
+                add $rv to df_sp_vals;
+            } else {
+                insert $rnode at df_sp_nodes[pos];
+                insert $rv at df_sp_vals[pos];
+            }
+        }
+    }
+}
+
+func defint_collect_interior_splits(vname, glo, ghi) {
+    delete df_sp_nodes;
+    delete df_sp_vals;
+    local total_c = length(df_dens) + length(df_logs);
+    local ci = 1;
+    until ci > total_c {
+        local target_n = 0;
+        if ci <= length(df_dens) { target_n = df_dens[ci]; }
+        else { target_n = df_logs[ci - length(df_dens)]; }
+        poly_reset;
+        solve_reset;
+        solve_all = 1;
+        solve_add_eq target_n;
+        solve_add_var $vname;
+        local roots = vm_solve();
+        solve_all = 0;
+        err = "";
+        if roots != 0 and nd_kind[roots] == K.List {
+            local ri = 1;
+            local rcnt = nd_den[roots];
+            until ri > rcnt {
+                local rnode = ct_elems[nd_num[roots] + ri - 1];
+                if ild_has_var(rnode, "_k") == 1 {
+                    subst_clear; mk_num 0, 1; subst_add "_k", mk_num; subst_expr rnode;
+                    local ks0 = subst_expr; err = "";
+                    env_clear; eval_expr ks0; local rv0 = eval_expr; local re0 = err; err = "";
+                    subst_clear; mk_num 1, 1; subst_add "_k", mk_num; subst_expr rnode;
+                    local ks1 = subst_expr; err = "";
+                    env_clear; eval_expr ks1; local rv1 = eval_expr; local re1 = err; err = "";
+                    env_clear;
+                    local kmin = -8;
+                    local kmax = 8;
+                    if re0 == "" and re1 == "" and is_finite_num(rv0) and is_finite_num(rv1) and abs(rv1 - rv0) > 0.000000001 {
+                        local stp = rv1 - rv0;
+                        local ka = floor(($glo - rv0) / stp);
+                        local kb = floor(($ghi - rv0) / stp);
+                        if ka <= kb { kmin = ka - 1; kmax = kb + 1; }
+                        else { kmin = kb - 1; kmax = ka + 1; }
+                        if kmax - kmin > 16 { return false; }
+                    }
+                    local kchk = kmin;
+                    until kchk > kmax {
+                        subst_clear; mk_num kchk, 1; subst_add "_k", mk_num; subst_expr rnode;
+                        local ks = subst_expr; err = "";
+                        if ks != 0 {
+                            rules_simplify ks;
+                            if err == "" and rules_simplify != 0 { ks = rules_simplify; } else { err = ""; }
+                            env_clear; eval_expr ks; local rv = eval_expr; local re = err; err = ""; env_clear;
+                            if re == "" and is_finite_num(rv) {
+                                defint_add_split ks, rv, $glo, $ghi;
+                                if length(df_sp_nodes) > 8 { return false; }
+                            }
+                        }
+                        kchk++;
+                    }
+                } else {
+                    env_clear; eval_expr rnode; local rv = eval_expr; local re = err; err = ""; env_clear;
+                    if re == "" and is_finite_num(rv) {
+                        defint_add_split rnode, rv, $glo, $ghi;
+                        if length(df_sp_nodes) > 8 { return false; }
+                    }
+                }
+                ri++;
+            }
+        }
+        ci++;
+    }
+    return length(df_sp_nodes) > 0;
+}
+
+func defint_eval_subinterval(f, F, vname, lo_n, hi_n, lo_v, hi_v) {
+    if defint_check_interior_poles($f, $F, $vname, true, true, $lo_v, $hi_v) == false {
+        return 0;
+    }
+    if defint_guard($f, $vname, $lo_v, $hi_v) == false {
+        return 0;
+    }
+    local si = 1;
+    local span = $hi_v - $lo_v;
+    until si > length(df_samples) {
+        if not defint_eval_value_at($F, $vname, $lo_v + span * df_samples[si]) {
+            return 0;
+        }
+        si++;
+    }
+    env_clear;
+    defint_eval_at $F, $vname, $lo_n, "", 1;
+    if defint_at_ok == false { return 0; }
+    local fa = defint_at;
+    defint_eval_at $F, $vname, $hi_n, "", -1;
+    if defint_at_ok == false { return 0; }
+    local fb = defint_at;
+    mk_neg fa;
+    mk_add fb, mk_neg;
+    local sub = mk_add;
+    rules_simplify sub;
+    if err == "" and rules_simplify != 0 { sub = rules_simplify; } else { err = ""; }
+    if sub == 0 or defint_bad_node_ext(sub) { err = ""; return 0; }
+    return sub;
+}
+
+# Exact definite integral (proper, improper, and parity-symmetric).
 func defint_node(f, vname, atext, btext) {
     defint_ok = false;
     if $f == 0 { return 0; }
@@ -1496,11 +1336,6 @@ func defint_node(f, vname, atext, btext) {
         mk_num 0, 1;
         defint_ok = true;
         return mk_num;
-    }
-    local F = vm_integrate($f, $vname);
-    if F == 0 or err != "" {
-        err = "";
-        return 0;
     }
     parse_text $atext;
     if parse_ok == false {
@@ -1538,11 +1373,126 @@ func defint_node(f, vname, atext, btext) {
         ahe = err;
         err = "";
     }
+    env_clear;
     local lo_fin = (not lo_is_inf) and ale == "" and defint_finite(alo);
     local hi_fin = (not hi_is_inf) and ahe == "" and defint_finite(ahi);
+    local f_only = defint_only_var($f, $vname);
+    if not lo_is_inf and not hi_is_inf {
+        if lo_fin and hi_fin and alo == ahi and f_only {
+            if defint_eval_value_at($f, $vname, alo) {
+                mk_num 0, 1;
+                defint_ok = true;
+                return mk_num;
+            }
+            return 0;
+        }
+        if vm_laplace(16, $f, 0, 0) == 1 {
+            if nd_sig[an] == nd_sig[bn] {
+                mk_num 0, 1;
+                defint_ok = true;
+                return mk_num;
+            }
+            mk_add an, bn;
+            local sum_ab = la_simp(mk_add);
+            err = "";
+            if sum_ab != 0 and vm_laplace(17, $f, $vname, sum_ab) == 1 {
+                mk_num 0, 1;
+                defint_ok = true;
+                return mk_num;
+            }
+        }
+    }
+    local F = vm_integrate($f, $vname);
+    if F == 0 or err != "" {
+        err = "";
+        if lo_fin and hi_fin and alo != ahi and f_only {
+            mk_add an, bn;
+            local sum_ab2 = la_simp(mk_add);
+            err = "";
+            if sum_ab2 != 0 and vm_laplace(17, $f, $vname, sum_ab2) == 1 {
+                local glo0 = alo;
+                local ghi0 = ahi;
+                local gan0 = an;
+                local gbn0 = bn;
+                if glo0 > ghi0 { glo0 = ahi; ghi0 = alo; gan0 = bn; gbn0 = an; }
+                df_anti_root = 0;
+                defint_collect_singular $f, $vname;
+                if defint_check_interior_poles($f, $f, $vname, true, true, glo0, ghi0) and defint_guard($f, $vname, glo0, ghi0) and defint_eval_value_at($f, $vname, (glo0 + ghi0) / 2) {
+                    local ok_lo = defint_eval_value_at($f, $vname, glo0);
+                    if not ok_lo { ok_lo = (vm_laplace(20, $f, $vname, gan0) == 1); }
+                    local ok_hi = false;
+                    if ok_lo {
+                        ok_hi = defint_eval_value_at($f, $vname, ghi0);
+                        if not ok_hi { ok_hi = (vm_laplace(21, $f, $vname, gbn0) == 1); }
+                    }
+                    err = "";
+                    env_clear;
+                    if ok_lo and ok_hi {
+                        mk_num 0, 1;
+                        defint_ok = true;
+                        return mk_num;
+                    }
+                }
+            }
+        }
+        env_clear;
+        return 0;
+    }
+    df_anti_root = F;
     defint_collect_singular $f, $vname;
+    if lo_fin and hi_fin and f_only {
+        local glo = alo;
+        local ghi = ahi;
+        local g_an = an;
+        local g_bn = bn;
+        local flip = false;
+        if glo > ghi { glo = ahi; ghi = alo; g_an = bn; g_bn = an; flip = true; }
+        local r_one = defint_eval_subinterval($f, F, $vname, g_an, g_bn, glo, ghi);
+        if r_one != 0 {
+            if flip { mk_neg r_one; r_one = mk_neg; }
+            env_clear;
+            defint_ok = true;
+            return r_one;
+        }
+        if df_has_dep_sing and defint_collect_interior_splits($vname, glo, ghi) {
+            local m = length(df_sp_nodes);
+            local j = 0;
+            local total = 0;
+            local all_ok = true;
+            until j > m or not all_ok {
+                local cur_n = g_an;
+                local cur_v = glo;
+                if j > 0 { cur_n = df_sp_nodes[j]; cur_v = df_sp_vals[j]; }
+                local nxt_n = g_bn;
+                local nxt_v = ghi;
+                if j < m { nxt_n = df_sp_nodes[j + 1]; nxt_v = df_sp_vals[j + 1]; }
+                local sub = defint_eval_subinterval($f, F, $vname, cur_n, nxt_n, cur_v, nxt_v);
+                if sub == 0 {
+                    all_ok = false;
+                } elif j == 0 {
+                    total = sub;
+                } else {
+                    mk_add total, sub;
+                    total = mk_add;
+                }
+                j++;
+            }
+            if all_ok and total != 0 {
+                rules_simplify total;
+                if err == "" and rules_simplify != 0 { total = rules_simplify; } else { err = ""; }
+                if total != 0 and not defint_bad_node_ext(total) {
+                    if flip { mk_neg total; total = mk_neg; }
+                    env_clear;
+                    defint_ok = true;
+                    return total;
+                }
+            }
+        }
+        env_clear;
+        return 0;
+    }
     if df_has_dep_sing {
-        if not defint_only_var($f, $vname) {
+        if not f_only {
             env_clear;
             return 0;
         }
@@ -1561,31 +1511,35 @@ func defint_node(f, vname, atext, btext) {
             return 0;
         }
     }
-    if lo_fin and hi_fin and defint_only_var($f, $vname) {
-        if alo != ahi {
-            local glo = alo;
-            local ghi = ahi;
-            if glo > ghi { glo = ahi; ghi = alo; }
-            if defint_guard($f, $vname, glo, ghi) == false {
-                env_clear;
-                return 0;
-            }
-            local si = 1;
-            local span = ghi - glo;
-            until si > length(df_samples) {
-                if not defint_eval_value_at(F, $vname, glo + span * df_samples[si]) {
-                    env_clear;
-                    return 0;
-                }
-                si++;
-            }
+    if f_only and (lo_is_inf or hi_is_inf) {
+        if lo_inf and hi_inf { return 0; }
+        if lo_ninf and hi_ninf { return 0; }
+        local tp = 0.37;
+        if lo_fin and hi_inf { tp = alo + 1.37; }
+        elif lo_fin and hi_ninf { tp = alo - 1.37; }
+        elif hi_fin and lo_ninf { tp = ahi - 1.37; }
+        elif hi_fin and lo_inf { tp = ahi + 1.37; }
+        if not defint_eval_value_at($f, $vname, tp) or not defint_eval_value_at(F, $vname, tp) {
+            env_clear;
+            return 0;
         }
     }
+    local dir_a = 0;
+    local dir_b = 0;
+    if not lo_is_inf and hi_inf { dir_a = 1; }
+    elif not lo_is_inf and hi_ninf { dir_a = -1; }
+    elif lo_ninf and not hi_is_inf { dir_b = -1; }
+    elif lo_inf and not hi_is_inf { dir_b = 1; }
+    elif not lo_is_inf and not hi_is_inf {
+        local cmp_ab = as_cmp_nodes(an, bn);
+        if cmp_ab == -1 { dir_a = 1; dir_b = -1; }
+        elif cmp_ab == 1 { dir_a = -1; dir_b = 1; }
+    }
     env_clear;
-    defint_eval_at F, $vname, an, $atext;
+    defint_eval_at F, $vname, an, $atext, dir_a;
     if defint_at_ok == false { return 0; }
     local fa = defint_at;
-    defint_eval_at F, $vname, bn, $btext;
+    defint_eval_at F, $vname, bn, $btext, dir_b;
     if defint_at_ok == false { return 0; }
     local fb = defint_at;
     mk_neg fa;
@@ -1594,7 +1548,7 @@ func defint_node(f, vname, atext, btext) {
     local r = mk_add;
     rules_simplify r;
     if err == "" and rules_simplify != 0 { r = rules_simplify; } else { err = ""; }
-    if err != "" or r == 0 or defint_bad_node(r) { err = ""; return 0; }
+    if err != "" or r == 0 or defint_bad_node_ext(r) { err = ""; return 0; }
     defint_ok = true;
     return r;
 }
@@ -1758,23 +1712,29 @@ proc do_approx_integral_args {
                     }
                 }
             }
+            local printed = false;
             if ok {
                 val = val * flip_sign;
             } else {
                 err = "";
                 local r = defint_node(f, vname, orig_a, orig_b);
                 if defint_ok and r != 0 {
-                    env_clear;
-                    eval_expr r;
-                    if err == "" and defint_finite(eval_expr) {
-                        val = eval_expr;
-                        ok = true;
+                    if nd_kind[r] == K.Inf or nd_kind[r] == K.UN {
+                        pr_expr r;
+                        cas_result = pr_out;
+                        printed = true;
                     } else {
-                        err = "";
+                        env_clear;
+                        eval_expr r;
+                        if err == "" and defint_finite(eval_expr) {
+                            val = eval_expr;
+                            ok = true;
+                        } else {
+                            err = "";
+                        }
                     }
                 }
             }
-            local printed = false;
             if ok {
                 if abs(val) < 100000000000000 and abs(val - round(val)) <= 0.0000000001 * abs(val) + 0.000000000005 {
                     val = round(val);
@@ -2409,7 +2369,6 @@ var cmd_used_text = false;
 var cmd_used_help = false;
 var cmd_out_text = "";
 var cmd_last_struct = 0;
-list apc_stk;
 
 func cmd_lookup_id(name) {
     local i = 1;
@@ -2424,28 +2383,7 @@ func cmd_lookup_id(name) {
 
 func apart_canon_node(root) {
     if $root == 0 or nd_kind[$root] != K.Add { return $root; }
-    delete apc_stk;
-    local sp = 0;
-    sp++; add $root to apc_stk;
-    local acc = 0;
-    until sp == 0 or err != "" {
-        local x = apc_stk[sp];
-        sp--;
-        if nd_kind[x] == K.Add {
-            sp++;
-            if sp > length(apc_stk) { add nd_b[x] to apc_stk; } else { apc_stk[sp] = nd_b[x]; }
-            sp++;
-            if sp > length(apc_stk) { add nd_a[x] to apc_stk; } else { apc_stk[sp] = nd_a[x]; }
-        } elif acc == 0 {
-            acc = x;
-        } else {
-            mk_add acc, x;
-            acc = mk_add;
-        }
-    }
-    delete apc_stk;
-    if acc == 0 { return $root; }
-    return acc;
+    return vm_laplace(15, $root, 8, 0);
 }
 
 func cmd_exec_node(cmd, is_nested) {
@@ -2495,6 +2433,9 @@ func cmd_exec_node(cmd, is_nested) {
             local f = parse_root;
             local r = defint_node(f, vname, args[3], args[4]);
             if defint_ok and r != 0 {
+                if nd_kind[r] == K.UN or nd_kind[r] == K.Inf {
+                    return r;
+                }
                 pr_expr r;
                 return cmd_simplify_node(pr_out);
             }

@@ -207,8 +207,6 @@ proc app_prealloc_stacks {
         add 0 to surd_stk;
         add 0 to th_stk;
         add 0 to fp_stk;
-        add 0 to hu_stk;
-        add 0 to dp_fac;
         pi++;
     }
 }

@@ -6,6 +6,13 @@
 native sp_op(op, a, b, c);
 native la_op(op, a, b, c);
 native as_op(op, a, b, c);
+native alg_op(op, a, b, c);
+native nt_node(s);
+native nt_add(a, b);
+native nt_mul(a, b);
+native nt_div(a, b);
+native nt_mod(a, b);
+native nt_cmp(a, b);
 
 fn sl_lp_div(a, b) {
     return sp_op(11, mkmul(a, mkpow(b, -1)), 0, 0);
@@ -1226,6 +1233,967 @@ fn sl_as_apply_cmp(cn) {
     return as_op(16, vnm, op + 10 * sp_op(14, c1, 9, c0), sl_lp_div(mkneg(c0), c1));
 }
 
+fn sl_sp_fact_int(n) {
+    let acc = "1";
+    let chunk = 1;
+    let i = 2;
+    while (i <= n) {
+        if (chunk <= 100000000000000 / i) {
+            chunk = chunk * i;
+        } else {
+            acc = nt_mul(acc, alg_op(63, 8, chunk, 0));
+            chunk = i;
+        }
+        i = i + 1;
+    }
+    if (chunk > 1) {
+        acc = nt_mul(acc, alg_op(63, 8, chunk, 0));
+    }
+    return nt_node(acc);
+}
+
+fn sl_sp_gamma_half(m) {
+    let sqpi = mksqrt(mkvar("pi"));
+    if (m == 1) { return sqpi; }
+    let odd_p = "1";
+    let pow2_p = "1";
+    let k = (m - 1) / 2;
+    if (m < 1) { k = (1 - m) / 2; }
+    let j = 1;
+    while (j <= k) {
+        odd_p = nt_mul(odd_p, alg_op(63, 8, 2 * j - 1, 0));
+        pow2_p = nt_mul(pow2_p, "2");
+        j = j + 1;
+    }
+    let num_s = odd_p;
+    let den_s = pow2_p;
+    if (m < 1) {
+        num_s = pow2_p;
+        den_s = odd_p;
+        if (k % 2 == 1) { num_s = alg_op(63, 13, num_s, 4); }
+    }
+    let cf = mkmul(nt_node(num_s), mkpow(nt_node(den_s), -1));
+    return mkmul(cf, sqpi);
+}
+
+fn sl_sp_floor_ceil_rat(ns, ds, is_ceil) {
+    let nn = alg_op(63, 13, ns, 1);
+    let dd = alg_op(63, 13, ds, 1);
+    if (nt_cmp(nn, "0") == 0) { return mknum(0, 1); }
+    let neg = 0;
+    if (alg_op(63, 13, nn, 2) == 1) {
+        neg = 1;
+        nn = alg_op(63, 12, nn, 2);
+    }
+    if (alg_op(63, 13, dd, 2) == 1) {
+        if (neg == 1) { neg = 0; } else { neg = 1; }
+        dd = alg_op(63, 12, dd, 2);
+    }
+    let q = nt_div(nn, dd);
+    let r = nt_mod(nn, dd);
+    let out_s = q;
+    if (neg == 0) {
+        if (is_ceil == 1 && nt_cmp(r, "0") != 0) {
+            out_s = nt_add(q, "1");
+        }
+    } else {
+        if (is_ceil == 0 && nt_cmp(r, "0") != 0) {
+            out_s = alg_op(63, 13, nt_add(q, "1"), 4);
+        } else {
+            if (nt_cmp(q, "0") == 0) { out_s = "0"; }
+            else { out_s = alg_op(63, 13, q, 4); }
+        }
+    }
+    return nt_node(out_s);
+}
+
+# ---- Definite Integral AST Walkers, Symmetry & One-Sided Limits -----------
+
+fn sl_has_unk_cont(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_UNKNOWN && sp_op(15, 3, na(n), 0) == 1) { return 1; }
+    if (sp_op(15, 3, n, 0) == 1) {
+        let cnt = la_op(15, 4, n, 0);
+        let j = 1;
+        while (j <= cnt) {
+            if (sl_has_unk_cont(la_op(15, 5, n, j)) == 1) { return 1; }
+            j = j + 1;
+        }
+        return 0;
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_has_unk_cont(na(n)) == 1) { return 1; }
+        return sl_has_unk_cont(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN || k == K_SGN || k == K_APPROX) {
+        return sl_has_unk_cont(na(n));
+    }
+    return 0;
+}
+
+fn sl_defint_only_var(n, vname) {
+    if (n == 0) { return 1; }
+    let k = nk(n);
+    if (k == K_VAR) {
+        if (isvar(n, vname) == 1) { return 1; }
+        return 0;
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_defint_only_var(na(n), vname) == 0) { return 0; }
+        return sl_defint_only_var(nb(n), vname);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN || k == K_SGN) {
+        return sl_defint_only_var(na(n), vname);
+    }
+    return 1;
+}
+
+fn sl_defint_has_trig(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_SIN || k == K_COS || k == K_TAN) { return 1; }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_defint_has_trig(na(n)) == 1) { return 1; }
+        return sl_defint_has_trig(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN || k == K_SGN) {
+        return sl_defint_has_trig(na(n));
+    }
+    return 0;
+}
+
+fn sl_defint_bad_sub(n) {
+    if (n == 0) { return 1; }
+    let k = nk(n);
+    if (k == K_UN || k == K_INF) { return 1; }
+    if (k == K_POWE && iszero(na(n)) == 1) { return 1; }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_defint_bad_sub(na(n)) == 1) { return 1; }
+        return sl_defint_bad_sub(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sl_defint_bad_sub(na(n));
+    }
+    return 0;
+}
+
+fn sl_defint_bad_node(n, allow_top) {
+    if (n == 0) { return 1; }
+    if (allow_top == 1) {
+        let k = nk(n);
+        if (k == K_UN || k == K_INF) { return 0; }
+    }
+    return sl_defint_bad_sub(n);
+}
+
+fn sl_has_unk_zero_pow(n, vname) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_POWE) {
+        let ba = na(n);
+        let ex = nb(n);
+        if (sp_op(9, ba, vname, 0) == 0 && sp_op(15, 4, ex, 0) == 0) {
+            let sg = sign(ex);
+            let cmp = as_op(4, ex, mknum(0, 1), 0);
+            if (sg != 1 && cmp != 1) { return 1; }
+        }
+        if (sl_has_unk_zero_pow(ba, vname) == 1) { return 1; }
+        return sl_has_unk_zero_pow(ex, vname);
+    }
+    if (k == K_ADD || k == K_MUL) {
+        if (sl_has_unk_zero_pow(na(n), vname) == 1) { return 1; }
+        return sl_has_unk_zero_pow(nb(n), vname);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sl_has_unk_zero_pow(na(n), vname);
+    }
+    return 0;
+}
+
+fn sl_has_step_fn(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_SGN) { return 1; }
+    if (k == K_UNKNOWN) {
+        let nm = ntxt(n);
+        if (nm == "floor" || nm == "ceil") { return 1; }
+        return sl_has_step_fn(na(n));
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_has_step_fn(na(n)) == 1) { return 1; }
+        return sl_has_step_fn(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN)) {
+        return sl_has_step_fn(na(n));
+    }
+    return 0;
+}
+
+fn sl_defint_globally_smooth(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_NUM || k == K_FLOAT || k == K_BIG || k == K_BIGFLOAT || k == K_PI || k == K_E || k == K_VAR) {
+        return 1;
+    }
+    if (k == K_I || k == K_UN || k == K_INF || k == K_TAN) {
+        return 0;
+    }
+    if (sp_op(15, 3, n, 0) == 1) { return 0; }
+    if (k == K_ADD || k == K_MUL) {
+        if (sl_defint_globally_smooth(na(n)) == 0) { return 0; }
+        return sl_defint_globally_smooth(nb(n));
+    }
+    if (k == K_SIN || k == K_COS || k == K_EXP || k == K_ABS || k == K_ATAN || k == K_SGN) {
+        return sl_defint_globally_smooth(na(n));
+    }
+    if (k == K_SQRT) {
+        if (sl_defint_globally_smooth(na(n)) == 0) { return 0; }
+        let sg = sign(na(n));
+        if (sg == 1 || sg == 2 || sg == 0) { return 1; }
+        return 0;
+    }
+    if (k == K_LN || k == K_LOG) {
+        if (sl_defint_globally_smooth(na(n)) == 0) { return 0; }
+        if (sign(na(n)) == 1) { return 1; }
+        return 0;
+    }
+    if (k == K_POW) {
+        if (sl_defint_globally_smooth(na(n)) == 0) { return 0; }
+        if (nden(n) != 1) { return 0; }
+        if (nnum(n) > 0) { return 1; }
+        let s1 = sign(na(n));
+        if (s1 == 1 || s1 == -1) { return 1; }
+        return 0;
+    }
+    if (k == K_POWE) {
+        let ba = na(n);
+        let ex = nb(n);
+        if (sl_defint_globally_smooth(ba) == 0 || sl_defint_globally_smooth(ex) == 0) { return 0; }
+        if (nk(ba) == K_E || sign(ba) == 1) { return 1; }
+        if ((sign(ba) == 2 || sign(ba) == 0) && nk(ex) == K_NUM && nnum(ex) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    if (k == K_UNKNOWN) {
+        let nm = ntxt(n);
+        if (nm == "sinh" || nm == "cosh" || nm == "tanh" || nm == "asinh" || nm == "floor" || nm == "ceil") {
+            return sl_defint_globally_smooth(na(n));
+        }
+        return 0;
+    }
+    return 0;
+}
+
+fn sl_term_ln_idx(flist) {
+    let cnt = la_op(15, 4, flist, 0);
+    let hit = 0;
+    let i = 1;
+    while (i <= cnt) {
+        if (nk(la_op(15, 5, flist, i)) == K_LN) {
+            if (hit != 0) { return 0; }
+            hit = i;
+        }
+        i = i + 1;
+    }
+    return hit;
+}
+
+fn sl_defint_is_odd_on(f, vname, sum_ab) {
+    if (f == 0 || sum_ab == 0) { return 0; }
+    let mirror_x = sp_op(11, mkadd(sum_ab, mkneg(mkvar(vname))), 0, 0);
+    let fm = sp_op(3, f, vname, mirror_x);
+    if (fm == 0 || sl_defint_bad_sub(fm) == 1) { return 0; }
+    let s = mkadd(f, fm);
+    if (sp_op(12, s, 0, 0) == 1) { return 1; }
+    let s1 = sp_op(11, s, 0, 0);
+    if (sp_op(12, s1, 0, 0) == 1) { return 1; }
+    if (sl_defint_has_trig(s1) == 1) {
+        let s2 = sp_op(15, 2, s1, 0);
+        if (s2 != 0 && sp_op(12, s2, 0, 0) == 1) { return 1; }
+    }
+    let sh = sl_sp_hyp_exp_simp(s1, 1);
+    if (sh != 0 && sp_op(12, sh, 0, 0) == 1) { return 1; }
+    # Check logarithmic reciprocal-odd identity: C*ln(A) + C*ln(B) == 0 when A*B == 1
+    let fl1 = sl_lp_mul_collect(f);
+    let idx1 = sl_term_ln_idx(fl1);
+    if (idx1 > 0) {
+        let fl2 = sl_lp_mul_collect(fm);
+        let idx2 = sl_term_ln_idx(fl2);
+        if (idx2 > 0) {
+            let c1 = sl_lp_prod_skip(fl1, idx1);
+            let c2 = sl_lp_prod_skip(fl2, idx2);
+            let cdiff = sp_op(11, mkadd(c1, mkneg(c2)), 0, 0);
+            if (sl_defint_has_trig(cdiff) == 1) { cdiff = sp_op(15, 2, cdiff, 0); }
+            if (sp_op(12, cdiff, 0, 0) == 1) {
+                let a1 = na(la_op(15, 5, fl1, idx1));
+                let a2 = na(la_op(15, 5, fl2, idx2));
+                if (nk(a1) == K_ABS && nk(a2) == K_ABS) {
+                    let pabs = sp_op(11, mkmul(na(a1), na(a2)), 0, 0);
+                    if (sl_defint_has_trig(pabs) == 1) { pabs = sp_op(15, 2, pabs, 0); }
+                    if (sp_op(12, mkadd(pabs, mknum(-1, 1)), 0, 0) == 1 || sp_op(12, mkadd(pabs, mknum(1, 1)), 0, 0) == 1) {
+                        return 1;
+                    }
+                } else {
+                    let prod = sp_op(11, mkmul(a1, a2), 0, 0);
+                    if (sl_defint_has_trig(prod) == 1) { prod = sp_op(15, 2, prod, 0); }
+                    if (sp_op(12, mkadd(prod, mknum(-1, 1)), 0, 0) == 1) {
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+fn sl_rw_tan(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_TAN) {
+        let u = sl_rw_tan(na(n));
+        return mkmul(integ_func(K_SIN, u), mkpow(integ_func(K_COS, u), -1));
+    }
+    if (k == K_ADD) { return mkadd(sl_rw_tan(na(n)), sl_rw_tan(nb(n))); }
+    if (k == K_MUL) { return mkmul(sl_rw_tan(na(n)), sl_rw_tan(nb(n))); }
+    if (k == K_POW) { return mkpow(sl_rw_tan(na(n)), nnum(n)); }
+    if (k == K_POWE) { return mkpowexpr(sl_rw_tan(na(n)), sl_rw_tan(nb(n))); }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sp_op(13, n, sl_rw_tan(na(n)), 0);
+    }
+    return n;
+}
+
+fn sl_lp_add_collect(n) {
+    if (nk(n) == K_ADD) {
+        let l1 = sl_lp_add_collect(na(n));
+        let l2 = sl_lp_add_collect(nb(n));
+        let c1 = la_op(15, 4, l1, 0);
+        let c2 = la_op(15, 4, l2, 0);
+        la_op(15, 1, 0, 0);
+        let i = 1;
+        while (i <= c1) {
+            la_op(15, 2, la_op(15, 5, l1, i), 0);
+            i = i + 1;
+        }
+        i = 1;
+        while (i <= c2) {
+            la_op(15, 2, la_op(15, 5, l2, i), 0);
+            i = i + 1;
+        }
+        return la_op(15, 3, 0, 0);
+    }
+    la_op(15, 1, 0, 0);
+    la_op(15, 2, n, 0);
+    return la_op(15, 3, 0, 0);
+}
+
+fn sl_merge_add_logs(e, tv) {
+    if (nk(e) != K_ADD) { return 0; }
+    let tlist = sl_lp_add_collect(e);
+    let cnt = la_op(15, 4, tlist, 0);
+    let hit_i = 0;
+    let hit_j = 0;
+    let merged = 0;
+    let i = 1;
+    while (i <= cnt && hit_i == 0) {
+        let ti = la_op(15, 5, tlist, i);
+        let fl_i = sl_lp_mul_collect(ti);
+        let idx_i = sl_term_ln_idx(fl_i);
+        if (idx_i > 0) {
+            let arg_i = na(la_op(15, 5, fl_i, idx_i));
+            let ci = sl_lp_prod_skip(fl_i, idx_i);
+            if (sp_op(9, arg_i, tv, 0) == 0 && sp_op(9, ci, tv, 0) == 1) {
+                let j = i + 1;
+                while (j <= cnt && hit_i == 0) {
+                    let tj = la_op(15, 5, tlist, j);
+                    let fl_j = sl_lp_mul_collect(tj);
+                    let idx_j = sl_term_ln_idx(fl_j);
+                    if (idx_j > 0) {
+                        let arg_j = na(la_op(15, 5, fl_j, idx_j));
+                        let cj = sl_lp_prod_skip(fl_j, idx_j);
+                        if (sp_op(9, arg_j, tv, 0) == 0 && sp_op(9, cj, tv, 0) == 1) {
+                            let rat = sl_lp_div(ci, cj);
+                            if (nk(rat) == K_NUM && nnum(rat) < 0) {
+                                let p = 0 - nnum(rat);
+                                let q = nden(rat);
+                                if (p >= 1 && p <= 6 && q >= 1 && q <= 6) {
+                                    if (p == 1 && q == 1 && nk(arg_i) == K_ABS && nk(arg_j) == K_ABS) {
+                                        let q_abs = integ_abs(sl_lp_div(na(arg_j), na(arg_i)));
+                                        merged = mkmul(cj, mkln(q_abs));
+                                        hit_i = i;
+                                        hit_j = j;
+                                    } else {
+                                        let pos_i = 0;
+                                        let pos_j = 0;
+                                        if (nk(arg_i) == K_ABS || sign(arg_i) == 1) { pos_i = 1; }
+                                        else {
+                                            let inv_i = sp_op(15, 1, mkpow(arg_i, -1), tv);
+                                            if (inv_i != 0 && nk(inv_i) == K_INF && nnum(inv_i) > 0) { pos_i = 1; }
+                                        }
+                                        if (nk(arg_j) == K_ABS || sign(arg_j) == 1) { pos_j = 1; }
+                                        else {
+                                            let inv_j = sp_op(15, 1, mkpow(arg_j, -1), tv);
+                                            if (inv_j != 0 && nk(inv_j) == K_INF && nnum(inv_j) > 0) { pos_j = 1; }
+                                        }
+                                        if (pos_i == 1 && pos_j == 1) {
+                                            let comb = sp_op(11, mkmul(mkpow(arg_j, q), mkpow(arg_i, 0 - p)), 0, 0);
+                                            if (sl_defint_has_trig(comb) == 1) { comb = sp_op(15, 2, comb, 0); }
+                                            merged = mkmul(sl_lp_div(cj, mknum(q, 1)), mkln(comb));
+                                            hit_i = i;
+                                            hit_j = j;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    j = j + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    if (hit_i == 0) { return 0; }
+    let out = merged;
+    let k = 1;
+    while (k <= cnt) {
+        if (k != hit_i && k != hit_j) {
+            out = mkadd(out, la_op(15, 5, tlist, k));
+        }
+        k = k + 1;
+    }
+    return out;
+}
+
+fn sl_defint_lim_inf(e, tv, depth) {
+    if (e == 0 || depth > 6) { return 0; }
+    let k0 = nk(e);
+    if (k0 == K_INF || k0 == K_UN) { return e; }
+    if (sp_op(9, e, tv, 0) == 1) { return e; }
+
+    # Pass 1: Direct infinity-limit pipeline (limit_inf_expr -> Gruntz -> Laurent)
+    let r1 = sp_op(15, 1, e, tv);
+    if (r1 != 0 && sl_defint_bad_node(r1, 1) == 0 && sp_op(9, r1, tv, 0) == 1) {
+        return r1;
+    }
+
+    # Pass 2: Expand trig shifts (e.g. cos(pi/2 - 1/t) -> sin(1/t)) & combine fractions
+    let cur = e;
+    if (sl_defint_has_trig(cur) == 1 || nk(cur) == K_ADD) {
+        let e2 = sp_op(15, 2, sl_rw_tan(cur), 0);
+        if (e2 != 0 && same(e2, cur) == 0) {
+            let r2 = sp_op(15, 1, e2, tv);
+            if (r2 != 0 && sl_defint_bad_node(r2, 1) == 0 && sp_op(9, r2, tv, 0) == 1) {
+                return r2;
+            }
+            cur = e2;
+        }
+    }
+
+    # Pass 3: Structural decomposition for singular antiderivative compositions
+    let k = nk(cur);
+    if (k == K_ABS) {
+        let lu = sl_defint_lim_inf(na(cur), tv, depth + 1);
+        if (lu == 0 || nk(lu) == K_UN) { return lu; }
+        if (nk(lu) == K_INF) { return mkinf(1); }
+        return integ_abs(lu);
+    }
+    if (k == K_LN || k == K_LOG) {
+        let u = na(cur);
+        if (nk(u) == K_ABS) {
+            let w = na(u);
+            if (sp_op(12, w, 0, 0) == 1) { return sp_op(15, 5, 0, 0); }
+            let lw = sl_defint_lim_inf(w, tv, depth + 1);
+            if (lw == 0 || nk(lw) == K_UN) { return lw; }
+            if (nk(lw) == K_INF) { return mkinf(1); }
+            if (sp_op(12, lw, 0, 0) == 1) { return mkinf(-1); }
+            let rl = mkln(integ_abs(lw));
+            if (k == K_LOG) { rl = sl_lp_div(rl, mkln(mknum(10, 1))); }
+            return rl;
+        }
+        if (sp_op(12, u, 0, 0) == 1) { return sp_op(15, 5, 0, 0); }
+        let lu = sl_defint_lim_inf(u, tv, depth + 1);
+        if (lu == 0 || nk(lu) == K_UN) { return lu; }
+        if (nk(lu) == K_INF) {
+            if (nnum(lu) > 0) { return mkinf(1); }
+            return 0;
+        }
+        if (sp_op(12, lu, 0, 0) == 1) {
+            if (sign(u) == 1) { return mkinf(-1); }
+            let inv_u = sl_defint_lim_inf(mkpow(u, -1), tv, depth + 1);
+            if (inv_u != 0 && nk(inv_u) == K_INF && nnum(inv_u) > 0) {
+                return mkinf(-1);
+            }
+            return 0;
+        }
+        if (eval_sgn(lu) == 1) {
+            let rl2 = mkln(lu);
+            if (k == K_LOG) { rl2 = sl_lp_div(rl2, mkln(mknum(10, 1))); }
+            return rl2;
+        }
+        return 0;
+    }
+    if (k == K_ATAN) {
+        let lu = sl_defint_lim_inf(na(cur), tv, depth + 1);
+        if (lu == 0 || nk(lu) == K_UN) { return lu; }
+        if (nk(lu) == K_INF) { return mkmul(mknum(nnum(lu), 2), const_pi()); }
+        return integ_func(K_ATAN, lu);
+    }
+    let u_exp = sl_lp_get_exp_arg(cur);
+    if (u_exp != 0) {
+        let lu = sl_defint_lim_inf(u_exp, tv, depth + 1);
+        if (lu == 0 || nk(lu) == K_UN) { return lu; }
+        if (nk(lu) == K_INF) {
+            if (nnum(lu) > 0) { return mkinf(1); }
+            return mknum(0, 1);
+        }
+        return sl_lp_exp(lu);
+    }
+    if (k == K_POW && nden(cur) == 1) {
+        let m = nnum(cur);
+        let lu = sl_defint_lim_inf(na(cur), tv, depth + 1);
+        if (lu == 0 || nk(lu) == K_UN) { return lu; }
+        if (m > 0) { return mkpow(lu, m); }
+        if (m < 0) {
+            if (nk(lu) == K_INF) { return mknum(0, 1); }
+            if (sp_op(12, lu, 0, 0) == 0) { return mkpow(lu, m); }
+            if (m % 2 == 0 && sp_op(12, na(cur), 0, 0) == 0) { return mkinf(1); }
+        }
+        return 0;
+    }
+    if (k == K_MUL) {
+        let flist = sl_lp_mul_collect(cur);
+        let cnt = la_op(15, 4, flist, 0);
+        let c_prod = mknum(1, 1);
+        let t_prod = mknum(1, 1);
+        let has_c = 0;
+        let i = 1;
+        while (i <= cnt) {
+            let fi = la_op(15, 5, flist, i);
+            if (sp_op(9, fi, tv, 0) == 1) {
+                c_prod = mkmul(c_prod, fi);
+                has_c = 1;
+            } else {
+                t_prod = mkmul(t_prod, fi);
+            }
+            i = i + 1;
+        }
+        if (has_c == 1) {
+            let lt = sl_defint_lim_inf(t_prod, tv, depth + 1);
+            if (lt == 0 || nk(lt) == K_UN) { return lt; }
+            if (nk(lt) == K_INF) {
+                let cs = eval_sgn(c_prod);
+                if (cs == 1) { return lt; }
+                if (cs == -1) { return mkneg(lt); }
+                return 0;
+            }
+            return sp_op(11, mkmul(c_prod, lt), 0, 0);
+        }
+    }
+    if (k == K_ADD) {
+        let em = sl_merge_add_logs(cur, tv);
+        if (em != 0) {
+            return sl_defint_lim_inf(em, tv, depth + 1);
+        }
+        let la = sl_defint_lim_inf(na(cur), tv, depth + 1);
+        if (la == 0) { return 0; }
+        let lb = sl_defint_lim_inf(nb(cur), tv, depth + 1);
+        if (lb == 0) { return 0; }
+        if (nk(la) == K_UN || nk(lb) == K_UN) { return sp_op(15, 5, 0, 0); }
+        if (nk(la) == K_INF && nk(lb) == K_INF && nnum(la) != nnum(lb)) {
+            return 0;
+        }
+        return sp_op(11, mkadd(la, lb), 0, 0);
+    }
+    return 0;
+}
+
+fn sl_expand_args(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_ADD) { return mkadd(sl_expand_args(na(n)), sl_expand_args(nb(n))); }
+    if (k == K_MUL) { return mkmul(sl_expand_args(na(n)), sl_expand_args(nb(n))); }
+    if (k == K_POW) { return mkpow(sp_op(10, sl_expand_args(na(n)), 0, 0), nnum(n)); }
+    if (k == K_POWE) { return mkpowexpr(sp_op(10, sl_expand_args(na(n)), 0, 0), sl_expand_args(nb(n))); }
+    if (k == K_SQRT || k == K_LN || k == K_LOG || k == K_ABS) {
+        return sp_op(13, n, sp_op(10, sl_expand_args(na(n)), 0, 0), 0);
+    }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sp_op(13, n, sl_expand_args(na(n)), 0);
+    }
+    return n;
+}
+
+fn sl_defint_one_sided_lim(F, vname, bnode, dir) {
+    if (F == 0 || bnode == 0) { return 0; }
+    if (sl_has_unk_zero_pow(F, vname) == 1) { return 0; }
+    let tvar = "__dflim";
+    sp_op(15, 6, 1, 0);
+    let p = 1;
+    let out = 0;
+    while (p <= 2 && out == 0) {
+        let t_inv = mkpow(mkvar(tvar), 0 - p);
+        if (dir < 0) { t_inv = mkneg(t_inv); }
+        let Ft = sp_op(3, F, vname, mkadd(bnode, t_inv));
+        if (Ft != 0) {
+            let lr = sl_defint_lim_inf(Ft, tvar, 0);
+            if (lr == 0 || sl_defint_bad_node(lr, 1) == 1 || sp_op(9, lr, tvar, 0) == 0) {
+                let Ft2 = sl_expand_args(Ft);
+                if (Ft2 != 0 && same(Ft2, Ft) == 0) {
+                    lr = sl_defint_lim_inf(Ft2, tvar, 0);
+                }
+            }
+            if (lr != 0 && sl_defint_bad_node(lr, 1) == 0 && sp_op(9, lr, tvar, 0) == 1) {
+                out = lr;
+            }
+        }
+        p = p + 1;
+    }
+    sp_op(15, 6, 0, 0);
+    return out;
+}
+
+fn sl_defint_l1_check(f, vname, bnode, dir) {
+    if (f == 0 || bnode == 0) { return 0; }
+    if (sl_has_unk_zero_pow(f, vname) == 1) { return 0; }
+    let tvar = "__dflim";
+    sp_op(15, 6, 1, 0);
+    let tnode = mkvar(tvar);
+    let t_inv = mkpow(tnode, -4);
+    if (dir < 0) { t_inv = mkneg(t_inv); }
+    let ft = sp_op(3, f, vname, mkadd(bnode, t_inv));
+    let ok = 0;
+    if (ft != 0) {
+        let ft2 = sl_expand_args(ft);
+        if (ft2 != 0) { ft = ft2; }
+        let damp = mkpow(tnode, -3);
+        let test_e = sp_op(11, mkmul(damp, ft), 0, 0);
+        let lr = sl_defint_lim_inf(test_e, tvar, 0);
+        if (lr != 0 && nk(lr) != K_INF && nk(lr) != K_UN && sp_op(12, lr, 0, 0) == 1) {
+            ok = 1;
+        }
+    }
+    sp_op(15, 6, 0, 0);
+    return ok;
+}
+
+fn sl_sys_has_float(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_FLOAT) { return 1; }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_sys_has_float(na(n)) == 1) { return 1; }
+        return sl_sys_has_float(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sl_sys_has_float(na(n));
+    }
+    return 0;
+}
+
+fn sl_sx_count_var(n, vname) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_VAR) {
+        if (isvar(n, vname) == 1) { return 1; }
+        return 0;
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        return sl_sx_count_var(na(n), vname) + sl_sx_count_var(nb(n), vname);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_APPROX || k == K_UNKNOWN) {
+        return sl_sx_count_var(na(n), vname);
+    }
+    return 0;
+}
+
+fn sl_sx_find_kind(n, kind) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == kind) { return n; }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        let r1 = sl_sx_find_kind(na(n), kind);
+        if (r1 != 0) { return r1; }
+        return sl_sx_find_kind(nb(n), kind);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_APPROX || k == K_UNKNOWN) {
+        return sl_sx_find_kind(na(n), kind);
+    }
+    return 0;
+}
+
+fn sl_sx_su_deg(f, suname) {
+    let k = nk(f);
+    if (k == K_VAR) {
+        if (isvar(f, suname) == 1) { return 1; }
+        return 0;
+    }
+    if (k == K_POW) {
+        let b = na(f);
+        if (isvar(b, suname) == 1 && nden(f) == 1) { return nnum(f); }
+    }
+    if (k == K_POWE) {
+        let b2 = na(f);
+        let e2 = nb(f);
+        if (isvar(b2, suname) == 1 && nk(e2) == K_NUM && nden(e2) == 1) { return nnum(e2); }
+    }
+    if (sl_sx_count_var(f, suname) > 0) { return -1; }
+    return 0;
+}
+
+fn sl_sx_linear_u(ru, suname) {
+    sp_op(15, 7, 0, 0);
+    if (ru == 0) { return 0; }
+    let tlist = sl_lp_add_collect(ru);
+    let tcnt = la_op(15, 4, tlist, 0);
+    let alpha = 0;
+    let beta = 0;
+    let ok = 1;
+    let i = 1;
+    while (i <= tcnt && ok == 1) {
+        let t = la_op(15, 5, tlist, i);
+        let flist = sl_lp_mul_collect(t);
+        let fcnt = la_op(15, 4, flist, 0);
+        let sudeg = 0;
+        let coef = mknum(1, 1);
+        let j = 1;
+        while (j <= fcnt && ok == 1) {
+            let f = la_op(15, 5, flist, j);
+            let d = sl_sx_su_deg(f, suname);
+            if (d < 0) {
+                ok = 0;
+            } else {
+                if (d == 0) {
+                    coef = mkmul(coef, f);
+                } else {
+                    sudeg = sudeg + d;
+                    if (sudeg > 1) { ok = 0; }
+                }
+            }
+            j = j + 1;
+        }
+        if (ok == 1) {
+            if (sudeg == 0) {
+                if (beta == 0) { beta = t; } else { beta = mkadd(beta, t); }
+            } else {
+                if (alpha == 0) { alpha = coef; } else { alpha = mkadd(alpha, coef); }
+            }
+        }
+        i = i + 1;
+    }
+    if (ok == 1 && alpha != 0 && iszero(alpha) == 0) {
+        sp_op(15, 7, alpha, beta);
+        return 1;
+    }
+    return 0;
+}
+
+fn sl_strip_pos_pow(n) {
+    let x = n;
+    let go = 1;
+    while (go == 1 && x != 0) {
+        let k = nk(x);
+        if (k == K_POW && nnum(x) > 0 && nden(x) == 1) {
+            x = na(x);
+        } else {
+            if (k == K_SQRT || k == K_ABS) {
+                x = na(x);
+            } else {
+                go = 0;
+            }
+        }
+    }
+    return x;
+}
+
+fn sl_dc_walk(n, vname, pass) {
+    if (n == 0) { return 0; }
+    if (sp_op(15, 8, 0, n) == 1) { return 0; }
+    let k = nk(n);
+    if (k == K_POW && nnum(n) < 0) {
+        let base = sl_strip_pos_pow(na(n));
+        if (sp_op(9, base, vname, 0) == 0) {
+            sp_op(15, 8, 1, base);
+            if (nk(base) == K_COS) { sp_op(15, 8, 4, na(base)); }
+            else { if (nk(base) == K_SIN) { sp_op(15, 8, 5, na(base)); } }
+            if (sl_defint_has_trig(base) == 1) { sp_op(15, 8, 6, base); }
+        }
+    } else {
+        if (k == K_POWE) {
+            let base2 = sl_strip_pos_pow(na(n));
+            let expo = nb(n);
+            if (sp_op(9, base2, vname, 0) == 0 && sp_op(9, expo, vname, 0) == 1) {
+                if (sign(expo) == -1) {
+                    sp_op(15, 8, 1, base2);
+                }
+            }
+        } else {
+            if ((k == K_LN || k == K_LOG) && pass == 1) {
+                if (sp_op(9, na(n), vname, 0) == 0) {
+                    sp_op(15, 8, 2, na(n));
+                }
+            } else {
+                if (k == K_TAN) {
+                    if (sp_op(9, na(n), vname, 0) == 0) {
+                        sp_op(15, 8, 3, na(n));
+                    }
+                } else {
+                    if (k == K_SGN && pass == 2) {
+                        let sb = sl_strip_pos_pow(na(n));
+                        if (sp_op(9, sb, vname, 0) == 0) {
+                            sp_op(15, 8, 1, sb);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        sl_dc_walk(na(n), vname, pass);
+        sl_dc_walk(nb(n), vname, pass);
+    } else {
+        if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN || k == K_SGN) {
+            sl_dc_walk(na(n), vname, pass);
+        }
+    }
+    return 1;
+}
+
+fn sl_sx_pvars_walk(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_VAR) {
+        sp_op(15, 9, 1, n);
+        return 0;
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        sl_sx_pvars_walk(na(n));
+        sl_sx_pvars_walk(nb(n));
+        return 0;
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_APPROX || k == K_UNKNOWN) {
+        sl_sx_pvars_walk(na(n));
+    }
+    return 0;
+}
+
+fn sl_apart_canon(n) {
+    if (n == 0 || nk(n) != K_ADD) { return n; }
+    let tlist = sl_lp_add_collect(n);
+    let cnt = la_op(15, 4, tlist, 0);
+    if (cnt <= 0) { return n; }
+    let acc = la_op(15, 5, tlist, 1);
+    let i = 2;
+    while (i <= cnt) {
+        acc = mkadd(acc, la_op(15, 5, tlist, i));
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn sl_diff_mono_nth(root, v, n) {
+    if (nk(root) != K_POW || isvar(na(root), v) == 0) { return 0; }
+    let m = nnum(root);
+    if (m < 0) { return 0; }
+    if (n == 0) { return root; }
+    if (n > m) { return mknum(0, 1); }
+    let coeff = "1";
+    let k = 0;
+    while (k < n) {
+        coeff = nt_mul(coeff, alg_op(63, 8, m - k, 0));
+        k = k + 1;
+    }
+    let cn = nt_node(coeff);
+    let e = m - n;
+    if (e == 0) { return cn; }
+    return mkmul(cn, mkpow(mkvar(v), e));
+}
+
+fn sl_diff_exp_poly(root, v, n) {
+    if (nk(root) != K_MUL) { return 0; }
+    let flist = sl_lp_mul_collect(root);
+    let fcnt = la_op(15, 4, flist, 0);
+    let e_node = 0;
+    let p_node = 0;
+    let i = 1;
+    while (i <= fcnt) {
+        let x = la_op(15, 5, flist, i);
+        if (nk(x) == K_POWE && nk(na(x)) == K_E && isvar(nb(x), v) == 1) {
+            if (e_node != 0) { return 0; }
+            e_node = x;
+        } else {
+            if (p_node == 0) { p_node = x; } else { p_node = mkmul(p_node, x); }
+        }
+        i = i + 1;
+    }
+    if (e_node == 0) { return 0; }
+    if (p_node == 0) { p_node = mknum(1, 1); }
+    let d0 = p_node;
+    let d1 = 0; let d2 = 0; let d3 = 0; let d4 = 0;
+    let d5 = 0; let d6 = 0; let d7 = 0; let d8 = 0;
+    let cur = d0;
+    let len = 1;
+    let k = 1;
+    while (k <= 8) {
+        let d = sp_op(15, 10, cur, v);
+        if (d == 0) { return 0; }
+        len = len + 1;
+        if (k == 1) { d1 = d; }
+        if (k == 2) { d2 = d; }
+        if (k == 3) { d3 = d; }
+        if (k == 4) { d4 = d; }
+        if (k == 5) { d5 = d; }
+        if (k == 6) { d6 = d; }
+        if (k == 7) { d7 = d; }
+        if (k == 8) { d8 = d; }
+        cur = d;
+        if (iszero(d) == 1) { k = 9; } else { k = k + 1; }
+    }
+    let deg = len;
+    let trimming = 1;
+    while (deg > 1 && trimming == 1) {
+        let dj = d0;
+        if (deg == 2) { dj = d1; }
+        if (deg == 3) { dj = d2; }
+        if (deg == 4) { dj = d3; }
+        if (deg == 5) { dj = d4; }
+        if (deg == 6) { dj = d5; }
+        if (deg == 7) { dj = d6; }
+        if (deg == 8) { dj = d7; }
+        if (deg == 9) { dj = d8; }
+        if (iszero(dj) == 1) { deg = deg - 1; } else { trimming = 0; }
+    }
+    if (deg > 8) { return 0; }
+    let total = 0;
+    let c = 1;
+    let j = 0;
+    while (j <= deg - 1) {
+        let dj2 = d0;
+        if (j == 1) { dj2 = d1; }
+        if (j == 2) { dj2 = d2; }
+        if (j == 3) { dj2 = d3; }
+        if (j == 4) { dj2 = d4; }
+        if (j == 5) { dj2 = d5; }
+        if (j == 6) { dj2 = d6; }
+        if (j == 7) { dj2 = d7; }
+        if (iszero(dj2) == 0) {
+            if (c > 999999999999999) { return 0; }
+            let term = mkmul(mknum(c, 1), dj2);
+            if (total == 0) { total = term; } else { total = mkadd(total, term); }
+        }
+        j = j + 1;
+        if (j < deg) {
+            let num = c * (n - j + 1);
+            if (num > 999999999999999 || num < -999999999999999 || num % j != 0) { return 0; }
+            c = num / j;
+        }
+    }
+    if (total == 0) { return mknum(0, 1); }
+    return mkmul(mkpowexpr(mkvar("e"), mkvar(v)), total);
+}
+
 fn laplace_main(op, f, tv, sv) {
     if (op == 1) {
         let res = sl_lp_fwd(f, tv, sv, 0);
@@ -1251,5 +2219,40 @@ fn laplace_main(op, f, tv, sv) {
     if (op == 9) { return sl_as_pi_mult(f); }
     if (op == 10) { return sl_as_is_real(f); }
     if (op == 11) { return sl_as_apply_cmp(f); }
+    if (op == 12) { return sl_sp_fact_int(f); }
+    if (op == 13) { return sl_sp_gamma_half(f); }
+    if (op == 14) { return sl_sp_floor_ceil_rat(f, tv, sv); }
+    if (op == 15) {
+        if (tv == 1) { return sl_has_unk_cont(f); }
+        if (tv == 2) { return sl_defint_only_var(f, sv); }
+        if (tv == 3) { return sl_defint_has_trig(f); }
+        if (tv == 4) { return sl_defint_bad_node(f, sv); }
+        if (tv == 5) { return sl_has_unk_zero_pow(f, sv); }
+        if (tv == 6) { return sl_has_step_fn(f); }
+        if (tv == 7) { return sl_sys_has_float(f); }
+        if (tv == 8) { return sl_apart_canon(f); }
+        return 0;
+    }
+    if (op == 16) { return sl_defint_globally_smooth(f); }
+    if (op == 17) { return sl_defint_is_odd_on(f, tv, sv); }
+    if (op == 18) { return sl_defint_one_sided_lim(f, tv, sv, 1); }
+    if (op == 19) { return sl_defint_one_sided_lim(f, tv, sv, -1); }
+    if (op == 20) { return sl_defint_l1_check(f, tv, sv, 1); }
+    if (op == 21) { return sl_defint_l1_check(f, tv, sv, -1); }
+    if (op == 22) { return sl_sx_count_var(f, tv); }
+    if (op == 23) { return sl_sx_find_kind(f, tv); }
+    if (op == 24) { return sl_sx_linear_u(f, tv); }
+    if (op == 25) {
+        if (f != 0) { sl_dc_walk(f, tv, 1); }
+        if (sv != 0) { sl_dc_walk(sv, tv, 2); }
+        return 1;
+    }
+    if (op == 26) {
+        sp_op(15, 9, 0, 0);
+        sl_sx_pvars_walk(f);
+        return sp_op(15, 9, 2, 0);
+    }
+    if (op == 27) { return sl_diff_mono_nth(f, tv, sv); }
+    if (op == 28) { return sl_diff_exp_poly(f, tv, sv); }
     return 0;
 }

@@ -993,8 +993,8 @@ proc tg_rebuild n {
             }
         }
         }
-    } elif k == K.Exp {
-        mk_func K.Exp, tg_val[nd_a[$n]];
+    } elif k == K.Exp or ((k == K.Sqrt or k == K.Ln or k == K.Abs) and tg_val[nd_a[$n]] != nd_a[$n]) {
+        mk_func k, tg_val[nd_a[$n]];
         tg_rebuild = mk_func;
     } elif k >= K.Sin and k <= K.Atan {
         new_func_raw k, tg_val[nd_a[$n]];

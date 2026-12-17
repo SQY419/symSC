@@ -400,9 +400,111 @@ async function createSession(filePath) {
   }
 
   // =========================================================================
-  // 4. 2D LaTeX & reSTeX Rendering Zero-Error Contract
+  // 4. Phase-2 Bugfixes: Nested Radicals, Solvable Quartics/Composites & Composed Trig/Hyperbolic
   // =========================================================================
-  out('--- [4/4] 2D LaTeX & reSTeX Rendering Checks ---');
+  out('--- [4/5] Nested Radicals, Quartics & Composed Trig/Hyperbolic Solver ---');
+  {
+    // Screenshot regression & 2x2 biquadratic / power-composite nonlinear systems
+    eq('P2.01 screenshot Solve({x^2-y^2=2,x*y=1})', 'Solve({x^2-y^2=2,x*y=1})', '{{-sqrt(sqrt(2) + 1), -sqrt(sqrt(2) - 1)}, {sqrt(sqrt(2) + 1), sqrt(sqrt(2) - 1)}}');
+    s.ask('S1 = Solve({x^2-y^2=2,x*y=1})');
+    eqZero('P2.02 S1 pair 1 eq1 back-check', '(S1[1][1])^2 - (S1[1][2])^2 - 2');
+    check('P2.03 S1 pair 1 eq2 back-check', s.ask('simplify(((S1[1][1])*(S1[1][2]))^2 - 1)').res === '0' && Math.abs(Number(s.ask('approx((S1[1][1])*(S1[1][2]) - 1)').res)) < 1e-12);
+    eqZero('P2.04 S1 pair 2 eq1 back-check', '(S1[2][1])^2 - (S1[2][2])^2 - 2');
+    check('P2.05 S1 pair 2 eq2 back-check', s.ask('simplify(((S1[2][1])*(S1[2][2]))^2 - 1)').res === '0' && Math.abs(Number(s.ask('approx((S1[2][1])*(S1[2][2]) - 1)').res)) < 1e-12);
+    s.ask('purge(S1)');
+
+    eq('P2.06 exact radical 2x2 #998 in normal UI mode', 'solve({x^2+y^2=1,x*y=1/4},{x,y})', '{{-1/4*sqrt(6) + 1/4*sqrt(2), -1/4*sqrt(2) - 1/4*sqrt(6)}, {-1/4*sqrt(2) - 1/4*sqrt(6), -1/4*sqrt(6) + 1/4*sqrt(2)}, {1/4*sqrt(2) + 1/4*sqrt(6), -1/4*sqrt(2) + 1/4*sqrt(6)}, {-1/4*sqrt(2) + 1/4*sqrt(6), 1/4*sqrt(2) + 1/4*sqrt(6)}}');
+    eq('P2.07 2x2 cubic-product system {x^3-y^3=2,x*y=1}', 'solve({x^3-y^3=2,x*y=1},{x,y})', '{{-1/(sqrt(2) + 1)^(1/3), -(sqrt(2) + 1)^(1/3)}, {(sqrt(2) - 1)^(-1/3), (sqrt(2) - 1)^(1/3)}}');
+
+    // Rational-coefficient sqrt denesting & nested-surd rationalization
+    eq('P2.08 rational-coeff sqrt denesting sqrt(3/2+sqrt(2))', 'simplify(sqrt(3/2 + sqrt(2)))', '1/2*sqrt(2) + 1');
+    eq('P2.09 rational-coeff sqrt denesting sqrt(1/2+sqrt(3)/4)', 'simplify(sqrt(1/2 + 1/4*sqrt(3)))', '1/4*sqrt(2) + 1/4*sqrt(6)');
+    eq('P2.10 nested-surd denominator 1/sqrt(sqrt(2)+1)', 'simplify(1/sqrt(sqrt(2) + 1))', 'sqrt(sqrt(2) - 1)');
+    eq('P2.11 nested-surd denominator 1/sqrt(3/2+sqrt(2))', 'simplify(1/sqrt(3/2 + sqrt(2)))', '-sqrt(2) + 2');
+
+    // Biquadratic, power-composite, shifted-biquadratic & quasi-palindromic quartics
+    eq('P2.12 biquadratic with mixed sign surd roots (no spurious i)', 'solve(x^4 - 2*x^2 - 1 = 0, x)', '{-sqrt(sqrt(2) + 1), sqrt(sqrt(2) + 1)}');
+    eq('P2.13 biquadratic with 4 denested roots', 'solve(x^4 - 4*x^2 + 1 = 0, x)', '{-1/2*sqrt(2) - 1/2*sqrt(6), -1/2*sqrt(6) + 1/2*sqrt(2), -1/2*sqrt(2) + 1/2*sqrt(6), 1/2*sqrt(2) + 1/2*sqrt(6)}');
+    eq('P2.14 degree-6 even power composite', 'solve(x^6 - 4*x^3 + 1 = 0, x)', '{(-sqrt(3) + 2)^(1/3), (sqrt(3) + 2)^(1/3)}');
+    eq('P2.15 shifted biquadratic (x+1)^4 - 2*(x+1)^2 - 1 = 0', 'solve((x + 1)^4 - 2*(x + 1)^2 - 1 = 0, x)', '{-sqrt(sqrt(2) + 1) - 1, sqrt(sqrt(2) + 1) - 1}');
+    eq('P2.16 nested quadratic composite (x^2+x)^2 - 4*(x^2+x) + 1 = 0', 'solve((x^2 + x)^2 - 4*(x^2 + x) + 1 = 0, x)', '{-sqrt(sqrt(3) + 9/4) - 1/2, -sqrt(-sqrt(3) + 9/4) - 1/2, sqrt(-sqrt(3) + 9/4) - 1/2, sqrt(sqrt(3) + 9/4) - 1/2}');
+    eq('P2.17 symmetric palindromic quartic', 'solve(x^4 - 4*x^3 + 5*x^2 - 4*x + 1 = 0, x)', '{-1/2*sqrt(5) + 3/2, 1/2*sqrt(5) + 3/2}');
+    eq('P2.18 anti-symmetric reciprocal quartic', 'solve(x^4 - 2*x^3 - x^2 + 2*x + 1 = 0, x)', '{-1/2*sqrt(5) + 1/2, 1/2*sqrt(5) + 1/2}');
+    eq('P2.19 scaled quasi-palindromic quartic (lam=-2)', 'solve(x^4 - 2*x^3 - 3*x^2 + 4*x + 4 = 0, x)', '{-1, 2}');
+
+    // Nested radicals, multi-radicals, and grouped polynomial-coeff radicals
+    eq('P2.20 nested radical sqrt(x+sqrt(x+2))=2', 'solve(sqrt(x + sqrt(x + 2)) = 2, x)', '{2}');
+    eq('P2.21 nested radical sqrt(x+sqrt(2*x-1))=sqrt(2)', 'solve(sqrt(x + sqrt(2*x - 1)) = sqrt(2), x)', '{1}');
+    eq('P2.22 two-radical sum sqrt(x+1)+sqrt(x-1)=3', 'solve(sqrt(x + 1) + sqrt(x - 1) = 3, x)', '{85/36}');
+    eq('P2.23 two-radical difference sqrt(2*x+3)-sqrt(x+1)=1', 'solve(sqrt(2*x + 3) - sqrt(x + 1) = 1, x)', '{-1, 3}');
+    eq('P2.24 zero-RHS product radical (x-2)*sqrt(x+1)=0', 'solve((x - 2)*sqrt(x + 1) = 0, x)', '{-1, 2}');
+    eq('P2.25 grouped radical (x+1)*sqrt(x+1)=8', 'solve(x*sqrt(x + 1) + sqrt(x + 1) = 8, x)', '{3}');
+
+    // Nonlinear composed trigonometric, inverse-trig & hyperbolic equations
+    eq('P2.26 user bug report solve(sin(x*x)=1)', 'solve(sin(x*x) = 1)', '{-1/2*sqrt(2)*sqrt(pi), 1/2*sqrt(2)*sqrt(pi)}');
+    eq('P2.27 solve(sin(x*x)=1, x, all) general family', 'solve(sin(x*x) = 1, x, all)', '{-sqrt(2*pi*_k + 1/2*pi), sqrt(2*pi*_k + 1/2*pi)}');
+    eq('P2.28 solve(sin(x^2)=1/2, x) two principal branches', 'solve(sin(x^2) = 1/2, x)', '{-1/6*sqrt(30)*sqrt(pi), -1/6*sqrt(6)*sqrt(pi), 1/6*sqrt(6)*sqrt(pi), 1/6*sqrt(30)*sqrt(pi)}');
+    eq('P2.29 solve(sin(x^2)=1/2, x, all) two periodic families', 'solve(sin(x^2) = 1/2, x, all)', '{-sqrt(2*pi*_k + 1/6*pi), sqrt(2*pi*_k + 1/6*pi), -sqrt(2*pi*_k + 5/6*pi), sqrt(2*pi*_k + 5/6*pi)}');
+    eq('P2.30 solve(cos(x^2)=1/2, x)', 'solve(cos(x^2) = 1/2, x)', '{-1/3*sqrt(15)*sqrt(pi), -1/3*sqrt(3)*sqrt(pi), 1/3*sqrt(3)*sqrt(pi), 1/3*sqrt(15)*sqrt(pi)}');
+    eq('P2.31 solve(tan(x^2)=1, x)', 'solve(tan(x^2) = 1, x)', '{-1/2*sqrt(pi), 1/2*sqrt(pi)}');
+    eq('P2.32 nonpositive inner arg solve(sin(-x^2)=1, x)', 'solve(sin(-x^2) = 1, x)', '{-1/2*sqrt(6)*sqrt(pi), 1/2*sqrt(6)*sqrt(pi)}');
+    eq('P2.33 nonpositive inner arg solve(sin(-x^2)=1, x, all)', 'solve(sin(-x^2) = 1, x, all)', '{-sqrt(-2*pi*_k - 1/2*pi), sqrt(-2*pi*_k - 1/2*pi)}');
+    eq('P2.34 strictly positive inner arg solve(cos(exp(x))=1, x)', 'solve(cos(exp(x)) = 1, x)', '{ln(2) + ln(pi)}');
+    eq('P2.35 radical inner arg solve(sin(sqrt(x))=1/2, x)', 'solve(sin(sqrt(x)) = 1/2, x)', '{1/36*pi^2, 25/36*pi^2}');
+    eq('P2.36 quadratic in sin(x^2): 2*sin(x^2)^2-sin(x^2)-1=0', 'solve(2*sin(x^2)^2 - sin(x^2) - 1 = 0, x)', '{-1/6*sqrt(66)*sqrt(pi), -1/6*sqrt(42)*sqrt(pi), -1/2*sqrt(2)*sqrt(pi), 1/2*sqrt(2)*sqrt(pi), 1/6*sqrt(42)*sqrt(pi), 1/6*sqrt(66)*sqrt(pi)}');
+    eq('P2.37 out-of-range composed trig solve(sin(x^2)=2, x)', 'solve(sin(x^2) = 2, x)', '{}');
+
+    // Inverse-trig & hyperbolic / inverse-hyperbolic equations
+    eq('P2.38 solve(asin(x^2-1)=pi/6, x)', 'solve(asin(x^2 - 1) = pi/6, x)', '{-1/2*sqrt(6), 1/2*sqrt(6)}');
+    eq('P2.39 solve(acos(2*x-1)=pi/3, x)', 'solve(acos(2*x - 1) = pi/3, x)', '{3/4}');
+    eq('P2.40 solve(atan(x^2)=pi/4, x)', 'solve(atan(x^2) = pi/4, x)', '{-1, 1}');
+    eq('P2.41 out-of-range asin(x)=2 empty', 'solve(asin(x) = 2, x)', '{}');
+    eq('P2.42 solve(sinh(x^2-1)=0, x)', 'solve(sinh(x^2 - 1) = 0, x)', '{-1, 1}');
+    eq('P2.43 solve(cosh(x)=2, x)', 'solve(cosh(x) = 2, x)', '{-acosh(2), acosh(2)}');
+    eq('P2.44 out-of-range cosh(x)=1/2 empty', 'solve(cosh(x) = 1/2, x)', '{}');
+    eq('P2.45 solve(tanh(2*x)=1/2, x)', 'solve(tanh(2*x) = 1/2, x)', '{1/2*atanh(1/2)}');
+    eq('P2.46 inverse hyperbolic [asinh, acosh, atanh]', '[solve(asinh(x) = 1, x), solve(acosh(x) = 1, x), solve(atanh(x) = 1, x)]', '[{sinh(1)}, {cosh(1)}, {tanh(1)}]');
+  }
+
+  // =========================================================================
+  // 5. Phase-3 Bugfixes: Improper, Divergent-Pole & Parity-Symmetric Definite Integrals
+  // =========================================================================
+  out('--- [5/6] Improper, Divergent-Pole & Parity-Symmetric Definite Integrals ---');
+  {
+    // Bug 1: Interior pole splitting & divergent Lebesgue/Riemann definite integrals -> undef / oo / -oo
+    eq('P3.01 user bug 1 integrate(1/x, x, -1, 1) -> undef', 'integrate(1/x, x, -1, 1)', 'undef');
+    eq('P3.02 reversed bounds integrate(1/x, x, 1, -1) -> undef', 'integrate(1/x, x, 1, -1)', 'undef');
+    eq('P3.03 one-sided divergent integrate(1/x, x, 0, 1) -> oo', 'integrate(1/x, x, 0, 1)', 'oo');
+    eq('P3.04 negative one-sided divergent integrate(1/x, x, -1, 0) -> -oo', 'integrate(1/x, x, -1, 0)', '-oo');
+    eq('P3.05 even-order interior pole integrate(1/x^2, x, -1, 1) -> oo', 'integrate(1/x^2, x, -1, 1)', 'oo');
+    eq('P3.06 trig interior pole integrate(tan(x), x, 0, pi) -> undef', 'integrate(tan(x), x, 0, pi)', 'undef');
+    eq('P3.07 shifted interior pole integrate(1/(x - 1), x, 0, 2) -> undef', 'integrate(1/(x - 1), x, 0, 2)', 'undef');
+    eq('P3.08 rational interior pole integrate(1/(x^2 - 1), x, 0, 2) -> undef', 'integrate(1/(x^2 - 1), x, 0, 2)', 'undef');
+    eq('P3.09 reciprocal cos interior pole integrate(1/cos(x), x, 0, pi) -> undef', 'integrate(1/cos(x), x, 0, pi)', 'undef');
+    eq('P3.10 even-order trig pole integrate(sec(x)^2, x, 0, pi) -> oo', 'integrate(sec(x)^2, x, 0, pi)', 'oo');
+
+    // Bug 2: Odd-symmetry definite integrals on finite intervals [a, b] around midpoint (a+b)/2
+    eq('P3.11 user bug 2 integrate(sin(x)/(1+x*x), x, -1, 1) -> 0', 'integrate(sin(x)/(1+x*x), x, -1, 1)', '0');
+    eq('P3.12 symbolic symmetric bounds integrate(sin(x)/(1+x^2), x, -a, a) -> 0', 'integrate(sin(x)/(1+x^2), x, -a, a)', '0');
+    eq('P3.13 non-elementary odd integrand integrate(x*exp(-x^2), x, -2, 2) -> 0', 'integrate(x*exp(-x^2), x, -2, 2)', '0');
+    eq('P3.14 midpoint-odd trig integrate(cos(x)/(2 + sin(x)^2), x, 0, pi) -> 0', 'integrate(cos(x)/(2 + sin(x)^2), x, 0, pi)', '0');
+    eq('P3.15 log-odd integrand integrate(ln(sqrt(1 + x^2) + x), x, -2, 2) -> 0', 'integrate(ln(sqrt(1 + x^2) + x), x, -2, 2)', '0');
+    eq('P3.16 L1-integrable endpoint-singular odd integrate(sin(x)/sqrt(1 - x^2), x, -1, 1) -> 0', 'integrate(sin(x)/sqrt(1 - x^2), x, -1, 1)', '0');
+    eq('P3.17 infinite-bound odd integral without antiderivative stays unevaluated', 'integrate(sin(x)/(1 + x^2), x, -oo, oo)', 'integrate(sin(x)/(1 + x^2), x, -oo, oo)');
+    eq('P3.18 odd integrand with interior poles integrate(x/(x^2 - 1/4), x, -1, 1) -> undef', 'integrate(x/(x^2 - 1/4), x, -1, 1)', 'undef');
+
+    // Bug 3: Convergent endpoint-singular improper integrals via one-sided limits
+    eq('P3.19 user bug 3 integrate(ln(x), x, 0, 1) -> -1', 'integrate(ln(x), x, 0, 1)', '-1');
+    eq('P3.20 reversed bounds integrate(ln(x), x, 1, 0) -> 1', 'integrate(ln(x), x, 1, 0)', '1');
+    eq('P3.21 power-log improper [x*ln(x), sqrt(x)*ln(x), ln(x)/sqrt(x)] on [0,1]', '[integrate(x*ln(x), x, 0, 1), integrate(sqrt(x)*ln(x), x, 0, 1), integrate(ln(x)/sqrt(x), x, 0, 1)]', '[-1/4, -4/9, -4]');
+    eq('P3.22 endpoint radical & upper-log improper [1/sqrt(x), 1/sqrt(1-x), ln(1-x)]', '[integrate(1/sqrt(x), x, 0, 4), integrate(1/sqrt(1 - x), x, 0, 1), integrate(ln(1 - x), x, 0, 1)]', '[4, 2, -1]');
+    eq('P3.23 approx(integrate(1/x, x, -1, 1)) & approx(integrate(1/x, x, 0, 1)) preserve undef/oo', '[approx(integrate(1/x, x, -1, 1)), approx(integrate(1/x, x, 0, 1))]', '[undef, oo]');
+  }
+
+  // =========================================================================
+  // 6. 2D LaTeX & reSTeX Rendering Zero-Error Contract
+  // =========================================================================
+  out('--- [6/6] 2D LaTeX & reSTeX Rendering Checks ---');
   {
     const renderSamples = [
       'rref([[1, 2, -1], [2, 4, 0]])',
@@ -411,6 +513,12 @@ async function createSession(filePath) {
       'solve(x^2 + 1 < 0)',
       '(n + 1)! + sinh(x) + cosh(x)',
       'gamma(5/2) + floor(x) + ceil(x)',
+      'Solve({x^2 - y^2 = 2, x*y = 1})',
+      'solve(sin(x*x) = 1)',
+      'solve(sin(x*x) = 1, x, all)',
+      'integrate(1/x, x, -1, 1)',
+      'integrate(sin(x)/(1 + x*x), x, -1, 1)',
+      'integrate(ln(x), x, 0, 1)',
     ];
     for (let i = 0; i < renderSamples.length; i++) {
       const expr = renderSamples[i];

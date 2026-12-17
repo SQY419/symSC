@@ -126,10 +126,12 @@ proc rule_sqrt_square_poly node {
 }
 
 var rd_b = 0;
+var rd_bd = 1;
 var rd_d = 0;
 
 func rule_surd_term(t) {
     rd_b = 0;
+    rd_bd = 1;
     rd_d = 0;
     if nd_kind[$t] == K.Sqrt and nd_kind[nd_a[$t]] == K.Num and nd_den[nd_a[$t]] == 1 {
         rd_b = 1;
@@ -139,13 +141,15 @@ func rule_surd_term(t) {
     if nd_kind[$t] == K.Mul {
         local a = nd_a[$t];
         local b = nd_b[$t];
-        if nd_kind[a] == K.Num and nd_den[a] == 1 and nd_kind[b] == K.Sqrt and nd_kind[nd_a[b]] == K.Num and nd_den[nd_a[b]] == 1 {
+        if nd_kind[a] == K.Num and nd_den[a] <= 1000000 and nd_kind[b] == K.Sqrt and nd_kind[nd_a[b]] == K.Num and nd_den[nd_a[b]] == 1 {
             rd_b = nd_num[a];
+            rd_bd = nd_den[a];
             rd_d = nd_num[nd_a[b]];
             return true;
         }
-        if nd_kind[b] == K.Num and nd_den[b] == 1 and nd_kind[a] == K.Sqrt and nd_kind[nd_a[a]] == K.Num and nd_den[nd_a[a]] == 1 {
+        if nd_kind[b] == K.Num and nd_den[b] <= 1000000 and nd_kind[a] == K.Sqrt and nd_kind[nd_a[a]] == K.Num and nd_den[nd_a[a]] == 1 {
             rd_b = nd_num[b];
+            rd_bd = nd_den[b];
             rd_d = nd_num[nd_a[a]];
             return true;
         }
@@ -164,76 +168,95 @@ proc rule_sqrt_denest node {
         } else {
             local t1 = nd_a[ch];
             local t2 = nd_b[ch];
-            local av = 0;
-            local bv = 0;
+            local an = 0;
+            local ad = 1;
+            local bn = 0;
+            local bd = 1;
             local dv = 0;
             local ok = false;
-            if nd_kind[t1] == K.Num and nd_den[t1] == 1 and rule_surd_term(t2) {
-                av = nd_num[t1];
-                bv = rd_b;
+            if nd_kind[t1] == K.Num and nd_den[t1] <= 1000000 and rule_surd_term(t2) {
+                an = nd_num[t1];
+                ad = nd_den[t1];
+                bn = rd_b;
+                bd = rd_bd;
                 dv = rd_d;
                 ok = true;
-            } elif nd_kind[t2] == K.Num and nd_den[t2] == 1 and rule_surd_term(t1) {
-                av = nd_num[t2];
-                bv = rd_b;
+            } elif nd_kind[t2] == K.Num and nd_den[t2] <= 1000000 and rule_surd_term(t1) {
+                an = nd_num[t2];
+                ad = nd_den[t2];
+                bn = rd_b;
+                bd = rd_bd;
                 dv = rd_d;
                 ok = true;
             }
-            if ok == false or dv <= 1 or av <= 0 {
+            if ok == false or dv <= 1 or an <= 0 or bn == 0 {
                 rule_sqrt_denest = 0;
             } else {
-                local av_s = int_str(av);
-                local bv_s = int_str(bv);
-                local dv_s = int_str(dv);
-                bi_mul_str av_s, av_s;
-                local a2_s = bi_mul_str;
-                bi_mul_str bv_s, bv_s;
-                local b2_s = bi_mul_str;
-                bi_mul_str b2_s, dv_s;
-                local b2d_s = bi_mul_str;
-                bi_sub_str a2_s, b2d_s;
-                local delta_s = bi_norm(bi_sub_str);
-                if length(delta_s) > 0 and delta_s[1] == "-" {
+                local g = gcd_i(ad, bd);
+                local qa_s = int_str(ad / g);
+                local qb_s = int_str(bd / g);
+                bi_mul_str qa_s, int_str(bd);
+                local l_s = bi_norm(bi_mul_str);
+                if length(l_s) > 8 {
                     rule_sqrt_denest = 0;
                 } else {
-                    bi_root_str delta_s, 2;
-                    local r_s = bi_norm(bi_root_str);
-                    if bi_root_str == "" {
+                    bi_mul_str int_str(an), qb_s;
+                    local av_s = bi_norm(bi_mul_str);
+                    bi_mul_str int_str(bn), qa_s;
+                    local bv_s = bi_norm(bi_mul_str);
+                    local dv_s = int_str(dv);
+                    bi_mul_str av_s, av_s;
+                    local a2_s = bi_mul_str;
+                    bi_mul_str bv_s, bv_s;
+                    local b2_s = bi_mul_str;
+                    bi_mul_str b2_s, dv_s;
+                    local b2d_s = bi_mul_str;
+                    bi_sub_str a2_s, b2d_s;
+                    local delta_s = bi_norm(bi_sub_str);
+                    if length(delta_s) > 0 and delta_s[1] == "-" {
                         rule_sqrt_denest = 0;
                     } else {
-                        bi_mul_str r_s, r_s;
-                        local r2_s = bi_norm(bi_mul_str);
-                        if r2_s != delta_s {
+                        bi_root_str delta_s, 2;
+                        local r_s = bi_norm(bi_root_str);
+                        if length(bi_root_str) == 0 {
                             rule_sqrt_denest = 0;
                         } else {
-                            bi_add_str av_s, r_s;
-                            local un_s = bi_norm(bi_add_str);
-                            bi_sub_str av_s, r_s;
-                            local vn_s = bi_norm(bi_sub_str);
-                            if (length(un_s) > 0 and un_s[1] == "-") or (length(vn_s) > 0 and vn_s[1] == "-") or vn_s == "0" {
+                            bi_mul_str r_s, r_s;
+                            local r2_s = bi_norm(bi_mul_str);
+                            if ("#" & r2_s) != ("#" & delta_s) {
                                 rule_sqrt_denest = 0;
                             } else {
-                                if bv < 0 and bi_cmp_str(un_s, vn_s) < 0 {
-                                    local tt_s = un_s;
-                                    un_s = vn_s;
-                                    vn_s = tt_s;
-                                }
-                                frac_node un_s, "2";
-                                local unode = frac_node;
-                                mk_func K.Sqrt, unode;
-                                local su = mk_func;
-                                frac_node vn_s, "2";
-                                local vnode = frac_node;
-                                mk_func K.Sqrt, vnode;
-                                local sv = mk_func;
-                                if bv < 0 {
-                                    mk_neg sv;
-                                    local ns = mk_neg;
-                                    mk_add su, ns;
-                                    rule_sqrt_denest = mk_add;
+                                bi_add_str av_s, r_s;
+                                local un_s = bi_norm(bi_add_str);
+                                bi_sub_str av_s, r_s;
+                                local vn_s = bi_norm(bi_sub_str);
+                                if (length(un_s) > 0 and un_s[1] == "-") or (length(vn_s) > 0 and vn_s[1] == "-") or ("#" & vn_s) == "#0" {
+                                    rule_sqrt_denest = 0;
                                 } else {
-                                    mk_add su, sv;
-                                    rule_sqrt_denest = mk_add;
+                                    if bn < 0 and bi_cmp_str(un_s, vn_s) < 0 {
+                                        local tt_s = un_s;
+                                        un_s = vn_s;
+                                        vn_s = tt_s;
+                                    }
+                                    bi_mul_str "2", l_s;
+                                    local den2_s = bi_norm(bi_mul_str);
+                                    frac_node un_s, den2_s;
+                                    local unode = frac_node;
+                                    mk_func K.Sqrt, unode;
+                                    local su = mk_func;
+                                    frac_node vn_s, den2_s;
+                                    local vnode = frac_node;
+                                    mk_func K.Sqrt, vnode;
+                                    local sv = mk_func;
+                                    if bn < 0 {
+                                        mk_neg sv;
+                                        local ns = mk_neg;
+                                        mk_add su, ns;
+                                        rule_sqrt_denest = mk_add;
+                                    } else {
+                                        mk_add su, sv;
+                                        rule_sqrt_denest = mk_add;
+                                    }
                                 }
                             }
                         }

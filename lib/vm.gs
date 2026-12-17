@@ -1694,6 +1694,7 @@ func vm_laplace(op, f, tv, sv) {
     if $op <= 2 or $op == 11 { err = ""; }
     vm_run VM_ENTRY_LAPLACE_MAIN;
     local res = vm_ret;
+    if $op >= 18 and $op <= 21 { as_forget_var "__dflim"; }
     until la_depth <= saved_la { la_pop_matrix; }
     if $op >= 3 and $op != 11 { err = saved_err; }
     vm_pop_frame;

@@ -15,6 +15,7 @@ native ntxt(e);
 native iszero(a);
 native isone(a);
 native sign(a);
+native eval_sgn(a);
 native mknum(n, d);
 native mkvar(v);
 native mkadd(a, b);
@@ -674,6 +675,38 @@ fn sl_ra_den(den) {
     let k = nk(den);
     if (k == K_SQRT) {
         let u = na(den);
+        if (alg_op(7, 6, den, 0) == 0 && nk(u) == K_ADD && sl_ra_has_sqrt(u) == 1) {
+            let ua = na(u);
+            let ub = nb(u);
+            if (nk(ua) != K_ADD && nk(ub) != K_ADD) {
+                let ud2 = mkadd(mkpow(ua, 2), mkneg(mkpow(ub, 2)));
+                let eud = alg_op(7, 1, ud2, 0);
+                if (eud != 0) { ud2 = eud; }
+                let rud = alg_op(7, 2, ud2, 0);
+                if (rud != 0) { ud2 = rud; }
+                if (nk(ud2) == K_NUM && nnum(ud2) != 0) {
+                    let cnum = mkadd(ua, mkneg(ub));
+                    let p = nnum(ud2);
+                    let q = nden(ud2);
+                    if (p < 0) {
+                        cnum = mkadd(ub, mkneg(ua));
+                        p = 0 - p;
+                    }
+                    if (p <= 10000 && q <= 10000 && eval_sgn(u) == 1 && eval_sgn(cnum) == 1) {
+                        let rad = mkmul(mknum(p * q, 1), cnum);
+                        let erad = alg_op(7, 1, rad, 0);
+                        if (erad != 0) { rad = erad; }
+                        let rrad = alg_op(7, 2, rad, 0);
+                        if (rrad != 0) { rad = rrad; }
+                        let sq = alg_op(1, K_SQRT, rad, 0);
+                        let rsq = alg_op(7, 2, sq, 0);
+                        if (rsq != 0) { sq = rsq; }
+                        if (p == 1) { return sq; }
+                        return mkmul(mknum(1, p), sq);
+                    }
+                }
+            }
+        }
         return mkmul(den, mkpow(u, -1));
     }
     if (k == K_MUL) {

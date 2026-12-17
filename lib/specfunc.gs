@@ -30,114 +30,15 @@ func specfunc_fact_int(n) {
         mk_num 1, 1;
         return mk_num;
     }
-    if $n <= 18 {
-        local acc0 = 1;
-        local i0 = 2;
-        until i0 > $n {
-            acc0 = acc0 * i0;
-            i0++;
-        }
-        if acc0 <= MAX_SAFE {
-            mk_num acc0, 1;
-            return mk_num;
-        }
-    }
-    local acc = "1";
-    local chunk = 1;
-    local i = 2;
-    until i > $n {
-        if chunk <= floor(100000000000000 / i) {
-            chunk = chunk * i;
-        } else {
-            bi_mul_str acc, int_str(chunk);
-            acc = bi_mul_str;
-            chunk = i;
-        }
-        i++;
-    }
-    if chunk > 1 {
-        bi_mul_str acc, int_str(chunk);
-        acc = bi_mul_str;
-    }
-    return int_str_node(acc);
+    return vm_laplace(12, $n, 0, 0);
 }
 
-# Exact half-integer Gamma(m/2) for odd integer m with |m| <= 81.
 func specfunc_gamma_half(m) {
-    mk_var "pi";
-    mk_func K.Sqrt, mk_var;
-    local sqpi = mk_func;
-    if $m == 1 { return sqpi; }
-    local num_s = "1";
-    local den_s = "1";
-    if $m > 1 {
-        local k = ($m - 1) / 2;
-        local j = 1;
-        until j > k {
-            bi_mul_str num_s, int_str(2 * j - 1);
-            num_s = bi_mul_str;
-            bi_mul_str den_s, "2";
-            den_s = bi_mul_str;
-            j++;
-        }
-    } else {
-        local r = (1 - $m) / 2;
-        local j = 1;
-        until j > r {
-            bi_mul_str num_s, "2";
-            num_s = bi_mul_str;
-            bi_mul_str den_s, int_str(2 * j - 1);
-            den_s = bi_mul_str;
-            j++;
-        }
-        if r % 2 == 1 {
-            num_s = "-" & num_s;
-        }
-    }
-    frac_node num_s, den_s;
-    local cf = frac_node;
-    mk_mul cf, sqpi;
-    return mk_mul;
+    return vm_laplace(13, $m, 0, 0);
 }
 
 func specfunc_floor_ceil_rat(ns, ds, is_ceil) {
-    local nn = bi_norm($ns);
-    local dd = bi_norm($ds);
-    if ("#" & nn) == "#0" {
-        mk_num 0, 1;
-        return mk_num;
-    }
-    local neg = false;
-    if length(nn) > 0 and nn[1] == "-" {
-        neg = true;
-        nn = substr(nn, 2, length(nn));
-    }
-    if length(dd) > 0 and dd[1] == "-" {
-        neg = not neg;
-        dd = substr(dd, 2, length(dd));
-    }
-    bi_div_str nn, dd;
-    local q = bi_div_q;
-    local r = bi_div_r;
-    local out_s = "0";
-    if not neg {
-        if $is_ceil == 1 and ("#" & r) != "#0" {
-            bi_add_str q, "1";
-            out_s = bi_add_str;
-        } else {
-            out_s = q;
-        }
-    } else {
-        if $is_ceil == 0 and ("#" & r) != "#0" {
-            bi_add_str q, "1";
-            out_s = "-" & bi_add_str;
-        } elif ("#" & q) == "#0" {
-            out_s = "0";
-        } else {
-            out_s = "-" & q;
-        }
-    }
-    return int_str_node(out_s);
+    return vm_laplace(14, $ns, $ds, $is_ceil);
 }
 
 # Verified floor/ceil on a variable-free real constant expression u.
@@ -287,6 +188,13 @@ proc specfunc_make nm, ch {
                     elif cx_is_const_real(u) { mk_func K.Abs, u; local au = mk_func; mk_num 1, 1; if as_cmp_nodes(au, mk_num) >= 0 { dom_ok = false; } }
                 }
                 if dom_ok { specfunc_make = u; } else { specfunc_raw $nm, $ch; specfunc_make = specfunc_raw; }
+            } elif ck == K.Unknown and ("#" & $nm) == ("#a" & nd_txt[$ch]) and not cx_needs(nd_a[$ch]) {
+                if k == "#acosh" {
+                    mk_func K.Abs, nd_a[$ch];
+                    specfunc_make = mk_func;
+                } else {
+                    specfunc_make = nd_a[$ch];
+                }
             } else {
                 tg_neg_arg $ch;
                 if tg_neg_arg != 0 and k != "#acosh" {
@@ -1043,6 +951,96 @@ func sp_op(op, a, b, c) {
                 local sg = cx_real_sign($a);
                 if sg == 1 { res = 1; } elif sg == -1 { res = 2; }
             }
+        }
+        err = se;
+    } elif $op == 15 {
+        local se = err;
+        err = "";
+        if $a == 1 {
+            limit_inf_expr $b, $c;
+            local r = limit_inf_expr;
+            if err != "" { err = ""; r = 0; }
+            if r == 0 {
+                vm_gruntz $b, $c;
+                r = vm_gruntz;
+                err = "";
+            }
+            if r == 0 or nd_kind[r] == K.Inf {
+                local sr = series_inf_limit($b, $c);
+                if err == "" and sinf_ok and sr != 0 { r = sr; }
+                err = "";
+            }
+            res = r;
+        } elif $a == 2 {
+            local tr = $b;
+            expand_expr tr;
+            if err == "" and expand_expr != 0 { tr = expand_expr; } else { err = ""; }
+            tt_apply tr, 1;
+            if err == "" and tt_apply != 0 { tr = tt_apply; } else { err = ""; }
+            trig_simplify tr;
+            if err == "" and trig_simplify != 0 { tr = trig_simplify; } else { err = ""; }
+            expand_expr tr;
+            if err == "" and expand_expr != 0 { tr = expand_expr; } else { err = ""; }
+            combine_fractions tr;
+            if err == "" and combine_fractions != 0 { tr = combine_fractions; } else { err = ""; }
+            res = sp_rsimp(tr);
+        } elif $a == 3 {
+            if is_container($b) { res = 1; }
+        } elif $a == 4 {
+            if cx_is_const_real($b) and not cx_has_i($b) { res = 1; }
+        } elif $a == 5 {
+            mk_undef;
+            res = mk_undef;
+        } elif $a == 6 {
+            if $b == 1 { res = as_add_bound("__dflim", 1, "1"); }
+            else { as_forget_var "__dflim"; res = 1; }
+        } elif $a == 7 {
+            sx_alpha = $b;
+            sx_beta = $c;
+            res = 1;
+        } elif $a == 8 {
+            if $b == 0 {
+                if $c > length(dc_visited) {
+                    until length(dc_visited) >= $c { add 0 to dc_visited; }
+                }
+                if dc_visited[$c] != 0 { res = 1; }
+                else { dc_visited[$c] = 1; res = 0; }
+            } elif $b == 1 { df_has_dep_sing = true; add $c to df_dens; res = 1; }
+            elif $b == 2 { df_has_dep_sing = true; add $c to df_logs; res = 1; }
+            elif $b == 3 {
+                df_has_dep_sing = true;
+                add $c to df_tans;
+                add $c to df_cos_dens;
+                mk_func K.Cos, $c;
+                add mk_func to df_dens;
+                res = 1;
+            } elif $b == 4 { add $c to df_cos_dens; res = 1; }
+            elif $b == 5 { add $c to df_sin_dens; res = 1; }
+            elif $b == 6 { add $c to df_trig_dens; res = 1; }
+        } elif $a == 9 {
+            if $b == 0 { delete sx_pvars; res = 0; }
+            elif $b == 1 {
+                local nm = nd_txt[$c];
+                if nm != "i" and nm != "pi" and nm != "e" {
+                    local dup = false;
+                    local j = 1;
+                    until j > length(sx_pvars) or dup {
+                        if sx_pvars[j] == nm { dup = true; }
+                        j++;
+                    }
+                    if not dup { add nm to sx_pvars; }
+                }
+                res = length(sx_pvars);
+            } else {
+                res = length(sx_pvars);
+            }
+        } elif $a == 10 {
+            diff_expr $b, $c;
+            if err == "" {
+                rules_simplify diff_expr;
+                if err == "" { res = rules_simplify; }
+            }
+            err = "";
         }
         err = se;
     }

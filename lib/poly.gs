@@ -37,7 +37,7 @@ list u_bd;
 list u_rn;
 list u_rd;
 
-proc poly_reset {
+proc poly_mv_reset {
     delete pv_name;
     pv_count = 0;
     delete pt_poly;
@@ -48,6 +48,10 @@ proc poly_reset {
     poly_count = 0;
     poly_ok = true;
     delete poly_mono_exp;
+}
+
+proc poly_reset {
+    poly_mv_reset;
     delete up_start;
     delete up_len;
     delete uc_n;
