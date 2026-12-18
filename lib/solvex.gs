@@ -16,11 +16,6 @@ var sx_poly = 0;
 var sx_orig = 0;
 list sx_dens;
 
-list sx_walk;
-list sx_term_stk;
-list sx_terms;
-list sx_fstk;
-list sx_facs;
 list sx_cands;
 list sx_keep;
 list sx_slots;
@@ -38,245 +33,25 @@ var sx_fval = 0;
 var sx_fok = 0;
 var sx_ev_ok = 0;
 
-var sxt_coef = 0;
-var sxt_const = 0;
 var sx_alpha = 0;
 var sx_beta = 0;
 
 # ---------------------------------------------------------------- tree scans
 
 func sx_count_var(root, vname) {
-    local cnt = 0;
-    if $root != 0 {
-        delete sx_walk;
-        local sp = 0;
-        sp++;
-        add $root to sx_walk;
-        until sp == 0 {
-            local n = sx_walk[sp];
-            sp--;
-            local k = nd_kind[n];
-            if k == K.Var {
-                if nd_txt[n] == $vname {
-                    cnt++;
-                }
-            } elif k == K.Add or k == K.Mul {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                sp++;
-                if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-            } elif k == K.Pow {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-            } elif k == K.PowE {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                sp++;
-                if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-            } elif k >= K.Sin and k <= K.Atan {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-            } elif k == K.Exp or k == K.Ln or k == K.Log or k == K.Sqrt or k == K.Abs {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-            } elif k == K.Sgn or k == K.Approx {
-                sp++;
-                if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-            }
-        }
-    }
-    return cnt;
+    if $root == 0 { return 0; }
+    return vm_laplace(22, $root, $vname, 0);
 }
 
 func sx_find_kind(root, kind) {
-    local found = 0;
-    if $root != 0 {
-        delete sx_walk;
-        local sp = 0;
-        sp++;
-        add $root to sx_walk;
-        until sp == 0 or found != 0 {
-            local n = sx_walk[sp];
-            sp--;
-            if nd_kind[n] == $kind {
-                found = n;
-            } else {
-                local k = nd_kind[n];
-                if k == K.Add or k == K.Mul {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                } elif k == K.Pow {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                } elif k == K.PowE {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                } elif k >= K.Sin and k <= K.Atan {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                } elif k == K.Exp or k == K.Ln or k == K.Log or k == K.Sqrt or k == K.Abs {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                } elif k == K.Sgn or k == K.Approx {
-                    sp++;
-                    if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-                }
-            }
-        }
-    }
-    return found;
-}
-
-proc sx_collect_terms root {
-    delete sx_terms;
-    if $root != 0 {
-        delete sx_term_stk;
-        local sp = 0;
-        sp++;
-        add $root to sx_term_stk;
-        until sp == 0 {
-            local n = sx_term_stk[sp];
-            sp--;
-            if nd_kind[n] == K.Add {
-                sp++;
-                if sp > length(sx_term_stk) { add nd_b[n] to sx_term_stk; } else { sx_term_stk[sp] = nd_b[n]; }
-                sp++;
-                if sp > length(sx_term_stk) { add nd_a[n] to sx_term_stk; } else { sx_term_stk[sp] = nd_a[n]; }
-            } else {
-                add n to sx_terms;
-            }
-        }
-    }
-}
-
-proc sx_flatten_mul t {
-    delete sx_facs;
-    delete sx_fstk;
-    local sp = 0;
-    sp++;
-    add $t to sx_fstk;
-    until sp == 0 {
-        local n = sx_fstk[sp];
-        sp--;
-        if nd_kind[n] == K.Mul {
-            sp++;
-            if sp > length(sx_fstk) { add nd_b[n] to sx_fstk; } else { sx_fstk[sp] = nd_b[n]; }
-            sp++;
-            if sp > length(sx_fstk) { add nd_a[n] to sx_fstk; } else { sx_fstk[sp] = nd_a[n]; }
-        } else {
-            add n to sx_facs;
-        }
-    }
-}
-
-# ---------------------------------------------------------- linear extraction
-
-func sx_su_degree(f, suname) {
-    local k = nd_kind[$f];
-    if k == K.Var {
-        if nd_txt[$f] == $suname {
-            return 1;
-        }
-        return 0;
-    }
-    if k == K.Pow {
-        local b = nd_a[$f];
-        if nd_kind[b] == K.Var and nd_txt[b] == $suname and nd_den[$f] == 1 {
-            return nd_num[$f];
-        }
-    }
-    if k == K.PowE {
-        local b2 = nd_a[$f];
-        local e2 = nd_b[$f];
-        if nd_kind[b2] == K.Var and nd_txt[b2] == $suname and nd_kind[e2] == K.Num and nd_den[e2] == 1 {
-            return nd_num[e2];
-        }
-    }
-    if sx_count_var($f, $suname) > 0 {
-        return -1;
-    }
-    return 0;
-}
-
-proc sx_term_linear t, suname {
-    sx_term_linear = 0;
-    sxt_coef = 0;
-    sxt_const = 0;
-    sx_flatten_mul $t;
-    local sudeg = 0;
-    local coef = 0;
-    mk_num 1, 1;
-    coef = mk_num;
-    local ok = 1;
-    local i = 1;
-    until i > length(sx_facs) or ok == 0 {
-        local f = sx_facs[i];
-        local d = sx_su_degree(f, $suname);
-        if d < 0 {
-            ok = 0;
-        } elif d == 0 {
-            mk_mul coef, f;
-            coef = mk_mul;
-        } else {
-            sudeg = sudeg + d;
-            if sudeg > 1 {
-                ok = 0;
-            }
-        }
-        i++;
-    }
-    if ok == 0 {
-        sx_term_linear = 0;
-    } elif sudeg == 0 {
-        sxt_const = $t;
-        sx_term_linear = 2;
-    } else {
-        sxt_coef = coef;
-        sx_term_linear = 1;
-    }
+    if $root == 0 { return 0; }
+    return vm_laplace(23, $root, $kind, 0);
 }
 
 proc sx_linear_u ru, suname {
-    sx_linear_u = 0;
     sx_alpha = 0;
     sx_beta = 0;
-    sx_collect_terms $ru;
-    local ok = 1;
-    local i = 1;
-    until i > length(sx_terms) or ok == 0 {
-        local t = sx_terms[i];
-        sx_term_linear t, $suname;
-        local r = sx_term_linear;
-        if r == 1 {
-            if sx_alpha == 0 {
-                sx_alpha = sxt_coef;
-            } else {
-                mk_add sx_alpha, sxt_coef;
-                sx_alpha = mk_add;
-            }
-        } elif r == 2 {
-            if sx_beta == 0 {
-                sx_beta = sxt_const;
-            } else {
-                mk_add sx_beta, sxt_const;
-                sx_beta = mk_add;
-            }
-        } else {
-            ok = 0;
-        }
-        i++;
-    }
-    if ok == 1 and sx_alpha != 0 and is_zero(sx_alpha) == false {
-        sx_linear_u = 1;
-    } else {
-        sx_alpha = 0;
-        sx_beta = 0;
-        sx_linear_u = 0;
-    }
+    sx_linear_u = vm_laplace(24, $ru, $suname, 0);
 }
 
 # --------------------------------------------------------------- rewriting
@@ -444,6 +219,7 @@ func sx_op(op, a, b, c) {
             if poly_ok and err == "" { return 1; }
             err = ""; return 0;
         } elif $a == 9 {
+            poly_reset;
             err = "";
             collect_vars_ast $b;
             pv_add "_su";
@@ -636,35 +412,7 @@ list sx_pvars;
 func sx_collect_pvars(ast) {
     delete sx_pvars;
     if $ast == 0 { return 0; }
-    delete sx_walk;
-    local sp = 1;
-    add $ast to sx_walk;
-    until sp == 0 {
-        local n = sx_walk[sp];
-        sp--;
-        local k = nd_kind[n];
-        if k == K.Var {
-            local nm = nd_txt[n];
-            if nm != "i" and nm != "pi" and nm != "e" {
-                local dup = false;
-                local j = 1;
-                until j > length(sx_pvars) or dup {
-                    if sx_pvars[j] == nm { dup = true; }
-                    j++;
-                }
-                if not dup { add nm to sx_pvars; }
-            }
-        } elif k == K.Add or k == K.Mul or k == K.PowE {
-            sp++;
-            if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-            sp++;
-            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or k == K.Approx or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
-            sp++;
-            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-        }
-    }
-    return length(sx_pvars);
+    return vm_laplace(26, $ast, 0, 0);
 }
 
 func sx_probe_param(ast, is_den) {
@@ -921,45 +669,11 @@ func solve_numeric_list() {
 # True when the expression contains sin/cos/tan.  The 2x2 numeric fallback
 # declines periodic systems, matching the single-equation numeric policy.
 func sys_has_trig(e) {
-    if sx_find_kind($e, K.Sin) != 0 {
-        return 1;
-    }
-    if sx_find_kind($e, K.Cos) != 0 {
-        return 1;
-    }
-    if sx_find_kind($e, K.Tan) != 0 {
-        return 1;
-    }
-    return 0;
+    if $e == 0 { return 0; }
+    return vm_laplace(15, $e, 3, 0);
 }
 
-# True when the expression contains a Float literal.  The 2x2 back
-# substitution uses this to turn 2-exp(0.44) into a Float while leaving
-# exact values such as 1/2 untouched.
 func sys_has_float(e) {
-    if $e == 0 {
-        return 0;
-    }
-    delete sx_walk;
-    local sp = 0;
-    sp++;
-    add $e to sx_walk;
-    local found = 0;
-    until sp == 0 or found == 1 {
-        local n = sx_walk[sp];
-        sp--;
-        local k = nd_kind[n];
-        if k == K.Float {
-            found = 1;
-        } elif k == K.Add or k == K.Mul or k == K.PowE {
-            sp++;
-            if sp > length(sx_walk) { add nd_b[n] to sx_walk; } else { sx_walk[sp] = nd_b[n]; }
-            sp++;
-            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) {
-            sp++;
-            if sp > length(sx_walk) { add nd_a[n] to sx_walk; } else { sx_walk[sp] = nd_a[n]; }
-        }
-    }
-    return found;
+    if $e == 0 { return 0; }
+    return vm_laplace(15, $e, 7, 0);
 }

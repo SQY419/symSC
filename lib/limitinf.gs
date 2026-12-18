@@ -39,7 +39,7 @@ proc li_value node {
         mk_num 1, 1;
         li_co[$node] = mk_num;
         li_good[$node] = true;
-    } elif k == K.Var or (k == K.Unknown and norm_ident(nd_txt[$node]) != "sgn") {
+    } elif k == K.Var or (k == K.Unknown and norm_ident(nd_txt[$node]) != "sgn" and is_const_node_in($node, lim_vname)) {
         li_ord[$node] = 0;
         li_co[$node] = $node;
         li_good[$node] = true;

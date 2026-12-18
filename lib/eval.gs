@@ -269,7 +269,7 @@ proc eval_expr root {
                     } elif nd_kind[n] == K.PowE {
                         ev_push nd_b[n], 0;
                         ev_push nd_a[n], 0;
-                    } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn {
+                    } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn or (nd_kind[n] == K.Unknown and is_known_specfunc(nd_txt[n])) {
                         ev_push nd_a[n], 0;
                     }
                 }
@@ -329,7 +329,11 @@ proc eval_expr root {
                         local xv = ev_val[nd_a[n]];
                         if xv > 0 { v = 1; } elif xv < 0 { v = -1; } else { v = 0; }
                     } elif k == K.Unknown {
-                        set_err "未知函数 " & nd_txt[n];
+                        if is_known_specfunc(nd_txt[n]) {
+                            v = specfunc_eval_float(nd_txt[n], ev_val[nd_a[n]]);
+                        } else {
+                            set_err "未知函数 " & nd_txt[n];
+                        }
                     } else {
                         eval_func k, ev_val[nd_a[n]];
                         v = eval_func;

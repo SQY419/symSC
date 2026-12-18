@@ -37,7 +37,7 @@ list u_bd;
 list u_rn;
 list u_rd;
 
-proc poly_reset {
+proc poly_mv_reset {
     delete pv_name;
     pv_count = 0;
     delete pt_poly;
@@ -48,6 +48,10 @@ proc poly_reset {
     poly_count = 0;
     poly_ok = true;
     delete poly_mono_exp;
+}
+
+proc poly_reset {
+    poly_mv_reset;
     delete up_start;
     delete up_len;
     delete uc_n;
@@ -83,7 +87,7 @@ proc collect_vars_ast root {
         sp--;
         if nd_kind[x] == K.Var {
             pv_add nd_txt[x];
-        } elif nd_kind[x] == K.Add or nd_kind[x] == K.Mul or nd_kind[x] == K.PowE {
+        } elif nd_kind[x] == K.Add or nd_kind[x] == K.Mul or nd_kind[x] == K.PowE or nd_kind[x] == K.Cmp {
             sp++;
             if sp > length(poly_vars_stk) {
                 add nd_b[x] to poly_vars_stk;
@@ -103,7 +107,7 @@ proc collect_vars_ast root {
             } else {
                 poly_vars_stk[sp] = nd_a[x];
             }
-        } elif nd_kind[x] >= K.Sin and nd_kind[x] <= K.Atan {
+        } elif (nd_kind[x] >= K.Sin and nd_kind[x] <= K.Atan) or nd_kind[x] == K.Sgn or nd_kind[x] == K.Unknown {
             sp++;
             if sp > length(poly_vars_stk) {
                 add nd_a[x] to poly_vars_stk;

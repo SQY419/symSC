@@ -103,12 +103,13 @@ fn sl_lim_zero(n) {
 fn sl_lim_has_undef(n) {
     if (n == 0) { return 1; }
     let k = nk(n);
-    if (k == K_UN || k == K_INF || k == K_UNKNOWN) { return 1; }
+    if (k == K_UN || k == K_INF) { return 1; }
+    if (k == K_UNKNOWN && ser_op(3, 11, n, 0) == 0) { return 1; }
     if (k == K_ADD || k == K_MUL || k == K_POWE) {
         if (sl_lim_has_undef(na(n)) == 1) { return 1; }
         return sl_lim_has_undef(nb(n));
     }
-    if (k == K_POW || k == K_SQRT || k == K_ABS || k == K_EXP || k == K_LN || k == K_LOG || k == K_SGN || (k >= K_SIN && k <= K_ATAN)) {
+    if (k == K_POW || k == K_SQRT || k == K_ABS || k == K_EXP || k == K_LN || k == K_LOG || k == K_SGN || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN) {
         return sl_lim_has_undef(na(n));
     }
     return 0;
@@ -117,7 +118,12 @@ fn sl_lim_has_undef(n) {
 fn sl_lim_is_real_arg(n) {
     if (n == 0) { return 0; }
     let k = nk(n);
-    if (k == K_I || k == K_UN || k == K_UNKNOWN || k == K_INF || k == K_LN || k == K_LOG || k == K_SQRT || k == K_TAN || k == K_ASIN || k == K_ACOS) {
+    if (k == K_UNKNOWN) {
+        let sc = ser_op(3, 11, n, 0);
+        if (sc >= 1 && sc <= 4) { return sl_lim_is_real_arg(na(n)); }
+        return 0;
+    }
+    if (k == K_I || k == K_UN || k == K_INF || k == K_LN || k == K_LOG || k == K_SQRT || k == K_TAN || k == K_ASIN || k == K_ACOS) {
         return 0;
     }
     if (k == K_ADD || k == K_MUL) {
@@ -142,7 +148,11 @@ fn sl_lim_is_real_arg(n) {
 fn sl_lim_is_bounded_real(n, v) {
     if (n == 0) { return 0; }
     let k = nk(n);
-    if (k == K_I || k == K_UN || k == K_UNKNOWN || k == K_INF) { return 0; }
+    if (k == K_UNKNOWN) {
+        if (ser_op(3, 11, n, 0) == 3) { return sl_lim_is_real_arg(na(n)); }
+        return 0;
+    }
+    if (k == K_I || k == K_UN || k == K_INF) { return 0; }
     if (k == K_SIN || k == K_COS || k == K_ATAN) { return sl_lim_is_real_arg(na(n)); }
     if (k == K_ADD || k == K_MUL) {
         if (sl_lim_is_bounded_real(na(n), v) == 0) { return 0; }
@@ -309,7 +319,7 @@ fn sl_ser_comp_rec(n, v) {
         let cp = 0; if (ca == 1 || cb == 1 || ha == 1 || (hb == 1 && lb == 0)) { cp = 1; }
         return h + 2 * li + 4 * cp;
     }
-    if (k == K_SQRT || k == K_EXP || k == K_LN || (k >= K_SIN && k <= K_ATAN)) {
+    if (k == K_SQRT || k == K_EXP || k == K_LN || (k >= K_SIN && k <= K_ATAN) || (k == K_UNKNOWN && ser_op(3, 11, n, 0) >= 1 && ser_op(3, 11, n, 0) <= 6)) {
         let ra = sl_ser_comp_rec(na(n), v);
         let ha = ra % 2;
         let la = ((ra - ha) / 2) % 2;
@@ -336,7 +346,7 @@ fn sl_ps_shift(n) {
     if (k == K_ADD || k == K_MUL || k == K_POWE) {
         return sl_ps_shift(na(n)) + sl_ps_shift(nb(n));
     }
-    if (k == K_POW || k == K_EXP || k == K_LN || (k >= K_SIN && k <= K_ATAN)) {
+    if (k == K_POW || k == K_EXP || k == K_LN || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN) {
         return sl_ps_shift(na(n));
     }
     return 0;
@@ -774,6 +784,22 @@ fn sl_ps_eval_node(n, v) {
         let dst = ser_op(7, 1, 0, 0);
         if (sl_ps_compose(k, sa, dst) == 0) { return 0; }
         return dst;
+    }
+    if (k == K_UNKNOWN) {
+        let sc = ser_op(3, 11, n, 0);
+        let a7 = na(n);
+        if (sc > 0 && ser_op(7, 8, a7, 0) == 0) {
+            let dst = ser_op(7, 1, 0, 0);
+            ser_op(7, 11, dst, n);
+            return dst;
+        }
+        if (sc >= 1 && sc <= 6) {
+            let sa = sl_ps_eval_node(a7, v);
+            if (sa == 0) { return 0; }
+            let dst = ser_op(7, 1, 0, 0);
+            if (sl_ps_compose(0 - sc, sa, dst) == 0) { return 0; }
+            return dst;
+        }
     }
     return 0;
 }

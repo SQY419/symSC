@@ -287,6 +287,7 @@ func solve_sys_const() {
 # Prepare a univariate polynomial.  Returns 0 (and sets err) when the
 # expression is not a polynomial in the requested variable.
 func solve_prep_single(e, vname) {
+    poly_mv_reset;
     local vn = norm_ident($vname);
     collect_vars_ast $e;
     pv_add vn;
@@ -819,13 +820,17 @@ func sys_has_unknown(node) {
 func sys_iso(e, vname) {
     local vn = norm_ident($vname);
     local r = $e;
-    expand_expr r;
-    if err != "" {
-        err = "";
-    } elif expand_expr != 0 {
-        r = expand_expr;
+    if sys_has_top_high_pow(r, vn) {
+        return 0;
     }
     sx_linear_u r, vn;
+    if sx_linear_u != 1 and solve_needs_expand(r) {
+        err = "";
+        expand_expr r;
+        if err != "" { err = ""; }
+        elif expand_expr != 0 { r = expand_expr; }
+        sx_linear_u r, vn;
+    }
     if sx_linear_u != 1 {
         err = "";
         return 0;
@@ -978,7 +983,7 @@ func sys_iso_tier(eq, vname, var_list) {
         local vcnt = nd_den[$var_list];
         local voff = nd_num[$var_list];
         until vk > vcnt {
-            if sx_count_var(a, nd_txt[ct_elems[voff + vk - 1]]) > 0 {
+            if not is_const_node_in(a, nd_txt[ct_elems[voff + vk - 1]]) {
                 return 0;
             }
             vk++;
@@ -1027,7 +1032,6 @@ func sys_iso_tier(eq, vname, var_list) {
 # Symmetric bivariate Sylvester resultant Res_{v2}(e1, e2) using Bareiss det_nxn.
 func sys_sylvester_res(e1, e2, v2) {
     local vn = norm_ident($v2);
-    poly_reset;
     err = "";
     if solve_prep_single($e1, vn) == 0 or err != "" { err = ""; return 0; }
     local d1 = solve_deg;
@@ -1038,7 +1042,6 @@ func sys_sylvester_res(e1, e2, v2) {
         add solve_poly_coef(k) to syl_a;
         k++;
     }
-    poly_reset;
     err = "";
     if solve_prep_single($e2, vn) == 0 or err != "" { err = ""; return 0; }
     local d2 = solve_deg;
@@ -1221,7 +1224,7 @@ func sys_nl_op(op, a, b, c) {
     if $op == 4 { return sys_sylvester_res($a, $b, $c); }
     if $op == 5 { return sys_gb_lex_run($a, $b); }
     if $op == 6 {
-        if sx_count_var($a, norm_ident($b)) > 0 { return 1; }
+        if not is_const_node_in($a, norm_ident($b)) { return 1; }
         return 0;
     }
     if $op == 7 {

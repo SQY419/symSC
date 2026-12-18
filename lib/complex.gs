@@ -41,6 +41,16 @@ func cx_is_const_real(root) {
         } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn {
             sp++;
             if sp > length(cx_nr_stk) { add nd_a[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_a[x]; }
+        } elif k == K.Unknown and is_known_specfunc(nd_txt[x]) {
+            local fnm = "#" & nd_txt[x];
+            local ca = nd_a[x];
+            if fnm == "#acosh" {
+                if (nd_kind[ca] == K.Num and nd_num[ca] < nd_den[ca]) or (nd_kind[ca] == K.Float and nd_num[ca] < 1) { return false; }
+            } elif fnm == "#atanh" {
+                if (nd_kind[ca] == K.Num and abs(nd_num[ca]) >= nd_den[ca]) or (nd_kind[ca] == K.Float and abs(nd_num[ca]) >= 1) { return false; }
+            }
+            sp++;
+            if sp > length(cx_nr_stk) { add ca to cx_nr_stk; } else { cx_nr_stk[sp] = ca; }
         } else {
             return false;
         }
@@ -81,7 +91,7 @@ func cx_real_sign(id) {
                 sp++;
                 if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
                 else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }
-            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn {
+            } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or (k == K.Unknown and is_known_specfunc(nd_txt[n])) {
                 sp++;
                 if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
                 else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }

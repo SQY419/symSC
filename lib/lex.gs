@@ -106,7 +106,10 @@ proc add_token t, text, pos {
     }
 }
 
-func lex_need_mul(a, b) {
+func lex_need_mul(a, atxt, b) {
+    if $a == T.Op and ("#" & $atxt) == "#!" {
+        return $b == T.Num or $b == T.Sci or $b == T.Ident or $b == T.LP;
+    }
     if $a == T.Num or $a == T.Sci {
         return $b == T.Ident or $b == T.LP;
     }
@@ -133,7 +136,7 @@ proc lex_implicit_mul {
     local out = 0;
     local i = 1;
     until i > token_count {
-        if i > 1 and lex_need_mul(tk_type[i - 1], tk_type[i]) == 1 {
+        if i > 1 and lex_need_mul(tk_type[i - 1], tk_text[i - 1], tk_type[i]) == 1 {
             out++;
             add T.Op to im_type;
             add "*" to im_text;
@@ -256,8 +259,21 @@ proc lex s {
             add_token T.Op, c, i;
             i++;
         } elif c == "<" or c == ">" {
-            add_token T.Op, c, i;
-            i++;
+            if i < length($s) and $s[i + 1] == "=" {
+                add_token T.Op, c & "=", i;
+                i += 2;
+            } else {
+                add_token T.Op, c, i;
+                i++;
+            }
+        } elif c == "!" {
+            if i < length($s) and $s[i + 1] == "=" {
+                add_token T.Op, "!=", i;
+                i += 2;
+            } else {
+                add_token T.Op, "!", i;
+                i++;
+            }
         } elif c == "=" {
             if i < length($s) and $s[i + 1] == "=" {
                 add_token T.Op, "==", i;

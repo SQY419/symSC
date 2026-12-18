@@ -114,6 +114,7 @@ NATIVES = {
     "nt_rho_fast": 2, "risch_integrate": 3,
     "lim_expand_simp": 1, "is_zero_strong": 1, "gb_op": 3, "sys_nl_op": 4,
     "risch_op": 4, "alg_op": 4, "cs_op": 4, "ser_op": 4, "sx_op": 4,
+    "la_op": 4, "as_op": 4, "sp_op": 4,
 }
 
 KINDS = [

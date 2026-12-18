@@ -55,6 +55,8 @@ var cas_result = "";
 %include lib/lsolve
 %include lib/mfactor
 %include lib/factor
+%include lib/assume
+%include lib/specfunc
 %include lib/api
 
 proc run_cases {

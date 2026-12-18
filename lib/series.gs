@@ -15,7 +15,9 @@ func series_find_eq(s) {
 func ser_invalid(r) {
     if $r == 0 { return true; }
     local k = nd_kind[$r];
-    return k == K.UN or k == K.Unknown or k == K.Inf;
+    if k == K.UN or k == K.Inf { return true; }
+    if k == K.Unknown and not is_known_specfunc(nd_txt[$r]) { return true; }
+    return false;
 }
 
 proc series_eval_value expr, vname, point {
@@ -365,7 +367,7 @@ func ps_has_var(root, vname) {
             if sp > length(ps_kstk) { add nd_b[x] to ps_kstk; } else { ps_kstk[sp] = nd_b[x]; }
             sp++;
             if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
-        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) {
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
             sp++;
             if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
         }
@@ -491,6 +493,17 @@ func ser_op(op, a, b, c) {
             return 0;
         } elif $a == 8 { return MAX_NODES; }
         elif $a == 9 { return node_count; }
+        elif $a == 11 {
+            local snm = "#" & nd_txt[$b];
+            if snm == "#sinh" { return 1; }
+            if snm == "#cosh" { return 2; }
+            if snm == "#tanh" { return 3; }
+            if snm == "#asinh" { return 4; }
+            if snm == "#acosh" { return 5; }
+            if snm == "#atanh" { return 6; }
+            if is_known_specfunc(nd_txt[$b]) { return 10; }
+            return 0;
+        }
         else { if norm_ident(nd_txt[$b]) == "sgn" { return 1; } return 0; }
     } elif $op == 4 {
         if $a == 1 {
@@ -525,7 +538,10 @@ func ser_op(op, a, b, c) {
         } elif $a == 8 {
             if nd_sig[$b] != nd_sig[$c] { return 1; }
             return 0;
-        } elif $a == 9 { mk_func $b, $c; return mk_func; }
+        } elif $a == 9 {
+            if $b < 0 { return sp_op(1, 0 - $b, $c, 0); }
+            mk_func $b, $c; return mk_func;
+        }
         else { mk_genfunc nd_txt[$b], $c; return mk_genfunc; }
     } elif $op == 5 {
         if $a == 1 { ser_cur_pt = $b; return 1; }

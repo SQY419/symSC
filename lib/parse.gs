@@ -5,6 +5,7 @@ var os_count = 0;
 
 list out_stack;
 list out_cmp_acc;
+list out_cmp_node;
 var out_count = 0;
 
 list cs_type;
@@ -177,9 +178,11 @@ proc push_out id {
     if out_count > length(out_stack) {
         add $id to out_stack;
         add -1 to out_cmp_acc;
+        add 0 to out_cmp_node;
     } else {
         out_stack[out_count] = $id;
         out_cmp_acc[out_count] = -1;
+        out_cmp_node[out_count] = 0;
     }
 }
 
@@ -215,15 +218,28 @@ proc apply_unary {
     }
 }
 
+func cmp_op_code(op) {
+    if $op == "<" { return 0; }
+    if $op == ">" { return 1; }
+    if $op == "==" { return 2; }
+    if $op == "<=" { return 3; }
+    if $op == ">=" { return 4; }
+    if $op == "!=" { return 5; }
+    if $op == "=" and cs_depth > 0 { return 7; }
+    return -1;
+}
+
 proc apply_bin op {
     if out_count < 2 {
         set_err "运算符缺少操作数";
     } else {
         local left_acc = out_cmp_acc[out_count - 1];
+        local left_cmp = out_cmp_node[out_count - 1];
         local b = out_stack[out_count];
         out_count--;
         local a = out_stack[out_count];
         out_count--;
+        local coc = cmp_op_code($op);
         if parse_raw_mode {
             if $op == "+" {
                 local r = new_node(K.Add, a, b, 0, 1, "");
@@ -256,12 +272,15 @@ proc apply_bin op {
             } elif $op == "%" {
                 local mv = mod_nodes(a, b);
                 if err == "" { push_out mv; }
-            } elif $op == "<" or $op == ">" or $op == "==" {
-                local oc = 0;
-                if $op == ">" { oc = 1; }
-                elif $op == "==" { oc = 2; }
-                mk_cmp a, b, oc;
-                push_out mk_cmp;
+            } elif coc >= 0 {
+                mk_cmp_node a, b, coc;
+                local cres = mk_cmp_node;
+                if left_acc == 2 and left_cmp != 0 {
+                    mk_cmp_node left_cmp, cres, 6;
+                    push_out mk_cmp_node;
+                } else {
+                    push_out cres;
+                }
             } else {
                 set_err "未知运算符 " & $op;
             }
@@ -324,18 +343,22 @@ proc apply_bin op {
                 mk_pow_expr a, b;
                 push_out mk_pow_expr;
             }
-        } elif $op == "<" or $op == ">" or $op == "==" {
-            local oc = 0;
-            if $op == ">" { oc = 1; }
-            elif $op == "==" { oc = 2; }
-            mk_cmp a, b, oc;
+        } elif coc >= 0 {
+            mk_cmp a, b, coc;
             local cres = mk_cmp;
             if left_acc != -1 {
                 if left_acc == 0 or (cres != 0 and nd_kind[cres] == K.Bool and nd_num[cres] == 0) {
                     mk_bool 0;
                     push_out mk_bool;
-                } elif left_acc == 1 and cres != 0 and nd_kind[cres] == K.Bool {
+                } elif left_acc == 1 {
                     push_out cres;
+                } elif left_acc == 2 and left_cmp != 0 {
+                    if cres != 0 and nd_kind[cres] == K.Bool and nd_num[cres] == 1 {
+                        push_out left_cmp;
+                    } else {
+                        mk_cmp left_cmp, cres, 6;
+                        push_out mk_cmp;
+                    }
                 } else {
                     set_err "不支持连续比较";
                 }
@@ -749,6 +772,7 @@ proc parse_tokens {
     os_count = 0;
     delete out_stack;
     delete out_cmp_acc;
+    delete out_cmp_node;
     out_count = 0;
     parse_ok = true;
     cs_depth = 0;
@@ -806,7 +830,7 @@ proc parse_tokens {
                 push_os 4, 6, name;
                 p++;
                 prev = T.Ident;
-            } elif func_kind(name) >= 0 {
+            } elif func_kind(name) >= 0 or is_known_specfunc(name) {
                 set_err "函数 " & name & " 需要括号";
                 parse_ok = false;
             } else {
@@ -821,7 +845,28 @@ proc parse_tokens {
             }
         } elif t == T.Op {
             local op = tk_text[p];
-            if op == "-" and is_unary_context(prev) {
+            if ("#" & op) == "#!" {
+                if is_unary_context(prev) or out_count < 1 {
+                    set_err "一元运算缺少操作数";
+                    parse_ok = false;
+                } else {
+                    local fa = out_stack[out_count];
+                    out_count--;
+                    if parse_raw_mode {
+                        local fn = new_node(K.Unknown, fa, 0, 0, 1, "factorial");
+                        if fn != 0 { push_out fn; }
+                    } else {
+                        mk_genfunc "factorial", fa;
+                        if err == "" and mk_genfunc != 0 { push_out mk_genfunc; }
+                    }
+                    if err == "" {
+                        p++;
+                        prev = T.RP;
+                    } else {
+                        parse_ok = false;
+                    }
+                }
+            } elif op == "-" and is_unary_context(prev) {
                 push_os 2, 4, "-";
                 p++;
                 prev = t;
@@ -834,7 +879,7 @@ proc parse_tokens {
                     prec = 3;
                 } elif op == "^" {
                     prec = 5;
-                } elif op == "<" or op == ">" or op == "==" {
+                } elif cmp_op_code(op) >= 0 {
                     prec = 1;
                 }
                 local popping = true;
@@ -849,11 +894,15 @@ proc parse_tokens {
                                 if err == "" and out_count >= 1 {
                                     local res1 = out_stack[out_count];
                                     local acc1 = 2;
+                                    local cmp1 = 0;
                                     if res1 != 0 and nd_kind[res1] == K.Bool {
                                         acc1 = nd_num[res1];
+                                    } elif res1 != 0 and nd_kind[res1] == K.Cmp {
+                                        cmp1 = res1;
                                     }
                                     out_stack[out_count] = chain_rhs;
                                     out_cmp_acc[out_count] = acc1;
+                                    out_cmp_node[out_count] = cmp1;
                                 }
                             } else {
                                 pop_apply;

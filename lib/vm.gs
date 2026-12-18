@@ -148,7 +148,7 @@ proc vm_hasx e {
             if sp > length(vm_scan) { add nd_b[x] to vm_scan; } else { vm_scan[sp] = nd_b[x]; }
             sp++;
             if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
-        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) {
+        } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
             sp++;
             if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
         }
@@ -315,7 +315,7 @@ proc vm_native id, base {
         } else {
             vm_nat_out = 0;
         }
-    } elif $id > 188 {
+    } elif $id > 191 {
         vm_nat_out = 0;
     } else {
         if $id <= 90 {
@@ -1295,9 +1295,18 @@ proc vm_native id, base {
                                 } elif $id <= 187 {
                                     # NAT_SER_OP (187)
                                     vm_nat_out = ser_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
-                                } else {
+                                } elif $id <= 188 {
                                     # NAT_SX_OP (188)
                                     vm_nat_out = sx_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 189 {
+                                    # NAT_LA_OP (189)
+                                    vm_nat_out = la_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } elif $id <= 190 {
+                                    # NAT_AS_OP (190)
+                                    vm_nat_out = as_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
+                                } else {
+                                    # NAT_SP_OP (191)
+                                    vm_nat_out = sp_op(vm_st[$base], vm_st[$base + 1], vm_st[$base + 2], vm_st[$base + 3]);
                                 }
                             }
                         }
@@ -1639,4 +1648,67 @@ func vm_series_aux(op, a, b, c) {
     vm_pop_frame;
     return res;
 }
+
+list vm_guard_stk;
+
+func vm_linalg(op, a, b) {
+    add la_depth to vm_guard_stk;
+    vm_push_frame;
+    if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
+    add $op to vm_st;
+    add $a to vm_st;
+    add $b to vm_st;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_LINALG_MAIN;
+    local res = vm_ret;
+    local sla = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    until la_depth <= sla { la_pop_matrix; }
+    vm_pop_frame;
+    return res;
+}
+
+func vm_ineq(op, a, b) {
+    add iq_f_depth to vm_guard_stk;
+    vm_push_frame;
+    if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
+    add $op to vm_st;
+    add $a to vm_st;
+    add $b to vm_st;
+    vm_ret = 0;
+    err = "";
+    vm_run VM_ENTRY_INEQ_MAIN;
+    local res = vm_ret;
+    local siq = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    until iq_f_depth <= siq { iq_pop_frame; }
+    vm_pop_frame;
+    return res;
+}
+
+func vm_laplace(op, f, tv, sv) {
+    add la_depth to vm_guard_stk;
+    add err to vm_guard_stk;
+    vm_push_frame;
+    if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
+    add $op to vm_st;
+    add $f to vm_st;
+    add $tv to vm_st;
+    add $sv to vm_st;
+    vm_ret = 0;
+    if $op <= 2 or $op == 11 { err = ""; }
+    vm_run VM_ENTRY_LAPLACE_MAIN;
+    local res = vm_ret;
+    local serr = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    local sla = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    if $op >= 18 and $op <= 21 { as_forget_var "__dflim"; }
+    until la_depth <= sla { la_pop_matrix; }
+    if $op >= 3 and $op != 11 { err = serr; }
+    vm_pop_frame;
+    return res;
+}
+
 

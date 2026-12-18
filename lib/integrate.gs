@@ -242,9 +242,6 @@ var ir_num = 0;
 var ir_den = 0;
 
 func ir_load_poly(e, v, which) {
-    # solve_prep_single accumulates variables and stores polynomial terms with
-    # a pv_count-sized exponent stride, so every independent preparation must
-    # start from a clean polynomial arena.
     poly_reset;
     err = "";
     local ok = solve_prep_single($e, $v);

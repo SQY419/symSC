@@ -41,7 +41,7 @@ import zlib
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 B52 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 B62 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-B32_ID = "abcdefghijklmnopqrstuvwxyzABCDEF"
+B32_ID = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 PROTECTED_EXACT = frozenset({
     "cas_result", "err", "pr_out", "rt_err", "tex_error",
@@ -1639,11 +1639,313 @@ def pass4_huffman_mangle(project, stage_names):
                 b["inputs"] = {id_map.get(k, k): v for k, v in b["inputs"].items()}
 
 
+def pass1b_inline_single_call_procs(project):
+    """Pass 1b: lossless inlining of single-call, non-recursive, control_stop-free procedures."""
+    for target in project.get("targets", []):
+        if target.get("isStage"):
+            continue
+        blocks = target.get("blocks", {})
+        variables = target.get("variables", {})
+        lists = target.get("lists", {})
+        comments = target.get("comments", {})
+
+        existing_names = (
+            {v[0] for v in variables.values() if isinstance(v, list) and v}
+            | set(variables.keys())
+            | {l[0] for l in lists.values() if isinstance(l, list) and l}
+            | set(lists.keys())
+        )
+        seq = 0
+
+        for _round in range(6):
+            call_sites = collections.defaultdict(list)
+            proto_code = {}
+            def_proto = {}
+            for bid, b in blocks.items():
+                if not isinstance(b, dict):
+                    continue
+                op = b.get("opcode")
+                if op == "procedures_call":
+                    pc = (b.get("mutation") or {}).get("proccode")
+                    if isinstance(pc, str):
+                        call_sites[pc].append(bid)
+                elif op == "procedures_prototype":
+                    pc = (b.get("mutation") or {}).get("proccode")
+                    if isinstance(pc, str):
+                        proto_code[bid] = pc
+                elif op == "procedures_definition":
+                    inp = (b.get("inputs") or {}).get("custom_block")
+                    if isinstance(inp, list) and len(inp) >= 2 and isinstance(inp[1], str):
+                        def_proto[bid] = inp[1]
+
+            defs_by_pc = collections.defaultdict(list)
+            proc_calls = {}
+            for did, pid in def_proto.items():
+                if pid in proto_code and pid in blocks:
+                    pc_name = proto_code[pid]
+                    defs_by_pc[pc_name].append((did, pid))
+                    calls, _, _ = _walk_unit(did, blocks, skip_proto=True)
+                    proc_calls[pc_name] = proc_calls.get(pc_name, set()) | calls
+
+            all_pcs = list(defs_by_pc.keys())
+            reach = {p: set(proc_calls.get(p, set())) for p in all_pcs}
+            changed = True
+            while changed:
+                changed = False
+                for p in all_pcs:
+                    nr = set(reach[p])
+                    for q in reach[p]:
+                        nr |= reach.get(q, set())
+                    if len(nr) > len(reach[p]):
+                        reach[p] = nr
+                        changed = True
+            rec_procs = {p for p in all_pcs if p in reach[p]}
+
+            touched = set()
+            inlined = 0
+
+            for pc in sorted(defs_by_pc.keys()):
+                if len(defs_by_pc[pc]) != 1 or len(call_sites.get(pc, ())) != 1 or "%b" in pc:
+                    continue
+                did, pid = defs_by_pc[pc][0]
+                cbid = call_sites[pc][0]
+                if did not in blocks or pid not in blocks or cbid not in blocks:
+                    continue
+                cb = blocks[cbid]
+                db = blocks[did]
+                pb = blocks[pid]
+                if not (isinstance(cb, dict) and isinstance(db, dict) and isinstance(pb, dict)):
+                    continue
+
+                c_parent_id = cb.get("parent")
+                if not isinstance(c_parent_id, str) or c_parent_id not in blocks or c_parent_id in (did, pid, cbid):
+                    continue
+                c_parent = blocks[c_parent_id]
+                if not isinstance(c_parent, dict):
+                    continue
+
+                is_p_next = c_parent.get("next") == cbid
+                p_sub_slot = None
+                if not is_p_next:
+                    c_p_inps = c_parent.get("inputs") or {}
+                    for sk in ("SUBSTACK", "SUBSTACK2"):
+                        sv = c_p_inps.get(sk)
+                        if isinstance(sv, list) and len(sv) >= 2 and sv[1] == cbid:
+                            p_sub_slot = sk
+                            break
+                    if p_sub_slot is None:
+                        continue
+
+                c_next = cb.get("next")
+                if c_next is not None and (not isinstance(c_next, str) or c_next not in blocks):
+                    continue
+
+                body_first = db.get("next")
+                if body_first is not None and (not isinstance(body_first, str) or body_first not in blocks):
+                    continue
+
+                body_tail = None
+                if body_first is not None:
+                    cur = body_first
+                    seen_top = set()
+                    bad_chain = False
+                    while True:
+                        if cur in seen_top or cur not in blocks or not isinstance(blocks[cur], dict):
+                            bad_chain = True
+                            break
+                        seen_top.add(cur)
+                        nxt = blocks[cur].get("next")
+                        if nxt is None:
+                            body_tail = cur
+                            break
+                        if not isinstance(nxt, str):
+                            bad_chain = True
+                            break
+                        cur = nxt
+                    if bad_chain:
+                        continue
+
+                body_ids = _collect_subtree_ids(body_first, blocks) if body_first is not None else set()
+                has_bad = False
+                for bid2 in body_ids:
+                    if bid2 in (cbid, did, pid, c_parent_id):
+                        has_bad = True
+                        break
+                    b2 = blocks.get(bid2)
+                    if not isinstance(b2, dict):
+                        has_bad = True
+                        break
+                    if b2.get("opcode") in (
+                        "control_stop",
+                        "argument_reporter_boolean",
+                        "procedures_definition",
+                        "procedures_prototype",
+                        "event_broadcast",
+                        "event_broadcastandwait",
+                    ):
+                        has_bad = True
+                        break
+                if has_bad:
+                    continue
+
+                pmut = pb.get("mutation") or {}
+                try:
+                    aids = json.loads(pmut.get("argumentids", "[]"))
+                    anames = json.loads(pmut.get("argumentnames", "[]"))
+                except ValueError:
+                    continue
+                if len(aids) != len(anames) or len(set(anames)) != len(anames) or len(set(aids)) != len(aids):
+                    continue
+                if pc in rec_procs and len(aids) > 0:
+                    continue
+
+                cb_inputs = cb.get("inputs") or {}
+                if any(k not in aids for k in cb_inputs.keys()):
+                    continue
+
+                aname_set = set(anames)
+                arg_reporters = []
+                bad_ar = False
+                for bid2 in body_ids:
+                    b2 = blocks[bid2]
+                    if b2.get("opcode") == "argument_reporter_string_number":
+                        arp_id = b2.get("parent")
+                        if not isinstance(arp_id, str) or arp_id not in body_ids:
+                            bad_ar = True
+                            break
+                        arp = blocks[arp_id]
+                        slot_name = _find_slot_in_parent(bid2, arp)
+                        vf = (b2.get("fields") or {}).get("VALUE")
+                        an = vf[0] if isinstance(vf, list) and vf and isinstance(vf[0], str) else None
+                        if slot_name is None or an not in aname_set:
+                            bad_ar = True
+                            break
+                        arg_reporters.append((bid2, arp_id, slot_name, an))
+                if bad_ar:
+                    continue
+
+                proto_ids = _collect_subtree_ids(pid, blocks)
+                call_sub_ids = set()
+                for iv in cb_inputs.values():
+                    if isinstance(iv, list):
+                        for item in iv[1:]:
+                            if isinstance(item, str):
+                                call_sub_ids |= _collect_expr_ids(item, blocks)
+
+                all_involved = (
+                    {did, pid, cbid, c_parent_id}
+                    | body_ids
+                    | proto_ids
+                    | call_sub_ids
+                    | ({c_next} if isinstance(c_next, str) else set())
+                )
+                if all_involved & touched:
+                    continue
+
+                arg_var_map = {}
+                set_ids = []
+                for aid, aname in zip(aids, anames):
+                    while True:
+                        vn = f"@inl_{seq}"
+                        seq += 1
+                        if vn not in existing_names:
+                            existing_names.add(vn)
+                            break
+                    variables[vn] = [vn, 0]
+                    arg_var_map[aname] = vn
+                    while True:
+                        sbid = f"__inl_set_{seq}"
+                        if sbid not in blocks:
+                            break
+                        seq += 1
+                    raw_slot = cb_inputs.get(aid)
+                    if isinstance(raw_slot, list) and len(raw_slot) >= 2 and raw_slot[1] is not None:
+                        val_slot = list(raw_slot)
+                        if isinstance(val_slot[1], str) and val_slot[1] in blocks:
+                            blocks[val_slot[1]]["parent"] = sbid
+                        if len(val_slot) >= 3 and isinstance(val_slot[2], str) and val_slot[2] in blocks:
+                            blocks[val_slot[2]]["parent"] = sbid
+                    else:
+                        val_slot = [1, [10, ""]]
+                    blocks[sbid] = {
+                        "opcode": "data_setvariableto",
+                        "next": None,
+                        "parent": None,
+                        "inputs": {"VALUE": val_slot},
+                        "fields": {"VARIABLE": [vn, vn]},
+                        "shadow": False,
+                        "topLevel": False,
+                    }
+                    set_ids.append(sbid)
+
+                for ar_id, arp_id, slot_name, an in arg_reporters:
+                    vn = arg_var_map[an]
+                    arp = blocks[arp_id]
+                    iv = arp["inputs"][slot_name]
+                    if isinstance(iv, list) and len(iv) >= 3 and iv[0] == 3 and iv[2] is not None:
+                        arp["inputs"][slot_name] = [3, [12, vn, vn], iv[2]]
+                    else:
+                        arp["inputs"][slot_name] = [2, [12, vn, vn]]
+                    del blocks[ar_id]
+
+                if set_ids:
+                    for i in range(len(set_ids) - 1):
+                        blocks[set_ids[i]]["next"] = set_ids[i + 1]
+                        blocks[set_ids[i + 1]]["parent"] = set_ids[i]
+                    if body_first is not None:
+                        blocks[set_ids[-1]]["next"] = body_first
+                        blocks[body_first]["parent"] = set_ids[-1]
+                        chain_head = set_ids[0]
+                        chain_tail = body_tail
+                    else:
+                        chain_head = set_ids[0]
+                        chain_tail = set_ids[-1]
+                else:
+                    chain_head = body_first
+                    chain_tail = body_tail
+
+                if chain_head is not None:
+                    if is_p_next:
+                        c_parent["next"] = chain_head
+                    else:
+                        c_parent["inputs"][p_sub_slot][1] = chain_head
+                    blocks[chain_head]["parent"] = c_parent_id
+                    blocks[chain_tail]["next"] = c_next
+                    if isinstance(c_next, str) and c_next in blocks:
+                        blocks[c_next]["parent"] = chain_tail
+                else:
+                    if is_p_next:
+                        c_parent["next"] = c_next
+                        if isinstance(c_next, str) and c_next in blocks:
+                            blocks[c_next]["parent"] = c_parent_id
+                    else:
+                        if isinstance(c_next, str) and c_next in blocks:
+                            c_parent["inputs"][p_sub_slot][1] = c_next
+                            blocks[c_next]["parent"] = c_parent_id
+                        else:
+                            c_parent["inputs"].pop(p_sub_slot, None)
+
+                del_ids = proto_ids | {cbid, did, pid} | {ar_id for ar_id, _, _, _ in arg_reporters}
+                for comment in comments.values():
+                    if comment.get("blockId") in del_ids:
+                        comment["blockId"] = chain_head if chain_head is not None else c_next
+                for dbid in del_ids:
+                    blocks.pop(dbid, None)
+
+                touched |= all_involved | set(set_ids)
+                inlined += 1
+
+            if inlined == 0:
+                break
+
+
 def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peephole=False):
     stage_names = collect_stage_names(project)
 
     if not no_peephole:
         pass1_strip_shadows_and_meta(project)
+        if not no_mangle:
+            pass1b_inline_single_call_procs(project)
         pass2_inline_temps(project, stage_names)
         pass2b_copy_and_const_prop(project, stage_names)
         pass2_inline_temps(project, stage_names)
@@ -1748,7 +2050,7 @@ def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peep
         bmap = {}
         if not no_mangle:
             for idx, old in enumerate(order_old):
-                bmap[old] = short_id32(idx)
+                bmap[old] = short_alpha(idx)
         else:
             for old in order_old:
                 bmap[old] = new_id(old)

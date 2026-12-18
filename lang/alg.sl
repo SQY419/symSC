@@ -15,6 +15,7 @@ native ntxt(e);
 native iszero(a);
 native isone(a);
 native sign(a);
+native eval_sgn(a);
 native mknum(n, d);
 native mkvar(v);
 native mkadd(a, b);
@@ -82,7 +83,36 @@ fn sl_p2e_walk(n) {
         return alg_op(1, k, sl_p2e_walk(na(n)), 0);
     }
     if (k == K_UNKNOWN) {
-        return alg_op(3, n, sl_p2e_walk(na(n)), 0);
+        let u = sl_p2e_walk(na(n));
+        let nm = ntxt(n);
+        if (nm == "sinh") {
+            let eu = alg_op(4, u, 0, 0);
+            let enu = alg_op(4, mkneg(u), 0, 0);
+            return mkadd(mkmul(mknum(1, 2), eu), mkmul(mknum(-1, 2), enu));
+        }
+        if (nm == "cosh") {
+            let eu = alg_op(4, u, 0, 0);
+            let enu = alg_op(4, mkneg(u), 0, 0);
+            return mkadd(mkmul(mknum(1, 2), eu), mkmul(mknum(1, 2), enu));
+        }
+        if (nm == "tanh") {
+            let eu = alg_op(4, u, 0, 0);
+            let enu = alg_op(4, mkneg(u), 0, 0);
+            return mkmul(mkadd(eu, mkneg(enu)), mkpow(mkadd(eu, enu), -1));
+        }
+        if (nm == "asinh") {
+            let rad = alg_op(1, K_SQRT, mkadd(mkpow(u, 2), mknum(1, 1)), 0);
+            return alg_op(1, K_LN, mkadd(rad, u), 0);
+        }
+        if (nm == "acosh") {
+            let rad = alg_op(1, K_SQRT, mkadd(mkpow(u, 2), mknum(-1, 1)), 0);
+            return alg_op(1, K_LN, mkadd(rad, u), 0);
+        }
+        if (nm == "atanh") {
+            let q = mkmul(mkadd(mknum(1, 1), u), mkpow(mkadd(mknum(1, 1), mkneg(u)), -1));
+            return mkmul(mknum(1, 2), alg_op(1, K_LN, q, 0));
+        }
+        return alg_op(3, n, u, 0);
     }
     if (k == K_CMP) {
         return alg_op(9, sl_p2e_walk(na(n)), sl_p2e_walk(nb(n)), nnum(n));
@@ -645,6 +675,38 @@ fn sl_ra_den(den) {
     let k = nk(den);
     if (k == K_SQRT) {
         let u = na(den);
+        if (alg_op(7, 6, den, 0) == 0 && nk(u) == K_ADD && sl_ra_has_sqrt(u) == 1) {
+            let ua = na(u);
+            let ub = nb(u);
+            if (nk(ua) != K_ADD && nk(ub) != K_ADD) {
+                let ud2 = mkadd(mkpow(ua, 2), mkneg(mkpow(ub, 2)));
+                let eud = alg_op(7, 1, ud2, 0);
+                if (eud != 0) { ud2 = eud; }
+                let rud = alg_op(7, 2, ud2, 0);
+                if (rud != 0) { ud2 = rud; }
+                if (nk(ud2) == K_NUM && nnum(ud2) != 0) {
+                    let cnum = mkadd(ua, mkneg(ub));
+                    let p = nnum(ud2);
+                    let q = nden(ud2);
+                    if (p < 0) {
+                        cnum = mkadd(ub, mkneg(ua));
+                        p = 0 - p;
+                    }
+                    if (p <= 10000 && q <= 10000 && eval_sgn(u) == 1 && eval_sgn(cnum) == 1) {
+                        let rad = mkmul(mknum(p * q, 1), cnum);
+                        let erad = alg_op(7, 1, rad, 0);
+                        if (erad != 0) { rad = erad; }
+                        let rrad = alg_op(7, 2, rad, 0);
+                        if (rrad != 0) { rad = rrad; }
+                        let sq = alg_op(1, K_SQRT, rad, 0);
+                        let rsq = alg_op(7, 2, sq, 0);
+                        if (rsq != 0) { sq = rsq; }
+                        if (p == 1) { return sq; }
+                        return mkmul(mknum(1, p), sq);
+                    }
+                }
+            }
+        }
         return mkmul(den, mkpow(u, -1));
     }
     if (k == K_MUL) {
@@ -1411,6 +1473,57 @@ fn sl_cx_pair_rec(n) {
             let av = sl_cx_arg(cr, ci);
             if (alg_op(62, 6, 0, 0) == 1) { return sl_cx_ret(av, mknum(0, 1)); }
         }
+        if (nm == "sinh" || nm == "cosh" || nm == "tanh") {
+            if (sl_cx_pair_rec(na(n)) == 0) { return 0; }
+            let cr = alg_op(61, 1, 0, 0);
+            let ci = alg_op(61, 2, 0, 0);
+            sl_cx_exp(cr, ci);
+            let e1r = alg_op(61, 1, 0, 0);
+            let e1i = alg_op(61, 2, 0, 0);
+            sl_cx_exp(mkneg(cr), mkneg(ci));
+            let e2r = alg_op(61, 1, 0, 0);
+            let e2i = alg_op(61, 2, 0, 0);
+            let half = mknum(1, 2);
+            let sr = mkmul(half, mkadd(e1r, mkneg(e2r)));
+            let si = mkmul(half, mkadd(e1i, mkneg(e2i)));
+            if (nm == "sinh") { return sl_cx_ret(sr, si); }
+            let chr = mkmul(half, mkadd(e1r, e2r));
+            let chi = mkmul(half, mkadd(e1i, e2i));
+            if (nm == "cosh") { return sl_cx_ret(chr, chi); }
+            if (sl_cx_inv(chr, chi) == 0) { return 0; }
+            return sl_cx_mul(sr, si, alg_op(61, 1, 0, 0), alg_op(61, 2, 0, 0));
+        }
+        if (nm == "asinh") {
+            if (sl_cx_pair_rec(na(n)) == 0) { return 0; }
+            let cr = alg_op(61, 1, 0, 0);
+            let ci = alg_op(61, 2, 0, 0);
+            sl_cx_mul(cr, ci, cr, ci);
+            let s2r = mkadd(alg_op(61, 1, 0, 0), mknum(1, 1));
+            let s2i = alg_op(61, 2, 0, 0);
+            if (sl_cx_sqrt(s2r, s2i) == 0) { return 0; }
+            return sl_cx_ln(mkadd(cr, alg_op(61, 1, 0, 0)), mkadd(ci, alg_op(61, 2, 0, 0)));
+        }
+        if (nm == "acosh") {
+            if (sl_cx_pair_rec(na(n)) == 0) { return 0; }
+            let cr = alg_op(61, 1, 0, 0);
+            let ci = alg_op(61, 2, 0, 0);
+            if (sl_cx_sqrt(mkadd(cr, mknum(1, 1)), ci) == 0) { return 0; }
+            let p1r = alg_op(61, 1, 0, 0);
+            let p1i = alg_op(61, 2, 0, 0);
+            if (sl_cx_sqrt(mkadd(cr, mknum(-1, 1)), ci) == 0) { return 0; }
+            sl_cx_mul(p1r, p1i, alg_op(61, 1, 0, 0), alg_op(61, 2, 0, 0));
+            return sl_cx_ln(mkadd(cr, alg_op(61, 1, 0, 0)), mkadd(ci, alg_op(61, 2, 0, 0)));
+        }
+        if (nm == "atanh") {
+            if (sl_cx_pair_rec(na(n)) == 0) { return 0; }
+            let cr = alg_op(61, 1, 0, 0);
+            let ci = alg_op(61, 2, 0, 0);
+            if (sl_cx_inv(mkadd(mknum(1, 1), mkneg(cr)), mkneg(ci)) == 0) { return 0; }
+            sl_cx_mul(mkadd(mknum(1, 1), cr), ci, alg_op(61, 1, 0, 0), alg_op(61, 2, 0, 0));
+            if (sl_cx_ln(alg_op(61, 1, 0, 0), alg_op(61, 2, 0, 0)) == 0) { return 0; }
+            let half = mknum(1, 2);
+            return sl_cx_ret(mkmul(half, alg_op(61, 1, 0, 0)), mkmul(half, alg_op(61, 2, 0, 0)));
+        }
     }
     return 0;
 }
@@ -2106,8 +2219,93 @@ fn sl_ap_bf_eval(n) {
         let dv = sl_ap_bf_to_double(a);
         return alg_op(63, 15, k, dv);
     }
+    if (k == K_UNKNOWN) {
+        let a = sl_ap_bf_eval(na(n));
+        if (a == 0) { return 0; }
+        return sl_ap_specfunc_bf(ntxt(n), a);
+    }
     alg_op(64, 1, 1, 0);
     return 0;
+}
+
+fn sl_ap_bf_from_log10_sgn(lg, sg) {
+    if (alg_op(64, 8, 5, lg) == 0) { alg_op(64, 1, 99, 0); return 0; }
+    let ex = alg_op(64, 8, 8, lg);
+    let frac = lg - ex;
+    let mm = sg * alg_op(64, 8, 9, frac * (2302585092994046 / 1000000000000000));
+    if (sl_ap_abs(mm) >= 10) { mm = mm / 10; ex = ex + 1; }
+    else { if (sl_ap_abs(mm) < 1 && mm != 0) { mm = mm * 10; ex = ex - 1; } }
+    return alg_op(63, 1, mm, ex);
+}
+
+fn sl_ap_stirling_log10(z) {
+    let inv = 1 / z;
+    let inv2 = inv * inv;
+    let corr = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680)));
+    let lnv = (918938533204673 / 1000000000000000) + (z - (1 / 2)) * alg_op(64, 8, 2, z) - z + corr;
+    return lnv * (434294481903252 / 1000000000000000);
+}
+
+fn sl_ap_specfunc_bf(nm, bf_a) {
+    if (bf_a == 0) { return 0; }
+    if (alg_op(63, 6, bf_a, 0) == 0) { alg_op(64, 1, 99, 0); return 0; }
+    let m = alg_op(63, 7, 1, 0);
+    let ex = alg_op(63, 7, 2, 0);
+    if (m != 0) {
+        while (sl_ap_abs(m) >= 10) { m = m / 10; ex = ex + 1; }
+        while (sl_ap_abs(m) < 1) { m = m * 10; ex = ex - 1; }
+    }
+    let ln10 = 2302585092994046 / 1000000000000000;
+    if (nm == "tanh") {
+        if (ex >= 2) {
+            if (m > 0) { return alg_op(63, 3, "1e0", 0); }
+            return alg_op(63, 3, "-1e0", 0);
+        }
+        if (ex < -20) { return bf_a; }
+    }
+    if (nm == "sinh" || nm == "cosh") {
+        if (ex > 300) { alg_op(64, 1, 5, 0); return 0; }
+        if (ex >= 2) {
+            let xv = m * alg_op(64, 8, 9, ex * ln10);
+            let lg = sl_ap_abs(xv) * (434294481903252 / 1000000000000000) - (301029995663981 / 1000000000000000);
+            let sg = 1;
+            if (nm == "sinh" && m < 0) { sg = -1; }
+            return sl_ap_bf_from_log10_sgn(lg, sg);
+        }
+    }
+    if (nm == "gamma" || nm == "factorial") {
+        if (ex > 12) { alg_op(64, 1, 5, 0); return 0; }
+        let zv = 0;
+        if (m != 0 && ex >= -300) { zv = m * alg_op(64, 8, 9, ex * ln10); }
+        if (nm == "factorial") {
+            if (zv < 0 || zv != alg_op(64, 8, 8, zv)) { alg_op(64, 1, 11, 0); return 0; }
+            zv = zv + 1;
+        }
+        if (zv > 150) { return sl_ap_bf_from_log10_sgn(sl_ap_stirling_log10(zv), 1); }
+        if (zv < -150) {
+            if (zv == alg_op(64, 8, 8, zv)) { alg_op(64, 1, 12, 0); return 0; }
+            let zm = zv - 2 * alg_op(64, 8, 8, zv / 2);
+            let sp = alg_op(64, 8, 6, 180 * zm);
+            if (sl_ap_abs(sp) <= 1 / 1000000000000000) { alg_op(64, 1, 12, 0); return 0; }
+            let lg_den = sl_ap_stirling_log10(1 - zv) + alg_op(64, 8, 3, sl_ap_abs(sp));
+            let lg_res = (497149872694134 / 1000000000000000) - lg_den;
+            let sg2 = 1;
+            if (sp < 0) { sg2 = -1; }
+            return sl_ap_bf_from_log10_sgn(lg_res, sg2);
+        }
+    }
+    if (ex > 308) {
+        if (nm == "asinh" || nm == "acosh") {
+            if (nm == "acosh" && m < 0) { alg_op(64, 1, 13, 0); return 0; }
+            let lnv = alg_op(64, 8, 2, 2 * sl_ap_abs(m)) + ex * ln10;
+            if (nm == "asinh" && m < 0) { lnv = 0 - lnv; }
+            return alg_op(63, 1, lnv, 0);
+        }
+        if (nm == "atanh") { alg_op(64, 1, 14, 0); return 0; }
+        alg_op(64, 1, 99, 0);
+        return 0;
+    }
+    return alg_op(63, 26, nm, bf_a);
 }
 
 fn sl_approx_scalar(ch) {

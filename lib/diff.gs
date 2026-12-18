@@ -47,7 +47,7 @@ proc diff_expr root, var_name {
                     } elif nd_kind[n] == K.PowE {
                         df_push nd_b[n], 0;
                         df_push nd_a[n], 0;
-                    } elif nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan {
+                    } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or (nd_kind[n] == K.Unknown and is_known_specfunc(nd_txt[n])) {
                         df_push nd_a[n], 0;
                     }
                 }
@@ -216,6 +216,57 @@ proc diff_expr root, var_name {
                         local inv = mk_pow;
                         mk_mul inv, df_val[nd_a[n]];
                         d = mk_mul;
+                    } elif k == K.Unknown and is_known_specfunc(nd_txt[n]) {
+                        local nm = "#" & nd_txt[n];
+                        local u = nd_a[n];
+                        local du = df_val[u];
+                        if is_zero(du) {
+                            mk_num 0, 1;
+                            d = mk_num;
+                        } elif nm == "#sinh" {
+                            specfunc_make "cosh", u;
+                            mk_mul specfunc_make, du;
+                            d = mk_mul;
+                        } elif nm == "#cosh" {
+                            specfunc_make "sinh", u;
+                            mk_mul specfunc_make, du;
+                            d = mk_mul;
+                        } elif nm == "#tanh" {
+                            specfunc_make "cosh", u;
+                            mk_pow specfunc_make, -2;
+                            mk_mul mk_pow, du;
+                            d = mk_mul;
+                        } elif nm == "#asinh" {
+                            mk_pow u, 2;
+                            local u2 = mk_pow;
+                            mk_num 1, 1;
+                            mk_add u2, mk_num;
+                            mk_func K.Sqrt, mk_add;
+                            mk_pow mk_func, -1;
+                            mk_mul mk_pow, du;
+                            d = mk_mul;
+                        } elif nm == "#acosh" {
+                            mk_pow u, 2;
+                            local u2 = mk_pow;
+                            mk_num -1, 1;
+                            mk_add u2, mk_num;
+                            mk_func K.Sqrt, mk_add;
+                            mk_pow mk_func, -1;
+                            mk_mul mk_pow, du;
+                            d = mk_mul;
+                        } elif nm == "#atanh" {
+                            mk_pow u, 2;
+                            mk_neg mk_pow;
+                            local nu2 = mk_neg;
+                            mk_num 1, 1;
+                            mk_add mk_num, nu2;
+                            mk_pow mk_add, -1;
+                            mk_mul mk_pow, du;
+                            d = mk_mul;
+                        } else {
+                            set_err "diff 无法求导";
+                            d = 0;
+                        }
                     } else {
                         set_err "diff 无法求导";
                         d = 0;

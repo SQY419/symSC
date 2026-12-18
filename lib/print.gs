@@ -256,6 +256,8 @@ proc pr_pow_operand id {
         parens = true;
     } elif k == K.Inf and nd_num[$id] < 0 {
         parens = true;
+    } elif k == K.Unknown and ("#" & nd_txt[$id]) == "#factorial" {
+        parens = true;
     }
     if parens {
         pr_text ")";
@@ -264,6 +266,17 @@ proc pr_pow_operand id {
     } else {
         pr_node $id, 4;
     }
+}
+
+func pr_cmp_op_str(op) {
+    if $op == 0 { return " < "; }
+    if $op == 1 { return " > "; }
+    if $op == 2 { return " == "; }
+    if $op == 3 { return " <= "; }
+    if $op == 4 { return " >= "; }
+    if $op == 5 { return " != "; }
+    if $op == 7 { return " = "; }
+    return " && ";
 }
 
 proc pr_handle id {
@@ -286,11 +299,16 @@ proc pr_handle id {
     } elif nd_kind[$id] == K.Bool {
         pr_emit nd_txt[$id];
     } elif nd_kind[$id] == K.Cmp {
-        pr_node nd_b[$id], 2;
-        if nd_num[$id] == 0 { pr_text " < "; }
-        elif nd_num[$id] == 1 { pr_text " > "; }
-        else { pr_text " == "; }
-        pr_node nd_a[$id], 2;
+        if nd_num[$id] == 6 and nd_kind[nd_b[$id]] == K.Cmp and nd_num[nd_b[$id]] < 6 {
+            local rb = nd_b[$id];
+            pr_node nd_b[rb], 2;
+            pr_text pr_cmp_op_str(nd_num[rb]);
+            pr_node nd_a[$id], 1;
+        } else {
+            pr_node nd_b[$id], 2;
+            pr_text pr_cmp_op_str(nd_num[$id]);
+            pr_node nd_a[$id], 2;
+        }
     } elif nd_kind[$id] == K.UN {
         pr_emit "undef";
     } elif nd_kind[$id] == K.Big {
@@ -303,6 +321,17 @@ proc pr_handle id {
         local ua = nd_a[$id];
         if nd_txt[$id] == "hold" and ua != 0 and nd_kind[ua] == K.Var and length(nd_txt[ua]) >= 3 and substr(nd_txt[ua], 1, 3) == "__h" and nd_num[ua] > 0 and nd_num[ua] <= length(hold_raw_txt) {
             pr_emit "hold(" & hold_raw_txt[nd_num[ua]] & ")";
+        } elif ("#" & nd_txt[$id]) == "#factorial" and ua != 0 {
+            local uk = nd_kind[ua];
+            local nopar = (uk == K.Var or uk == K.Pi or uk == K.E or (uk == K.Num and nd_den[ua] == 1 and nd_num[ua] >= 0) or (uk == K.Big and length(nd_txt[ua]) > 0 and nd_txt[ua][1] != "-") or (uk >= K.Sin and uk <= K.Atan) or (uk == K.Unknown and ("#" & nd_txt[ua]) != "#factorial"));
+            if nopar {
+                pr_text "!";
+                pr_node ua, 4;
+            } else {
+                pr_text ")!";
+                pr_node ua, 0;
+                pr_text "(";
+            }
         } else {
             pr_text ")";
             pr_node ua, 0;
