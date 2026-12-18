@@ -1649,8 +1649,10 @@ func vm_series_aux(op, a, b, c) {
     return res;
 }
 
+list vm_guard_stk;
+
 func vm_linalg(op, a, b) {
-    local saved_la = la_depth;
+    add la_depth to vm_guard_stk;
     vm_push_frame;
     if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
     add $op to vm_st;
@@ -1660,13 +1662,15 @@ func vm_linalg(op, a, b) {
     err = "";
     vm_run VM_ENTRY_LINALG_MAIN;
     local res = vm_ret;
-    until la_depth <= saved_la { la_pop_matrix; }
+    local sla = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    until la_depth <= sla { la_pop_matrix; }
     vm_pop_frame;
     return res;
 }
 
 func vm_ineq(op, a, b) {
-    local saved_iq = iq_f_depth;
+    add iq_f_depth to vm_guard_stk;
     vm_push_frame;
     if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
     add $op to vm_st;
@@ -1676,14 +1680,16 @@ func vm_ineq(op, a, b) {
     err = "";
     vm_run VM_ENTRY_INEQ_MAIN;
     local res = vm_ret;
-    until iq_f_depth <= saved_iq { iq_pop_frame; }
+    local siq = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    until iq_f_depth <= siq { iq_pop_frame; }
     vm_pop_frame;
     return res;
 }
 
 func vm_laplace(op, f, tv, sv) {
-    local saved_la = la_depth;
-    local saved_err = err;
+    add la_depth to vm_guard_stk;
+    add err to vm_guard_stk;
     vm_push_frame;
     if MAX_VM_STEPS < 1000000 { MAX_VM_STEPS = 1000000; }
     add $op to vm_st;
@@ -1694,10 +1700,15 @@ func vm_laplace(op, f, tv, sv) {
     if $op <= 2 or $op == 11 { err = ""; }
     vm_run VM_ENTRY_LAPLACE_MAIN;
     local res = vm_ret;
+    local serr = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
+    local sla = vm_guard_stk[length(vm_guard_stk)];
+    delete vm_guard_stk[length(vm_guard_stk)];
     if $op >= 18 and $op <= 21 { as_forget_var "__dflim"; }
-    until la_depth <= saved_la { la_pop_matrix; }
-    if $op >= 3 and $op != 11 { err = saved_err; }
+    until la_depth <= sla { la_pop_matrix; }
+    if $op >= 3 and $op != 11 { err = serr; }
     vm_pop_frame;
     return res;
 }
+
 
