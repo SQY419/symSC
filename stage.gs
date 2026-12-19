@@ -128,15 +128,11 @@ onflag {
 # ---------------------------------------------------------------------------
 # Terminal touch handling.
 #
-# The touch code used to be a "forever" poll in printer.gs.  It now starts from
-# the "when stage clicked" hat and only runs while the pointer is held down:
-# one plain broadcast per frame advances the drag state machine in printer.gs
-# (waiting for each redraw would make dragging lag).
+# "when stage clicked" hands the press to printer.gs, whose "term_touch"
+# receiver polls the drag state machine until the pointer is released.  Do not
+# broadcast once per frame from here: repeating the broadcast restarts the
+# receiver and aborts a slow redraw (wide formulas) mid-drag.
 # ---------------------------------------------------------------------------
 onclick {
-    until not mouse_down() {
-        broadcast "term_touch";
-        wait 0;
-    }
-    broadcast "term_touch_end";
+    broadcast "term_touch";
 }

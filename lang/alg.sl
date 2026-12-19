@@ -203,6 +203,18 @@ fn sl_tt_is_simple_var_arg(x) {
     return 0;
 }
 
+# True when the argument has the shape u/2 (a numeric coefficient 1/2).
+# This is the representation produced by the Risch trig normalizer.
+fn sl_tt_is_half_arg(x) {
+    if (nk(x) == K_MUL) {
+        let a = na(x);
+        let b = nb(x);
+        if (nk(a) == K_NUM && nden(a) == 2 && (nnum(a) == 1 || nnum(a) == 0 - 1)) { return 1; }
+        if (nk(b) == K_NUM && nden(b) == 2 && (nnum(b) == 1 || nnum(b) == 0 - 1)) { return 1; }
+    }
+    return 0;
+}
+
 fn sl_tt_multi_angle(kind, arg, m) {
     let su = sl_tt_sin(arg);
     let cu = sl_tt_cos(arg);
@@ -544,6 +556,14 @@ fn sl_tt_walk(n, mode) {
     }
     if (k == K_SIN || k == K_COS || k == K_TAN) {
         let arg = sl_tt_walk(na(n), mode);
+        if (mode == 10) {
+            if (k == K_TAN && sl_tt_is_half_arg(arg) == 1) {
+                let sn = sl_tt_sin(arg);
+                let cs = sl_tt_cos(arg);
+                return sl_tt_div(sn, cs);
+            }
+            return alg_op(2, k, arg, 0);
+        }
         if (mode == 1) {
             let te = sl_tt_texpand_trig(k, arg);
             if (te != 0) { return te; }

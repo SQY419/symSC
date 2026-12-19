@@ -337,6 +337,9 @@ list rmt_d;
 list rmp_ak; list rmp_an; list rmp_ad;
 list rmp_bk; list rmp_bn; list rmp_bd;
 
+var rn_can_n = 0;
+var rn_can_d = 0;
+
 proc rmp_reset {
     delete rmp_start;
     delete rmp_len;
@@ -371,6 +374,17 @@ func rmp_new_var(idx) {
     add code to rmt_k;
     add 1 to rmt_n;
     add 1 to rmt_d;
+    return length(rmp_start);
+}
+
+func rmp_mono_coeff(mk, cn, cd) {
+    if $cn == 0 { return rmp_new_zero(); }
+    rat_norm $cn, $cd;
+    add length(rmt_k) + 1 to rmp_start;
+    add 1 to rmp_len;
+    add $mk to rmt_k;
+    add rn to rmt_n;
+    add rd to rmt_d;
     return length(rmp_start);
 }
 
@@ -578,6 +592,103 @@ func rmp_mul_mono(a, mk, cn, cd) {
     return rmp_mul($a, m);
 }
 
+# -------------------------------------------------------------------------
+# Exact rational-function support for the tower polynomial pool.
+# The rmp pool is multivariate over Q.  GCD/exact division is delegated to
+# the existing sparse multivariate polynomial module (lib/poly.gs) so there
+# is one tested Euclidean engine instead of a second ad-hoc one.
+# -------------------------------------------------------------------------
+
+proc rmp_mp_reset {
+    poly_mv_reset;
+    pv_add "rnt0";
+    pv_add "rnt1";
+    pv_add "rnt2";
+    pv_add "rnt3";
+    delete poly_mono_exp;
+    add 0 to poly_mono_exp;
+    add 0 to poly_mono_exp;
+    add 0 to poly_mono_exp;
+    add 0 to poly_mono_exp;
+    poly_ok = true;
+}
+
+func rmp_to_mp(p) {
+    poly_new;
+    local pid = poly_new;
+    local s = rmp_start[$p];
+    local plen = rmp_len[$p];
+    local i = 0;
+    until i >= plen {
+        local k = rmt_k[s + i];
+        poly_mono_exp[1] = rmp_key_var_deg(k, 0);
+        poly_mono_exp[2] = rmp_key_var_deg(k, 1);
+        poly_mono_exp[3] = rmp_key_var_deg(k, 2);
+        poly_mono_exp[4] = rmp_key_var_deg(k, 3);
+        poly_add_mono pid, rmt_n[s + i], rmt_d[s + i];
+        if poly_ok == false { return 0; }
+        i++;
+    }
+    return pid;
+}
+
+func rmp_from_mp(pid) {
+    local acc = rmp_new_zero();
+    local t = 1;
+    until t > pt_count {
+        if pt_poly[t] == $pid and pt_n[t] != 0 {
+            local k = 0;
+            local pw = 1;
+            local v = 1;
+            until v > 4 {
+                k = k + pt_exp[(t - 1) * 4 + v] * pw;
+                pw = pw * 256;
+                v++;
+            }
+            add length(rmt_k) + 1 to rmp_start;
+            add 1 to rmp_len;
+            add k to rmt_k;
+            add pt_n[t] to rmt_n;
+            add pt_d[t] to rmt_d;
+            local term = length(rmp_start);
+            acc = rmp_add(acc, term, 1);
+            if acc == 0 or poly_ok == false { return 0; }
+        }
+        t++;
+    }
+    return acc;
+}
+
+func rmp_gcd_poly(a, b) {
+    if $a == 0 or $b == 0 { return 0; }
+    if rmp_is_zero($a) == 1 { return $b; }
+    if rmp_is_zero($b) == 1 { return $a; }
+    rmp_mp_reset;
+    local pa = rmp_to_mp($a);
+    if pa == 0 or poly_ok == false { return 0; }
+    local pb = rmp_to_mp($b);
+    if pb == 0 or poly_ok == false { return 0; }
+    poly_gcd pa, pb;
+    local g = poly_gcd;
+    if g == 0 or poly_ok == false { return 0; }
+    return rmp_from_mp(g);
+}
+
+func rmp_exact_div_poly(a, b) {
+    if $a == 0 or $b == 0 { return 0; }
+    if rmp_is_zero($b) == 1 { return 0; }
+    if rmp_is_zero($a) == 1 { return rmp_new_zero(); }
+    rmp_mp_reset;
+    local pa = rmp_to_mp($a);
+    if pa == 0 or poly_ok == false { return 0; }
+    local pb = rmp_to_mp($b);
+    if pb == 0 or poly_ok == false { return 0; }
+    poly_div_exact pa, pb;
+    local q = poly_div_exact;
+    if pdiv_ok == false or q == 0 or poly_ok == false { return 0; }
+    return rmp_from_mp(q);
+}
+
 func rnt_is_e(n) {
     if $n == 0 { return false; }
     if nd_kind[$n] == K.E { return true; }
@@ -751,6 +862,18 @@ func risch_op(op, a, b, c) {
             if rn_sol_n[$b] != 0 { mk_num rn_sol_n[$b], rn_sol_d[$b]; res = mk_num; }
         } elif $a == 6 {
             res = rmp_key_var_deg($b, $c);
+        } elif $a == 7 {
+            local acc7 = rmp_new_zero();
+            local jj7 = 1;
+            until jj7 > length(rn_ans_mk) {
+                if rn_sol_n[jj7] != 0 {
+                    local mm7 = rmp_mono_coeff(rn_ans_mk[jj7], rn_sol_n[jj7], rn_sol_d[jj7]);
+                    acc7 = rmp_add(acc7, mm7, 1);
+                    if acc7 == 0 { res = 0; jj7 = length(rn_ans_mk) + 2; }
+                }
+                jj7 = jj7 + 1;
+            }
+            if acc7 != 0 { res = acc7; }
         }
     } elif $op == 20 {
         if $a == 1 { im_ca_slot = $b; res = $b; }
@@ -796,6 +919,7 @@ func risch_op(op, a, b, c) {
         elif $a == 16 { res = irr_up_scale($b, nd_num[$c], nd_den[$c]); }
         elif $a == 17 { res = irr_up_scale($b, nd_den[$c], nd_num[$c]); }
         elif $a == 19 { if poly_ok { res = 1; } }
+        elif $a == 20 { poly_ok = true; res = 1; }
         else { poly_reset; poly_ok = true; res = 1; }
     } elif $op == 27 {
         if $a == 1 { delete rn_sf_id; delete rn_sf_mult; res = 1; }
@@ -950,6 +1074,32 @@ func risch_op(op, a, b, c) {
         elif $a == 13 { res = irr_build_q_up(); }
         elif $a == 14 { irf_num = $b; irf_den = $c; res = 1; }
         else { if $b == 1 { res = irf_num; } else { res = irf_den; } }
+    } elif $op == 34 {
+        if $a == 1 {
+            if $b == 0 or $c == 0 { res = 0; }
+            else {
+                local g1 = rmp_gcd_poly($b, $c);
+                if g1 == 0 { res = 0; }
+                else {
+                    local nq1 = rmp_exact_div_poly($b, g1);
+                    local dq1 = rmp_exact_div_poly($c, g1);
+                    if nq1 == 0 or dq1 == 0 { res = 0; }
+                    else { rn_can_n = nq1; rn_can_d = dq1; res = 1; }
+                }
+            }
+        } elif $a == 2 { res = rn_can_n; }
+        elif $a == 3 { res = rn_can_d; }
+        elif $a == 4 { res = rmp_gcd_poly($b, $c); }
+        elif $a == 5 { res = rmp_exact_div_poly($b, $c); }
+        elif $a == 6 {
+            local g6 = rmp_gcd_poly($b, $c);
+            if g6 == 0 { res = 0; }
+            else {
+                local q6 = rmp_exact_div_poly($c, g6);
+                if q6 == 0 { res = 0; }
+                else { res = rmp_mul($b, q6); }
+            }
+        }
     }
     if err != "" {
         err = "";

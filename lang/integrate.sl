@@ -1963,9 +1963,11 @@ fn sl_rnt_collect_walk(n, v) {
         if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
         return risch_op(29, 3, 2, n);
     }
-    if (k == K_TAN) {
+    if (k == K_SIN || k == K_COS || k == K_TAN) {
         if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
-        return risch_op(29, 3, 3, n);
+        let ht = sl_rnt_trig_kernel(n);
+        if (ht == 0) { return 0; }
+        return risch_op(29, 3, 3, ht);
     }
     return 0;
 }
@@ -1974,6 +1976,18 @@ fn sl_rnt_collect(e, v) {
     risch_op(29, 1, 0, 0);
     if (sl_rnt_collect_walk(e, v) == 0) { return 0; }
     return risch_op(29, 4, 0, 0);
+}
+
+# Canonical trigonometric kernel: sin(u), cos(u) and tan(u) all become
+# rational functions of the single half-angle generator t = tan(u/2).
+# Keeping one representation avoids adding algebraically dependent kernels
+# such as tan(u) and tan(u/2) for the same input.
+fn sl_rnt_trig_kernel(n) {
+    let k = nk(n);
+    if (k != K_SIN && k != K_COS && k != K_TAN) { return 0; }
+    let h = mkmul(mknum(1, 2), na(n));
+    if (h == 0) { return 0; }
+    return integ_func(K_TAN, h);
 }
 
 fn sl_rnt_ast_to_rat(n, v) {
@@ -2029,6 +2043,35 @@ fn sl_rnt_ast_to_rat(n, v) {
         risch_op(31, 1, rn, rd);
         return 1;
     }
+    if (k == K_SIN || k == K_COS || k == K_TAN) {
+        let ht = sl_rnt_trig_kernel(n);
+        if (ht == 0) { return 0; }
+        let kid = risch_op(29, 5, ht, 0);
+        if (kid <= 0) { return 0; }
+        let tv = risch_op(29, 7, kid, 0);
+        let t2 = risch_op(29, 10, tv, tv);
+        let one = risch_op(29, 8, 1, 1);
+        let den = 0;
+        let num = 0;
+        if (k == K_SIN) {
+            # sin(u) = 2*t / (1 + t^2)
+            num = risch_op(29, 10, risch_op(29, 8, 2, 1), tv);
+            den = risch_op(29, 11, one, t2);
+        } else {
+            if (k == K_COS) {
+                # cos(u) = (1 - t^2) / (1 + t^2)
+                num = risch_op(29, 12, one, t2);
+                den = risch_op(29, 11, one, t2);
+            } else {
+                # tan(u) = 2*t / (1 - t^2)
+                num = risch_op(29, 10, risch_op(29, 8, 2, 1), tv);
+                den = risch_op(29, 12, one, t2);
+            }
+        }
+        if (num == 0 || den == 0 || risch_op(29, 15, den, 0) == 1) { return 0; }
+        risch_op(31, 1, num, den);
+        return 1;
+    }
     return 0;
 }
 
@@ -2059,6 +2102,40 @@ fn sl_rnt_diff_poly(p, max_k) {
 }
 
 fn sl_rn_cancel_monos(n_p, d_p, L) {
+    # Fast path: a monomial denominator can only contribute a monomial
+    # content.  Keep the old cheap cancellation for the common case.
+    if (risch_op(30, 4, d_p, 0) == 1) {
+        let out_n = n_p;
+        let out_d = d_p;
+        let k = 0;
+        let gcd_m = 0;
+        let mult_p = 1;
+        while (k <= L) {
+            let mn = risch_op(30, 2, out_n, k);
+            let md = risch_op(30, 2, out_d, k);
+            let g = mn;
+            if (md < g) { g = md; }
+            gcd_m = gcd_m + g * mult_p;
+            mult_p = mult_p * 256;
+            k = k + 1;
+        }
+        if (gcd_m > 0) {
+            out_n = risch_op(30, 3, out_n, gcd_m);
+            out_d = risch_op(30, 3, out_d, gcd_m);
+        }
+        risch_op(31, 4, out_n, out_d);
+        return 1;
+    }
+    # Full content-free cancellation over the tower polynomial ring.  The
+    # old logic only removed monomial factors; that was the reason a
+    # rational antiderivative with a non-monomial tower denominator could
+    # never be represented.
+    if (risch_op(34, 1, n_p, d_p) == 1) {
+        risch_op(31, 4, risch_op(34, 2, 0, 0), risch_op(34, 3, 0, 0));
+        return 1;
+    }
+    # Fallback: leave the polynomial content in place.  Correctness does not
+    # depend on this cancellation; it only keeps later systems smaller.
     let out_n = n_p;
     let out_d = d_p;
     let k = 0;
@@ -2078,6 +2155,7 @@ fn sl_rn_cancel_monos(n_p, d_p, L) {
         out_d = risch_op(30, 3, out_d, gcd_m);
     }
     risch_op(31, 4, out_n, out_d);
+    risch_op(26, 20, 0, 0);
     return 1;
 }
 
@@ -2120,7 +2198,7 @@ fn sl_rnt_build_dt(v, L) {
             }
         }
         if (risch_op(26, 19, 0, 0) == 0 || risch_op(29, 15, dtd, 0) == 1) { return 0; }
-        sl_rn_cancel_monos(dtn, dtd, L);
+        if (sl_rn_cancel_monos(dtn, dtd, L) == 0) { return 0; }
         risch_op(30, 11, risch_op(31, 5, 0, 0), risch_op(31, 6, 0, 0));
         k = k + 1;
     }
@@ -2143,7 +2221,7 @@ fn sl_rmp_diff_rat(num_p, den_p, L) {
     let rn = risch_op(29, 12, p1, p2);
     let rd = risch_op(29, 10, risch_op(29, 10, dnd, ddd), risch_op(29, 10, den_p, den_p));
     if (risch_op(26, 19, 0, 0) == 0 || risch_op(29, 15, rd, 0) == 1) { return 0; }
-    sl_rn_cancel_monos(rn, rd, L);
+    if (sl_rn_cancel_monos(rn, rd, L) == 0) { return 0; }
     return 1;
 }
 
@@ -2284,11 +2362,201 @@ fn sl_rn_try_skeleton(f_num, f_den, dg, L) {
     return risch_op(28, 5, nrows, n_vars);
 }
 
+fn sl_rn_rmp_to_ast(p, v, L) {
+    let n = risch_op(30, 4, p, 0);
+    let out = 0;
+    let i = 0;
+    while (i < n) {
+        let mk = risch_op(30, 5, p, i);
+        let term = risch_op(30, 6, p, i);
+        let k = 0;
+        while (k <= L) {
+            let e = risch_op(19, 6, mk, k);
+            if (e > 0) {
+                let base = mkvar(v);
+                if (k >= 1) { base = risch_op(19, 2, k, 0); }
+                let pw = base;
+                if (e > 1) { pw = mkpow(base, e); }
+                term = mkmul(term, pw);
+            }
+            k = k + 1;
+        }
+        if (out == 0) { out = term; } else { out = mkadd(out, term); }
+        i = i + 1;
+    }
+    if (out == 0) { return mknum(0, 1); }
+    return out;
+}
+
+fn sl_rn_poly_lcm(a, b) {
+    if (risch_op(29, 15, a, 0) == 1) { return b; }
+    if (risch_op(29, 15, b, 0) == 1) { return a; }
+    let g = risch_op(34, 4, a, b);
+    if (g == 0) { return 0; }
+    let q = risch_op(34, 5, b, g);
+    if (q == 0) { return 0; }
+    return risch_op(29, 10, a, q);
+}
+
+# Generic rational-antiderivative ansatz:
+#   integrate f = N/D, solve for the numerator P of g = P/D.
+# The equation is  P'*D - P*D' = N*D  and is linear in the coefficients
+# of P.  All rational coefficient columns are put over one common
+# polynomial denominator before coefficient matching.  No monomial
+# denominator assumption is made here.
+fn sl_rn_try_rational(f_num, f_den, v, L) {
+    if (risch_op(29, 15, f_den, 0) == 1) { return 0; }
+    let hn0 = risch_op(30, 1, f_num, 0);
+    let hd0 = risch_op(30, 1, f_den, 0);
+    let hn1 = risch_op(30, 1, f_num, 1);
+    let hd1 = risch_op(30, 1, f_den, 1);
+    let hn2 = risch_op(30, 1, f_num, 2);
+    let hd2 = risch_op(30, 1, f_den, 2);
+    let hn3 = risch_op(30, 1, f_num, 3);
+    let hd3 = risch_op(30, 1, f_den, 3);
+    if (hn0 < 0) { hn0 = 0; }
+    if (hd0 < 0) { hd0 = 0; }
+    if (hn1 < 0) { hn1 = 0; }
+    if (hd1 < 0) { hd1 = 0; }
+    if (hn2 < 0) { hn2 = 0; }
+    if (hd2 < 0) { hd2 = 0; }
+    if (hn3 < 0) { hn3 = 0; }
+    if (hd3 < 0) { hd3 = 0; }
+    let hi0 = 0; let hi1 = 0; let hi2 = 0; let hi3 = 0;
+    # x is always present as a hidden factor: differentiating ln(x) or
+    # tan(u) can introduce it even when the reduced numerator and
+    # denominator have x-degree zero.  Always keep a small x bound.
+    hi0 = hn0;
+    if (hd0 > hi0) { hi0 = hd0; }
+    hi0 = hi0 + 2;
+    if (L >= 1 && (hn1 > 0 || hd1 > 0)) {
+        hi1 = hn1;
+        if (hd1 > hi1) { hi1 = hd1; }
+        hi1 = hi1 + 2;
+    }
+    if (L >= 2 && (hn2 > 0 || hd2 > 0)) {
+        hi2 = hn2;
+        if (hd2 > hi2) { hi2 = hd2; }
+        hi2 = hi2 + 2;
+    }
+    if (L >= 3 && (hn3 > 0 || hd3 > 0)) {
+        hi3 = hn3;
+        if (hd3 > hi3) { hi3 = hd3; }
+        hi3 = hi3 + 2;
+    }
+    if (hi0 > 8) { hi0 = 8; }
+    if (hi1 > 8) { hi1 = 8; }
+    if (hi2 > 8) { hi2 = 8; }
+    if (hi3 > 8) { hi3 = 8; }
+    let n_vars = (hi0 + 1) * (hi1 + 1) * (hi2 + 1) * (hi3 + 1);
+    if (n_vars < 1 || n_vars > 64) { return 0; }
+    risch_op(30, 14, 0, 0);
+    let e0 = 0;
+    while (e0 <= hi0) {
+        let e1 = 0;
+        while (e1 <= hi1) {
+            let e2 = 0;
+            while (e2 <= hi2) {
+                let e3 = 0;
+                while (e3 <= hi3) {
+                    risch_op(30, 15, e0 + 256 * e1 + 65536 * e2 + 16777216 * e3, 0);
+                    e3 = e3 + 1;
+                }
+                e2 = e2 + 1;
+            }
+            e1 = e1 + 1;
+        }
+        e0 = e0 + 1;
+    }
+    let j = 1;
+    while (j <= n_vars) {
+        let mj = risch_op(30, 7, risch_op(19, 4, j, 0), 0);
+        if (sl_rmp_diff_rat(mj, f_den, L) == 0) { return 0; }
+        risch_op(30, 16, risch_op(31, 5, 0, 0), risch_op(31, 6, 0, 0));
+        j = j + 1;
+    }
+    let lden = f_den;
+    j = 1;
+    while (j <= n_vars) {
+        lden = sl_rn_poly_lcm(lden, risch_op(30, 18, j, 0));
+        if (lden == 0) { return 0; }
+        j = j + 1;
+    }
+    j = 1;
+    while (j <= n_vars) {
+        let cn = risch_op(30, 17, j, 0);
+        let cd = risch_op(30, 18, j, 0);
+        let q = risch_op(34, 5, lden, cd);
+        if (q == 0) { return 0; }
+        let sc = risch_op(29, 10, cn, q);
+        if (sc == 0) { return 0; }
+        risch_op(30, 19, j, sc);
+        j = j + 1;
+    }
+    let qr = risch_op(34, 5, lden, f_den);
+    if (qr == 0) { return 0; }
+    let rhs = risch_op(29, 10, f_num, qr);
+    if (rhs == 0) { return 0; }
+    j = 1;
+    while (j <= n_vars) {
+        let sc2 = risch_op(30, 17, j, 0);
+        let len2 = risch_op(30, 4, sc2, 0);
+        let i = 0;
+        while (i < len2) {
+            risch_op(30, 20, risch_op(30, 5, sc2, i), 0);
+            i = i + 1;
+        }
+        j = j + 1;
+    }
+    let rlen = risch_op(30, 4, rhs, 0);
+    let i2 = 0;
+    while (i2 < rlen) {
+        risch_op(30, 20, risch_op(30, 5, rhs, i2), 0);
+        i2 = i2 + 1;
+    }
+    let nrows = risch_op(30, 21, 0, 0);
+    if (nrows < 1 || nrows > 200) { return 0; }
+    risch_op(28, 1, nrows, n_vars);
+    j = 1;
+    while (j <= n_vars) {
+        let sc3 = risch_op(30, 17, j, 0);
+        let len3 = risch_op(30, 4, sc3, 0);
+        let i = 0;
+        while (i < len3) {
+            let row = risch_op(30, 20, risch_op(30, 5, sc3, i), 0);
+            risch_op(28, 2, (row - 1) * n_vars + j, risch_op(30, 6, sc3, i));
+            i = i + 1;
+        }
+        j = j + 1;
+    }
+    let i3 = 0;
+    while (i3 < rlen) {
+        let row2 = risch_op(30, 20, risch_op(30, 5, rhs, i3), 0);
+        risch_op(28, 3, row2, risch_op(30, 6, rhs, i3));
+        i3 = i3 + 1;
+    }
+    if (risch_op(28, 5, nrows, n_vars) == 0) { return 0; }
+    let p_rmp = risch_op(19, 7, 0, 0);
+    if (p_rmp == 0) { return 0; }
+    let p_num = p_rmp;
+    let p_den = f_den;
+    if (risch_op(34, 1, p_rmp, f_den) == 1) {
+        p_num = risch_op(34, 2, 0, 0);
+        p_den = risch_op(34, 3, 0, 0);
+    } else {
+        risch_op(26, 20, 0, 0);
+    }
+    let na = sl_rn_rmp_to_ast(p_num, v, L);
+    let da = sl_rn_rmp_to_ast(p_den, v, L);
+    if (na == 0 || da == 0) { return 0; }
+    return integ_simp(integ_div(na, da));
+}
+
 fn sl_risch_transcendental(e, v) {
     let L = sl_rnt_collect(e, v);
     if (L == 0) { return 0; }
     if (sl_rnt_ast_to_rat(e, v) == 0) { return 0; }
-    sl_rn_cancel_monos(risch_op(31, 2, 0, 0), risch_op(31, 3, 0, 0), L);
+    if (sl_rn_cancel_monos(risch_op(31, 2, 0, 0), risch_op(31, 3, 0, 0), L) == 0) { return 0; }
     let f_num = risch_op(31, 5, 0, 0);
     let f_den = risch_op(31, 6, 0, 0);
     risch_op(30, 22, f_num, f_den);
@@ -2340,6 +2608,10 @@ fn sl_risch_transcendental(e, v) {
                 }
             }
         }
+    }
+    if (risch_op(30, 4, f_den, 0) != 1) {
+        let rnr = sl_rn_try_rational(f_num, f_den, v, L);
+        if (rnr != 0) { return rnr; }
     }
     return 0;
 }
@@ -3281,6 +3553,23 @@ fn i(e, v) {
         let erx0 = sl_exp_rat(e, v);
         if (erx0 != 0) {
             return erx0;
+        }
+    }
+    let kpre = nk(e);
+    if (kpre == K_POW && nden(e) == 1) {
+        let bpre = na(e);
+        let kb = nk(bpre);
+        if (nnum(e) == 2 && (kb == K_SIN || kb == K_COS)) {
+            let ts = i_trig_sq(bpre, v);
+            if (ts != 0) { return ts; }
+        }
+        if (kb == K_TAN && nnum(e) >= 1) {
+            let tp = i_tan_pow(bpre, nnum(e), v);
+            if (tp != 0) { return tp; }
+        }
+        if (kb == K_COS && nnum(e) <= -1) {
+            let sp = i_sec_pow(bpre, 0 - nnum(e), v);
+            if (sp != 0) { return sp; }
         }
     }
     let rn1 = sl_risch_integrate(e, v, 1);

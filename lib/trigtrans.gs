@@ -215,3 +215,106 @@ proc tt_apply root, mode {
     tt_fast_even = false;
     tt_apply = vm_alg_run(2, $root, $mode, 0);
 }
+
+# ---------------------------------------------------------------------------
+# Collapse tan(u/2) rational forms back to sin/cos of 2*u when that lowers
+# the number of trigonometric nodes.  This is used by simplify, trigcos and
+# the integration command (never by the explicit halftan transformation).
+# ---------------------------------------------------------------------------
+
+list ttg_stk;
+
+func tt_half_arg(x) {
+    if nd_kind[$x] != K.Mul { return 0; }
+    local a1 = nd_a[$x];
+    local b1 = nd_b[$x];
+    if nd_kind[a1] == K.Num and nd_den[a1] == 2 and abs(nd_num[a1]) == 1 { return 1; }
+    if nd_kind[b1] == K.Num and nd_den[b1] == 2 and abs(nd_num[b1]) == 1 { return 1; }
+    return 0;
+}
+
+func tt_trig_count(root) {
+    if $root == 0 { return 0; }
+    delete ttg_stk;
+    local sp = 1;
+    add $root to ttg_stk;
+    local cnt = 0;
+    until sp == 0 {
+        local n = ttg_stk[sp];
+        sp--;
+        local k = nd_kind[n];
+        if k >= K.Sin and k <= K.Tan { cnt++; }
+        if k == K.Add or k == K.Mul or k == K.PowE or k == K.Cmp {
+            sp++;
+            if sp > length(ttg_stk) { add nd_b[n] to ttg_stk; } else { ttg_stk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif k == K.Pow {
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        }
+    }
+    return cnt;
+}
+
+func tt_has_half_tan(root) {
+    if $root == 0 { return 0; }
+    delete ttg_stk;
+    local sp = 1;
+    add $root to ttg_stk;
+    until sp == 0 {
+        local n = ttg_stk[sp];
+        sp--;
+        local k = nd_kind[n];
+        if k == K.Tan and tt_half_arg(nd_a[n]) == 1 { return 1; }
+        if k == K.Add or k == K.Mul or k == K.PowE or k == K.Cmp {
+            sp++;
+            if sp > length(ttg_stk) { add nd_b[n] to ttg_stk; } else { ttg_stk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif k == K.Pow {
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        }
+    }
+    return 0;
+}
+
+func trig_half_tidy(root) {
+    if $root == 0 or err != "" { return 0; }
+    if tt_has_half_tan($root) == 0 { return 0; }
+    local oc = tt_trig_count($root);
+    local cand = vm_alg_run(2, $root, 10, 0);
+    if cand == 0 or err != "" { err = ""; return 0; }
+    local c7 = vm_alg_run(2, cand, 7, 0);
+    if c7 == 0 or err != "" { err = ""; return 0; }
+    cand = c7;
+    trig_simplify cand;
+    if err == "" and trig_simplify != 0 { cand = trig_simplify; }
+    if err != "" { err = ""; return 0; }
+    expand_expr cand;
+    if err == "" and expand_expr != 0 { cand = expand_expr; }
+    if err != "" { err = ""; return 0; }
+    if tt_has_sym_den(cand) == 1 {
+        combine_fractions cand;
+        if err == "" and combine_fractions != 0 { cand = combine_fractions; }
+        if err != "" { err = ""; return 0; }
+    }
+    rules_simplify cand;
+    if err == "" and rules_simplify != 0 { cand = rules_simplify; }
+    if err != "" { err = ""; return 0; }
+    local c2 = vm_alg_run(2, cand, 2, 0);
+    if c2 == 0 or err != "" { err = ""; return 0; }
+    rules_simplify c2;
+    if err == "" and rules_simplify != 0 { cand = rules_simplify; }
+    if err != "" { err = ""; return 0; }
+    local nc = tt_trig_count(cand);
+    if nc < oc { return cand; }
+    return 0;
+}

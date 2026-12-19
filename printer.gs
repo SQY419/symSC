@@ -1,4 +1,4 @@
-costumes "assets/glyphs/ascii_032.svg" as "space", "assets/glyphs/ascii_033.svg" as "!", "assets/glyphs/ascii_034.svg" as "\"", "assets/glyphs/ascii_035.svg" as "#", "assets/glyphs/ascii_036.svg" as "$", "assets/glyphs/ascii_037.svg" as "%", "assets/glyphs/ascii_038.svg" as "&", "assets/glyphs/ascii_039.svg" as "'", "assets/glyphs/ascii_040.svg" as "(", "assets/glyphs/ascii_041.svg" as ")", "assets/glyphs/ascii_042.svg" as "*", "assets/glyphs/ascii_043.svg" as "+", "assets/glyphs/ascii_044.svg" as ",", "assets/glyphs/ascii_045.svg" as "-", "assets/glyphs/ascii_046.svg" as ".", "assets/glyphs/ascii_047.svg" as "/", "assets/glyphs/ascii_048.svg" as "0", "assets/glyphs/ascii_049.svg" as "1", "assets/glyphs/ascii_050.svg" as "2", "assets/glyphs/ascii_051.svg" as "3", "assets/glyphs/ascii_052.svg" as "4", "assets/glyphs/ascii_053.svg" as "5", "assets/glyphs/ascii_054.svg" as "6", "assets/glyphs/ascii_055.svg" as "7", "assets/glyphs/ascii_056.svg" as "8", "assets/glyphs/ascii_057.svg" as "9", "assets/glyphs/ascii_058.svg" as ":", "assets/glyphs/ascii_059.svg" as ";", "assets/glyphs/ascii_060.svg" as "<", "assets/glyphs/ascii_061.svg" as "=", "assets/glyphs/ascii_062.svg" as ">", "assets/glyphs/ascii_063.svg" as "?", "assets/glyphs/ascii_064.svg" as "@", "assets/glyphs/ascii_065.svg" as "A", "assets/glyphs/ascii_066.svg" as "B", "assets/glyphs/ascii_067.svg" as "C", "assets/glyphs/ascii_068.svg" as "D", "assets/glyphs/ascii_069.svg" as "E", "assets/glyphs/ascii_070.svg" as "F", "assets/glyphs/ascii_071.svg" as "G", "assets/glyphs/ascii_072.svg" as "H", "assets/glyphs/ascii_073.svg" as "I", "assets/glyphs/ascii_074.svg" as "J", "assets/glyphs/ascii_075.svg" as "K", "assets/glyphs/ascii_076.svg" as "L", "assets/glyphs/ascii_077.svg" as "M", "assets/glyphs/ascii_078.svg" as "N", "assets/glyphs/ascii_079.svg" as "O", "assets/glyphs/ascii_080.svg" as "P", "assets/glyphs/ascii_081.svg" as "Q", "assets/glyphs/ascii_082.svg" as "R", "assets/glyphs/ascii_083.svg" as "S", "assets/glyphs/ascii_084.svg" as "T", "assets/glyphs/ascii_085.svg" as "U", "assets/glyphs/ascii_086.svg" as "V", "assets/glyphs/ascii_087.svg" as "W", "assets/glyphs/ascii_088.svg" as "X", "assets/glyphs/ascii_089.svg" as "Y", "assets/glyphs/ascii_090.svg" as "Z", "assets/glyphs/ascii_091.svg" as "[", "assets/glyphs/ascii_092.svg" as "\\", "assets/glyphs/ascii_093.svg" as "]", "assets/glyphs/ascii_094.svg" as "^", "assets/glyphs/ascii_095.svg" as "_", "assets/glyphs/ascii_096.svg" as "`", "assets/glyphs/ascii_097.svg" as "a", "assets/glyphs/ascii_098.svg" as "b", "assets/glyphs/ascii_099.svg" as "c", "assets/glyphs/ascii_100.svg" as "d", "assets/glyphs/ascii_101.svg" as "e", "assets/glyphs/ascii_102.svg" as "f", "assets/glyphs/ascii_103.svg" as "g", "assets/glyphs/ascii_104.svg" as "h", "assets/glyphs/ascii_105.svg" as "i", "assets/glyphs/ascii_106.svg" as "j", "assets/glyphs/ascii_107.svg" as "k", "assets/glyphs/ascii_108.svg" as "l", "assets/glyphs/ascii_109.svg" as "m", "assets/glyphs/ascii_110.svg" as "n", "assets/glyphs/ascii_111.svg" as "o", "assets/glyphs/ascii_112.svg" as "p", "assets/glyphs/ascii_113.svg" as "q", "assets/glyphs/ascii_114.svg" as "r", "assets/glyphs/ascii_115.svg" as "s", "assets/glyphs/ascii_116.svg" as "t", "assets/glyphs/ascii_117.svg" as "u", "assets/glyphs/ascii_118.svg" as "v", "assets/glyphs/ascii_119.svg" as "w", "assets/glyphs/ascii_120.svg" as "x", "assets/glyphs/ascii_121.svg" as "y", "assets/glyphs/ascii_122.svg" as "z", "assets/glyphs/ascii_123.svg" as "{", "assets/glyphs/ascii_124.svg" as "|", "assets/glyphs/ascii_125.svg" as "}", "assets/glyphs/ascii_126.svg" as "~", "assets/glyphs/cdot.svg" as "cdot", "assets/glyphs/pi.svg" as "pi", "assets/glyphs/big_int.svg" as "big_int", "assets/glyphs/parenL2.svg" as "parenL2", "assets/glyphs/parenR2.svg" as "parenR2", "assets/glyphs/parenL3.svg" as "parenL3", "assets/glyphs/parenR3.svg" as "parenR3", "assets/glyphs/sym_sqrt.svg" as "√", "assets/glyphs/sym_int.svg" as "∫", "assets/glyphs/sym_sum.svg" as "Σ", "assets/glyphs/sym_prod.svg" as "∏", "assets/glyphs/sym_inf.svg" as "∞", "assets/glyphs/sym_pi.svg" as "π", "assets/glyphs/sym_partial.svg" as "∂", "assets/glyphs/sym_arrow.svg" as "→", "assets/glyphs/sym_back.svg" as "←", "assets/glyphs/infty.svg" as "infty", "assets/glyphs/complex_i.svg" as "complex_i";
+costumes "assets/glyphs/ascii_032.svg" as "space", "assets/glyphs/ascii_033.svg" as "!", "assets/glyphs/ascii_034.svg" as "\"", "assets/glyphs/ascii_035.svg" as "#", "assets/glyphs/ascii_036.svg" as "$", "assets/glyphs/ascii_037.svg" as "%", "assets/glyphs/ascii_038.svg" as "&", "assets/glyphs/ascii_039.svg" as "'", "assets/glyphs/ascii_040.svg" as "(", "assets/glyphs/ascii_041.svg" as ")", "assets/glyphs/ascii_042.svg" as "*", "assets/glyphs/ascii_043.svg" as "+", "assets/glyphs/ascii_044.svg" as ",", "assets/glyphs/ascii_045.svg" as "-", "assets/glyphs/ascii_046.svg" as ".", "assets/glyphs/ascii_047.svg" as "/", "assets/glyphs/ascii_048.svg" as "0", "assets/glyphs/ascii_049.svg" as "1", "assets/glyphs/ascii_050.svg" as "2", "assets/glyphs/ascii_051.svg" as "3", "assets/glyphs/ascii_052.svg" as "4", "assets/glyphs/ascii_053.svg" as "5", "assets/glyphs/ascii_054.svg" as "6", "assets/glyphs/ascii_055.svg" as "7", "assets/glyphs/ascii_056.svg" as "8", "assets/glyphs/ascii_057.svg" as "9", "assets/glyphs/ascii_058.svg" as ":", "assets/glyphs/ascii_059.svg" as ";", "assets/glyphs/ascii_060.svg" as "<", "assets/glyphs/ascii_061.svg" as "=", "assets/glyphs/ascii_062.svg" as ">", "assets/glyphs/ascii_063.svg" as "?", "assets/glyphs/ascii_064.svg" as "@", "assets/glyphs/ascii_065.svg" as "A", "assets/glyphs/ascii_066.svg" as "B", "assets/glyphs/ascii_067.svg" as "C", "assets/glyphs/ascii_068.svg" as "D", "assets/glyphs/ascii_069.svg" as "E", "assets/glyphs/ascii_070.svg" as "F", "assets/glyphs/ascii_071.svg" as "G", "assets/glyphs/ascii_072.svg" as "H", "assets/glyphs/ascii_073.svg" as "I", "assets/glyphs/ascii_074.svg" as "J", "assets/glyphs/ascii_075.svg" as "K", "assets/glyphs/ascii_076.svg" as "L", "assets/glyphs/ascii_077.svg" as "M", "assets/glyphs/ascii_078.svg" as "N", "assets/glyphs/ascii_079.svg" as "O", "assets/glyphs/ascii_080.svg" as "P", "assets/glyphs/ascii_081.svg" as "Q", "assets/glyphs/ascii_082.svg" as "R", "assets/glyphs/ascii_083.svg" as "S", "assets/glyphs/ascii_084.svg" as "T", "assets/glyphs/ascii_085.svg" as "U", "assets/glyphs/ascii_086.svg" as "V", "assets/glyphs/ascii_087.svg" as "W", "assets/glyphs/ascii_088.svg" as "X", "assets/glyphs/ascii_089.svg" as "Y", "assets/glyphs/ascii_090.svg" as "Z", "assets/glyphs/ascii_091.svg" as "[", "assets/glyphs/ascii_092.svg" as "\\", "assets/glyphs/ascii_093.svg" as "]", "assets/glyphs/ascii_094.svg" as "^", "assets/glyphs/ascii_095.svg" as "_", "assets/glyphs/ascii_096.svg" as "`", "assets/glyphs/ascii_097.svg" as "a", "assets/glyphs/ascii_098.svg" as "b", "assets/glyphs/ascii_099.svg" as "c", "assets/glyphs/ascii_100.svg" as "d", "assets/glyphs/ascii_101.svg" as "e", "assets/glyphs/ascii_102.svg" as "f", "assets/glyphs/ascii_103.svg" as "g", "assets/glyphs/ascii_104.svg" as "h", "assets/glyphs/ascii_105.svg" as "i", "assets/glyphs/ascii_106.svg" as "j", "assets/glyphs/ascii_107.svg" as "k", "assets/glyphs/ascii_108.svg" as "l", "assets/glyphs/ascii_109.svg" as "m", "assets/glyphs/ascii_110.svg" as "n", "assets/glyphs/ascii_111.svg" as "o", "assets/glyphs/ascii_112.svg" as "p", "assets/glyphs/ascii_113.svg" as "q", "assets/glyphs/ascii_114.svg" as "r", "assets/glyphs/ascii_115.svg" as "s", "assets/glyphs/ascii_116.svg" as "t", "assets/glyphs/ascii_117.svg" as "u", "assets/glyphs/ascii_118.svg" as "v", "assets/glyphs/ascii_119.svg" as "w", "assets/glyphs/ascii_120.svg" as "x", "assets/glyphs/ascii_121.svg" as "y", "assets/glyphs/ascii_122.svg" as "z", "assets/glyphs/ascii_123.svg" as "{", "assets/glyphs/ascii_124.svg" as "|", "assets/glyphs/ascii_125.svg" as "}", "assets/glyphs/ascii_126.svg" as "~", "assets/glyphs/cdot.svg" as "cdot", "assets/glyphs/pi.svg" as "pi", "assets/glyphs/big_int.svg" as "big_int", "assets/glyphs/parenL1_5.svg" as "parenL1_5", "assets/glyphs/parenR1_5.svg" as "parenR1_5", "assets/glyphs/parenL2.svg" as "parenL2", "assets/glyphs/parenR2.svg" as "parenR2", "assets/glyphs/parenL2_5.svg" as "parenL2_5", "assets/glyphs/parenR2_5.svg" as "parenR2_5", "assets/glyphs/parenL3.svg" as "parenL3", "assets/glyphs/parenR3.svg" as "parenR3", "assets/glyphs/le.svg" as "≤", "assets/glyphs/ge.svg" as "≥", "assets/glyphs/ne.svg" as "≠", "assets/glyphs/sym_sqrt.svg" as "√", "assets/glyphs/sym_int.svg" as "∫", "assets/glyphs/sym_sum.svg" as "Σ", "assets/glyphs/sym_prod.svg" as "∏", "assets/glyphs/sym_inf.svg" as "∞", "assets/glyphs/sym_pi.svg" as "π", "assets/glyphs/sym_partial.svg" as "∂", "assets/glyphs/sym_arrow.svg" as "→", "assets/glyphs/sym_back.svg" as "←", "assets/glyphs/infty.svg" as "infty", "assets/glyphs/complex_i.svg" as "complex_i";
 
 %include lib/restex
 %include lib/latex
@@ -35,7 +35,7 @@ nowarp proc print_text text, size, x, y {
         local ch = $text[print_idx];
         if ch == " " {
             switch_costume "space";
-        } elif (ch >= "!" and ch <= "~") or (ch in "√∫Σ∏∞π∂→←") {
+        } elif (ch >= "!" and ch <= "~") or (ch in "√∫Σ∏∞π∂→←≤≥≠") {
             switch_costume ch;
         } else {
             switch_costume "?";
@@ -295,9 +295,6 @@ var drag_press_y = 0;
 var drag_scroll0 = 0;
 var drag_dx = 0;
 var drag_dy = 0;
-# Set while one "term_touch" tick is running, so a slow redraw cannot stack a
-# second copy of the state machine.
-var touch_busy = 0;
 
 # Index of the terminal line under a stage y coordinate (0 when none).
 func term_line_at(my) {
@@ -405,7 +402,6 @@ on "app_init" {
         wait 0;
     }
     hide;
-    touch_busy = 0;
     drag_mode = 0;
     drag_line = 0;
     drag_active = 0;
@@ -433,25 +429,22 @@ on "app_init" {
 # ---------------------------------------------------------------------------
 # Terminal touch handling (driven by the stage).
 #
-# The stage's "when stage clicked" hat broadcasts "term_touch" once per frame
-# while the pointer is down, and "term_touch_end" when it is released.  A plain
-# broadcast is intentional: waiting for every frame's pen redraw (broadcast and
-# wait) is what makes dragging lag.  One call below advances the drag state
-# machine by one frame; the drawing stays here because printer.gs owns the
-# glyphs, the pen and the hit tests.
+# The stage's "when stage clicked" hat broadcasts "term_touch" once per press.
+# The frame loop lives in this receiver instead of in the stage hat: Scratch
+# restarts a receiver when the same broadcast arrives again, so broadcasting
+# once per frame would kill an in-flight redraw of a wide formula halfway and
+# leave the drag state stuck.  One call below advances the drag state machine
+# by one frame; the drawing stays here because printer.gs owns the glyphs, the
+# pen and the hit tests.
 # ---------------------------------------------------------------------------
 on "term_touch" {
-    # A redraw can outlast a frame; drop the extra ticks instead of running two
-    # copies of the state machine at once.
-    if touch_busy == 0 {
-        touch_busy = 1;
+    drag_mode = 0;
+    drag_line = 0;
+    drag_active = 0;
+    until not mouse_down() {
         term_touch_poll;
-        touch_busy = 0;
+        wait 0;
     }
-}
-
-on "term_touch_end" {
-    touch_busy = 0;
     drag_mode = 0;
     drag_line = 0;
     drag_active = 0;

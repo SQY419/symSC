@@ -2120,54 +2120,83 @@ proc mk_pow_expr base, e {
         } elif nd_kind[ebase] == K.Num and nd_den[ebase] == 1 and nd_num[ebase] > 1 and nd_kind[eexp] == K.Num and nd_den[eexp] > 1 {
             local q = nd_den[eexp];
             local p = nd_num[eexp];
-            extract_qth nd_num[ebase], q;
-            local out = nq_out;
-            local inside = nq_in;
-            local qq = nq_q;
-            local res = 0;
-            if out != 1 {
-                mk_num out, 1;
-                local ob = mk_num;
-                mk_pow ob, p;
-                res = mk_pow;
-            }
-            if inside != 1 {
-                mk_num inside, 1;
-                local ib = mk_num;
-                mk_num p, qq;
-                local ie = mk_num;
-                local inn = 0;
-                if err == "" and ie != 0 and ib != 0 {
-                    if nd_den[ie] == 1 {
-                        mk_pow ib, nd_num[ie];
-                        inn = mk_pow;
-                    } elif nd_num[ie] == 1 and nd_den[ie] == 2 {
-                        new_func_raw K.Sqrt, ib;
-                        inn = new_func_raw;
+            # Pull the integer part of the exponent out of a numeric base:
+            # 28^(-2/3) -> 28^(-1)*28^(1/3), 28^(4/3) -> 28*28^(1/3).
+            # This keeps denominators radical-free and lets terms with
+            # different-looking powers of the same radicand combine.
+            local kint = floor(p / q);
+            local rpart = p - kint * q;
+            if kint != 0 and abs(kint) <= MAX_EXP and nd_num[ebase] <= 1000000 {
+                mk_pow ebase, kint;
+                local fac = mk_pow;
+                if err != "" or fac == 0 {
+                    mk_pow_expr = 0;
+                } elif rpart == 0 {
+                    mk_pow_expr = fac;
+                } else {
+                    mk_num rpart, q;
+                    local re = mk_num;
+                    mk_pow_expr ebase, re;
+                    local rad = mk_pow_expr;
+                    if err != "" or rad == 0 {
+                        mk_pow_expr = 0;
+                    } elif is_one(rad) {
+                        mk_pow_expr = fac;
                     } else {
-                        inn = new_node(K.PowE, ib, ie, 0, 1, "");
-                        if inn != 0 {
-                            nd_sig[inn] = "Q(" & nd_sig[ib] & "," & nd_sig[ie] & ")";
-                            nd_deg[inn] = 0;
-                        }
+                        mk_mul fac, rad;
+                        mk_pow_expr = mk_mul;
                     }
                 }
-                if err != "" or inn == 0 {
-                    res = 0;
-                } elif res == 0 {
-                    res = inn;
-                } else {
-                    mk_mul res, inn;
-                    res = mk_mul;
-                }
-            }
-            if err != "" {
-                mk_pow_expr = 0;
-            } elif res == 0 {
-                mk_num 1, 1;
-                mk_pow_expr = mk_num;
             } else {
-                mk_pow_expr = res;
+                extract_qth nd_num[ebase], q;
+                local out = nq_out;
+                local inside = nq_in;
+                local qq = nq_q;
+                local res = 0;
+                if out != 1 {
+                    mk_num out, 1;
+                    local ob = mk_num;
+                    mk_pow ob, p;
+                    res = mk_pow;
+                }
+                if inside != 1 {
+                    mk_num inside, 1;
+                    local ib = mk_num;
+                    mk_num p, qq;
+                    local ie = mk_num;
+                    local inn = 0;
+                    if err == "" and ie != 0 and ib != 0 {
+                        if nd_den[ie] == 1 {
+                            mk_pow ib, nd_num[ie];
+                            inn = mk_pow;
+                        } elif nd_num[ie] == 1 and nd_den[ie] == 2 {
+                            new_func_raw K.Sqrt, ib;
+                            inn = new_func_raw;
+                        } else {
+                            inn = new_node(K.PowE, ib, ie, 0, 1, "");
+                            if inn != 0 {
+                                nd_sig[inn] = "Q(" & nd_sig[ib] & "," & nd_sig[ie] & ")";
+                                nd_deg[inn] = 0;
+                            }
+                        }
+                    }
+                    if err != "" or inn == 0 {
+                        res = 0;
+                    } elif res == 0 {
+                        res = inn;
+                    } else {
+                        mk_mul res, inn;
+                        res = mk_mul;
+                    }
+                }
+                if err != "" {
+                    mk_pow_expr = 0;
+                } elif res == 0 {
+                    mk_num 1, 1;
+                    mk_pow_expr = mk_num;
+                } else {
+                    mk_pow_expr = res;
+                }
             }
         } elif nd_kind[ebase] == K.Num and nd_den[ebase] == 1 and nd_num[ebase] > 1 {
             # Pull a square base out, so 4^e becomes 2^(2e).  This is a

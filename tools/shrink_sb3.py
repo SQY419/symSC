@@ -2095,8 +2095,13 @@ def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peep
                 if nb.get("fields") == {}:
                     nb.pop("fields", None)
                 if not no_peephole:
-                    nb.pop("x", None)
-                    nb.pop("y", None)
+                    # Keep the compiler's top-level layout.  Removing x/y
+                    # makes every script land at (0, 0) in the Scratch
+                    # editor, which is technically valid but unreadable.
+                    # Non-topLevel scripts do not use x/y anyway.
+                    if nb.get("topLevel") is not True:
+                        nb.pop("x", None)
+                        nb.pop("y", None)
                     flds = nb.get("fields")
                     if isinstance(flds, dict):
                         nflds = {}

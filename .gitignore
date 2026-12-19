@@ -1,6 +1,7 @@
 # Generated Scratch artifacts that are rebuilt by tests/build.sh
 /cas.sb3
 /tests/tests.sb3
+/tests/tests-readable.sb3
 /tests/bench.sb3
 /tests/bench_project/
 /tests/node_modules/
@@ -36,4 +37,5 @@ Thumbs.db
 
 # Build output (rebuilt by build-symsc.sh)
 /symSC.sb3
+/symSC-readable.sb3
 /webdemo/node_modules/

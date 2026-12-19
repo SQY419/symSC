@@ -725,3 +725,190 @@ func frn_apply(m) {
     if err != "" { err = ""; return out; }
     return mk_mul;
 }
+
+# ---- recursive tidy-up for nested subexpressions --------------------------
+# `combine_fractions` and `combine_powers` intentionally work on the top
+# level only.  A result such as ln((x^2)/(d) + (x)/(d) + 1/(d)) or an
+# expanded polynomial containing a^(2/3)*a^(2/3) therefore keeps its
+# unsimplified pieces: there is no top-level fraction/product for the
+# existing passes to see.
+#
+# The walk below rebuilds the tree bottom-up and, at every node, does two
+# limited local rewrites:
+#   * Add: merge terms whose denominators are already identical, without
+#     computing an LCM or expanding anything;
+#   * Mul: merge repeated bases, including rational powers.
+# It never expands brackets, so it is safe to run inside function arguments.
+
+list fn_val;
+list fn_node;
+list fn_state;
+var fn_sp = 0;
+list fn_keep;
+list fn_g_den;
+list fn_g_num;
+list fn_g_cnt;
+list fn_g_first;
+
+func fn_merge_same_den(root) {
+    fn_merge_same_den = 0;
+    if $root == 0 or nd_kind[$root] != K.Add or err != "" { return 0; }
+    fa_push_terms $root;
+    delete fn_keep;
+    delete fn_g_den;
+    delete fn_g_num;
+    delete fn_g_cnt;
+    delete fn_g_first;
+    local merged = false;
+    local i = 1;
+    until i > length(fa_terms) or err != "" {
+        local t = fa_terms[i];
+        tf_split t;
+        local n0 = tf_num;
+        local d0 = tf_den;
+        if is_one(d0) {
+            add t to fn_keep;
+        } else {
+            local g = 1;
+            until g > length(fn_g_den) or nd_sig[fn_g_den[g]] == nd_sig[d0] { g++; }
+            if g <= length(fn_g_den) {
+                mk_add fn_g_num[g], n0;
+                fn_g_num[g] = mk_add;
+                fn_g_cnt[g] = fn_g_cnt[g] + 1;
+                merged = true;
+            } else {
+                add d0 to fn_g_den;
+                add n0 to fn_g_num;
+                add 1 to fn_g_cnt;
+                add t to fn_g_first;
+            }
+        }
+        i++;
+    }
+    if err != "" { err = ""; return 0; }
+    if merged == false { return 0; }
+    local out = 0;
+    i = 1;
+    until i > length(fn_keep) or err != "" {
+        if out == 0 {
+            out = fn_keep[i];
+        } else {
+            mk_add out, fn_keep[i];
+            out = mk_add;
+        }
+        i++;
+    }
+    i = 1;
+    until i > length(fn_g_den) or err != "" {
+        local term = 0;
+        if fn_g_cnt[i] == 1 {
+            term = fn_g_first[i];
+        } else {
+            mk_pow fn_g_den[i], -1;
+            local inv = mk_pow;
+            mk_mul fn_g_num[i], inv;
+            term = mk_mul;
+        }
+        if out == 0 {
+            out = term;
+        } else {
+            mk_add out, term;
+            out = mk_add;
+        }
+        i++;
+    }
+    if err != "" { err = ""; return 0; }
+    return out;
+}
+
+proc fn_tidy_nested root {
+    fn_tidy_nested = 0;
+    if $root == 0 or err != "" { return 0; }
+    delete fn_val;
+    local i = 1;
+    local base_count = node_count;
+    until i > base_count { add 0 to fn_val; i++; }
+    delete fn_node;
+    delete fn_state;
+    fn_sp = 0;
+    fn_sp++;
+    add $root to fn_node;
+    add 0 to fn_state;
+    until fn_sp == 0 or err != "" {
+        local n = fn_node[fn_sp];
+        local st = fn_state[fn_sp];
+        fn_sp--;
+        if st == 0 {
+            fn_sp++;
+            if fn_sp > length(fn_node) {
+                add n to fn_node;
+                add 1 to fn_state;
+            } else {
+                fn_node[fn_sp] = n;
+                fn_state[fn_sp] = 1;
+            }
+            local k0 = nd_kind[n];
+            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE or k0 == K.Cmp {
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_b[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_b[n]; fn_state[fn_sp] = 0; }
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_a[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_a[n]; fn_state[fn_sp] = 0; }
+            } elif k0 == K.Pow {
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_a[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_a[n]; fn_state[fn_sp] = 0; }
+            } elif (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Sgn or k0 == K.Approx or k0 == K.Unknown {
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_a[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_a[n]; fn_state[fn_sp] = 0; }
+            }
+        } else {
+            local k = nd_kind[n];
+            local r = n;
+            if k == K.Add {
+                mk_add fn_val[nd_a[n]], fn_val[nd_b[n]];
+                r = mk_add;
+                if err == "" and r != 0 {
+                    local mn = fn_merge_same_den(r);
+                    if err == "" and mn != 0 { r = mn; }
+                }
+            } elif k == K.Mul {
+                mk_mul fn_val[nd_a[n]], fn_val[nd_b[n]];
+                r = mk_mul;
+                if err == "" and r != 0 {
+                    combine_powers r;
+                    local cp = combine_powers;
+                    if err == "" and cp != 0 { r = cp; }
+                }
+            } elif k == K.Pow {
+                mk_pow fn_val[nd_a[n]], nd_num[n];
+                r = mk_pow;
+            } elif k == K.PowE {
+                mk_pow_expr fn_val[nd_a[n]], fn_val[nd_b[n]];
+                r = mk_pow_expr;
+            } elif k == K.Cmp {
+                if fn_val[nd_a[n]] == nd_a[n] and fn_val[nd_b[n]] == nd_b[n] {
+                    r = n;
+                } else {
+                    mk_cmp fn_val[nd_a[n]], fn_val[nd_b[n]], nd_num[n];
+                    r = mk_cmp;
+                }
+            } elif k == K.Unknown {
+                mk_genfunc nd_txt[n], fn_val[nd_a[n]];
+                r = mk_genfunc;
+            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
+                mk_func k, fn_val[nd_a[n]];
+                r = mk_func;
+            }
+            if err != "" { fn_tidy_nested = 0; return 0; }
+            fn_val[n] = r;
+        }
+    }
+    if err != "" {
+        fn_tidy_nested = 0;
+    } else {
+        fn_tidy_nested = fn_val[$root];
+    }
+}

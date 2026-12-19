@@ -19,9 +19,15 @@ python3 tools/set_glyph_rotation.py symSC.sb3
 python3 tools/stage_click_hat.py symSC.sb3
 STAMP="$(TZ="${BUILD_TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M:%S')"
 python3 tools/stamp_build.py symSC.sb3 "$STAMP"
+cp -f symSC.sb3 symSC-readable.sb3
 "$GOBOSCRIPT" build tests/project -o tests/tests.sb3
+cp -f tests/tests.sb3 tests/tests-readable.sb3
 python3 tools/shrink_sb3.py symSC.sb3
 python3 tools/shrink_sb3.py tests/tests.sb3
+python3 tools/shrink_sb3.py --no-mangle symSC-readable.sb3
+python3 tools/shrink_sb3.py --no-mangle tests/tests-readable.sb3
+python3 tools/layout_columns.py symSC-readable.sb3
+python3 tools/layout_columns.py tests/tests-readable.sb3
 node tests/run_vm.js tests/tests.sb3 tests/project/cases.txt tests/expected.txt
 node tests/ui_smoke.js symSC.sb3
 node tests/ui_api_smoke.js symSC.sb3

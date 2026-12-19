@@ -339,6 +339,57 @@ proc rt_parse_atom {
             rt_new RT_CI, 0, 0, 0, 0;
             return 0;
         }
+        # Relation symbols.  The LaTeX writer emits \le, \ge and \ne; accept
+        # the longer spellings too.  Longest match first so \leq/\geq/\neq are
+        # not read as \le/\ge/\ne followed by a stray letter.
+        if rt_starts("\\leq") {
+            rt_adv 4;
+            rt_new RT_TEXT, "≤", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\le") {
+            rt_adv 3;
+            rt_new RT_TEXT, "≤", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\geq") {
+            rt_adv 4;
+            rt_new RT_TEXT, "≥", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\ge") {
+            rt_adv 3;
+            rt_new RT_TEXT, "≥", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\neq") {
+            rt_adv 4;
+            rt_new RT_TEXT, "≠", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\ne") {
+            rt_adv 3;
+            rt_new RT_TEXT, "≠", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\lt") {
+            rt_adv 3;
+            rt_new RT_TEXT, "<", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
+        if rt_starts("\\gt") {
+            rt_adv 3;
+            rt_new RT_TEXT, ">", 0, 0, 0;
+            rt_estw[rt_ret] = rt_size * 0.2;
+            return 0;
+        }
         # unknown command: render its name as text
         rt_adv 1;
         local word = "";
@@ -447,7 +498,7 @@ proc rt_script_base base, row {
 # see them.
 func rt_char_class(ch) {
     if $ch == "+" or $ch == "-" { return RC_BIN; }
-    if $ch == "=" or $ch == "<" or $ch == ">" { return RC_REL; }
+    if $ch == "=" or $ch == "<" or $ch == ">" or $ch == "≤" or $ch == "≥" or $ch == "≠" { return RC_REL; }
     if $ch == "," or $ch == ";" { return RC_PUNCT; }
     if $ch == "(" or $ch == "[" { return RC_OPEN; }
     if $ch == ")" or $ch == "]" { return RC_CLOSE; }
@@ -945,12 +996,15 @@ var rt_paren_boxh = 45.344;
 var rt_paren_inkdx = 1.38;
 
 # How many glyph heights the parenthesis should span: 1 = plain glyph,
-# 2/3 = the tall costumes, 0 = taller than that (drawn with the pen).
+# 1.5/2/2.5/3 = the tall costumes, 0 = taller than that (drawn with the pen).
 func rt_paren_k(ch, sz) {
-    # Thresholds tuned so single-line keeps 1x, single superscript through single-level
-    # fraction stays on uniform 2x parenL2/parenR2, and double fractions use 3x.
+    # Thresholds are 0.54 * k * size so the chosen costume is stamped close to
+    # its nominal size; the intermediate 1.5x / 2.5x costumes keep the glyph
+    # from being shrunk too far (which made wide formulas look narrow/small).
     if $ch <= $sz * 0.44 { return 1; }
+    if $ch <= $sz * 0.81 { return 1.5; }
     if $ch <= $sz * 1.08 { return 2; }
+    if $ch <= $sz * 1.35 { return 2.5; }
     if $ch <= $sz * 1.62 { return 3; }
     return 0;
 }
@@ -1076,7 +1130,11 @@ proc rt_layout id, size {
         local es = $size * 0.68;
         if es < rt_root_size * 0.45 { es = rt_root_size * 0.45; }
         rt_layout rt_b[$id], es;
-        rt_w[$id] = rt_w[rt_a[$id]] + rt_w[rt_b[$id]] * rt_script_ov(rt_a[$id]);
+        # The script is drawn at rt_w[base] * overlap, so the node width must
+        # account for that same tuck.  Using base + script * overlap instead
+        # made a long subscript overhang its own width and collide with the
+        # following parenthesis.
+        rt_w[$id] = rt_w[rt_a[$id]] * rt_script_ov(rt_a[$id]) + rt_w[rt_b[$id]];
         rt_up[$id] = rt_up[rt_a[$id]];
         rt_dn[$id] = rt_dn[rt_a[$id]];
         local isbig = false;
@@ -1096,7 +1154,7 @@ proc rt_layout id, size {
         local es = $size * 0.68;
         if es < rt_root_size * 0.45 { es = rt_root_size * 0.45; }
         rt_layout rt_b[$id], es;
-        rt_w[$id] = rt_w[rt_a[$id]] + rt_w[rt_b[$id]] * rt_script_ov(rt_a[$id]);
+        rt_w[$id] = rt_w[rt_a[$id]] * rt_script_ov(rt_a[$id]) + rt_w[rt_b[$id]];
         rt_up[$id] = rt_up[rt_a[$id]];
         rt_dn[$id] = rt_dn[rt_a[$id]];
         local isbig2 = false;
@@ -1113,13 +1171,13 @@ proc rt_layout id, size {
         }
     } elif k == RT_PAREN {
         rt_layout rt_a[$id], $size;
-        # Tall parentheses keep the glyph shape: 2x / 3x costumes, pen beyond.
+        # Tall parentheses keep the glyph shape: 1.5x - 3x costumes, pen beyond.
         local pch = rt_up[rt_a[$id]] + rt_dn[rt_a[$id]];
         local pk = 1;
         if rt_txt[$id] == "(" or rt_txt[$id] == ")" {
             pk = rt_paren_k(pch, $size);
         }
-        if pk >= 2 {
+        if pk > 1 {
             rt_w[$id] = rt_w[rt_a[$id]] + $size * 0.44;
             rt_up[$id] = rt_up[rt_a[$id]] + $size * 0.03;
             rt_dn[$id] = rt_dn[rt_a[$id]] + $size * 0.03;
@@ -1276,13 +1334,13 @@ proc rt_est_widths root {
             } elif k == RT_SUP {
                 if rt_kind[rt_a[id]] == RT_SUB or rt_kind[rt_a[id]] == RT_SUP {
                     if rt_kind[rt_a[rt_a[id]]] == RT_BIGOP { rt_ew[id] = rt_w[id]; }
-                    else { rt_ew[id] = rt_ew[rt_a[id]] + rt_ew[rt_b[id]] * rt_script_ov(rt_a[id]); }
-                } else { rt_ew[id] = rt_ew[rt_a[id]] + rt_ew[rt_b[id]] * rt_script_ov(rt_a[id]); }
+                    else { rt_ew[id] = rt_ew[rt_a[id]] * rt_script_ov(rt_a[id]) + rt_ew[rt_b[id]]; }
+                } else { rt_ew[id] = rt_ew[rt_a[id]] * rt_script_ov(rt_a[id]) + rt_ew[rt_b[id]]; }
             } elif k == RT_SUB {
                 if rt_kind[rt_a[id]] == RT_SUB or rt_kind[rt_a[id]] == RT_SUP {
                     if rt_kind[rt_a[rt_a[id]]] == RT_BIGOP { rt_ew[id] = rt_w[id]; }
-                    else { rt_ew[id] = rt_ew[rt_a[id]] + rt_ew[rt_b[id]] * rt_script_ov(rt_a[id]); }
-                } else { rt_ew[id] = rt_ew[rt_a[id]] + rt_ew[rt_b[id]] * rt_script_ov(rt_a[id]); }
+                    else { rt_ew[id] = rt_ew[rt_a[id]] * rt_script_ov(rt_a[id]) + rt_ew[rt_b[id]]; }
+                } else { rt_ew[id] = rt_ew[rt_a[id]] * rt_script_ov(rt_a[id]) + rt_ew[rt_b[id]]; }
             } elif k == RT_PAREN {
                 if rt_up[rt_a[id]] + rt_dn[rt_a[id]] > sz {
                     rt_ew[id] = rt_ew[rt_a[id]] + sz * 0.48;
@@ -1585,6 +1643,14 @@ proc rt_draw id, x, base, style {
                 ey = rt_up[rt_a[rt_a[$id]]] - rt_up[rt_b[$id]];
             }
         }
+        # The upper limit of a definite integral also reads too far right at
+        # the default big-operator edge; move it left by 0.8 character cells
+        # (one cell is size / 5 = 0.2 * size).
+        local ubop = rt_a[$id];
+        if rt_kind[ubop] == RT_SUB or rt_kind[ubop] == RT_SUP { ubop = rt_a[ubop]; }
+        if rt_kind[ubop] == RT_BIGOP and rt_txt[ubop] == "int" {
+            ex -= rt_sz[ubop] * 0.16;
+        }
         rt_draw rt_b[$id], ex, $base + ey, $style;
     } elif k == RT_SUB {
         rt_draw rt_a[$id], $x, $base, $style;
@@ -1610,21 +1676,34 @@ proc rt_draw id, x, base, style {
         local pch = rt_up[rt_a[$id]] + rt_dn[rt_a[$id]];
         local pk = 1;
         if rt_txt[$id] == "(" or rt_txt[$id] == ")" { pk = rt_paren_k(pch, rt_sz[$id]); }
-        if pk >= 2 {
+        if pk > 1 {
             rt_draw rt_a[$id], $x + rt_sz[$id] * 0.22, $base, $style;
             if rt_ghost == 0 {
                 local body_h = rt_up[rt_a[$id]] + rt_dn[rt_a[$id]];
                 pk = rt_paren_k(body_h, rt_sz[$id]);
-                # Match line-box height against SVG costume box height (rt_paren_boxh),
-                # eliminating the 1.56x box-vs-ink bloat while keeping a 1.5x ink floor for 2x superscripts.
-                local pp = body_h * 100 / (rt_paren_boxh * pk);
-                if pk == 2 and pp < rt_sz[$id] * 0.75 { pp = rt_sz[$id] * 0.75; }
+                # Match the visible ink height of the costume (rt_paren_inkh
+                # per k) against the line box.  Using the costume box height
+                # (45.344) here made the drawn glyphs only ~64% of the line
+                # box, which read as clearly too small next to fractions and
+                # superscripts.  The floor keeps the smallest tall glyphs from
+                # shrinking below a readable stamp size.
+                local pp = body_h * 100 / (rt_paren_inkh * pk);
+                if pp < rt_sz[$id] * 0.75 { pp = rt_sz[$id] * 0.75; }
                 local cy = $base + (rt_up[$id] - rt_dn[$id]) / 2;
                 local bx = $x + rt_sz[$id] * 0.11 - rt_paren_inkdx * pp / 100;
                 local bxr = $x + rt_w[$id] - rt_sz[$id] * 0.11 + rt_paren_inkdx * pp / 100;
                 local cl = "parenL2";
                 local cr = "parenR2";
-                if pk == 3 { cl = "parenL3"; cr = "parenR3"; }
+                if pk == 1.5 {
+                    cl = "parenL1_5";
+                    cr = "parenR1_5";
+                } elif pk == 2.5 {
+                    cl = "parenL2_5";
+                    cr = "parenR2_5";
+                } elif pk == 3 {
+                    cl = "parenL3";
+                    cr = "parenR3";
+                }
                 if rt_txt[$id] == "[" {
                     cl = "parenL2";
                 } else {

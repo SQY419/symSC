@@ -508,9 +508,14 @@ func cx_approx_part(p) {
 }
 
 func cx_approx_node(root) {
-    local z = cx_normalize($root);
-    if z == 0 or err != "" { return 0; }
-    cx_pair z;
+    local z = $root;
+    if z == 0 { return 0; }
+    specfunc_fold_gamma_nodes z;
+    if err == "" and specfunc_fold_gamma_nodes != 0 { z = specfunc_fold_gamma_nodes; }
+    if err != "" { return 0; }
+    local zn = cx_normalize(z);
+    if zn == 0 or err != "" { return 0; }
+    cx_pair zn;
     if cx_pok == false { return 0; }
     local ra = cx_approx_part(cx_pr);
     if ra == -1 { return 0; }

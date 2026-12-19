@@ -221,11 +221,11 @@ proc specfunc_make nm, ch {
             } elif is_int_node($ch) {
                 if is_big($ch) {
                     local bt = bi_norm(nd_txt[$ch]);
-                    if ("#" & bt) == "#0" or (length(bt) > 0 and bt[1] == "-") { set_err "gamma 的定义域错误"; } else { set_err "阶乘参数过大"; }
-                    specfunc_make = 0;
-                } elif nd_num[$ch] <= 0 { set_err "gamma 的定义域错误"; specfunc_make = 0; }
+                    if ("#" & bt) == "#0" or (length(bt) > 0 and bt[1] == "-") { mk_undef; specfunc_make = mk_undef; }
+                    else { set_err "阶乘参数过大"; specfunc_make = 0; }
+                } elif nd_num[$ch] <= 0 { mk_undef; specfunc_make = mk_undef; }
                 else { specfunc_make = specfunc_fact_int(nd_num[$ch] - 1); }
-            } elif ck == K.Num and nd_den[$ch] == 2 and abs(nd_num[$ch]) <= 81 {
+            } elif ck == K.Num and nd_den[$ch] == 2 and abs(nd_num[$ch]) <= 2001 {
                 specfunc_make = specfunc_gamma_half(nd_num[$ch]);
             } else { specfunc_raw "gamma", $ch; specfunc_make = specfunc_raw; }
         } elif k == "#floor" or k == "#ceil" {
@@ -330,6 +330,156 @@ func specfunc_gamma_float(x) {
         return 0;
     }
     return res;
+}
+
+# ---- complex gamma (numeric, using the same Lanczos coefficients) --------
+# The real evaluator above is complemented by a direct double-precision
+# complex implementation for `approx(gamma(z))` with non-real z.  The
+# reflection region is handled by shifting with
+#   Gamma(z) = Gamma(z+N) / (z*(z+1)*...*(z+N-1)),
+# so the Lanczos series is only ever evaluated with Re(z+N) >= 0.5.
+
+var spc_r = 0;
+var spc_i = 0;
+var spc_ok = true;
+var spc_gok = false;
+var spc_pole = false;
+var spc_gr = 0;
+var spc_gi = 0;
+
+list spc_lanczos = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 0.0000099843695780195716, 0.00000015056327351493116];
+
+func spc_atan2(y, x) {
+    local pi = 3.141592653589793;
+    if $x > 0 {
+        return atan($y / $x) * pi / 180;
+    }
+    if $x < 0 {
+        if $y >= 0 {
+            return atan($y / $x) * pi / 180 + pi;
+        }
+        return atan($y / $x) * pi / 180 - pi;
+    }
+    if $y > 0 { return pi / 2; }
+    if $y < 0 { return 0 - pi / 2; }
+    return 0;
+}
+
+proc spc_mul ar, ai, br, bi {
+    spc_r = $ar * $br - $ai * $bi;
+    spc_i = $ar * $bi + $ai * $br;
+}
+
+proc spc_div ar, ai, br, bi {
+    local den = $br * $br + $bi * $bi;
+    if den == 0 {
+        spc_ok = false;
+        spc_r = 0;
+        spc_i = 0;
+    } else {
+        spc_r = ($ar * $br + $ai * $bi) / den;
+        spc_i = ($ai * $br - $ar * $bi) / den;
+    }
+}
+
+proc spc_ln ar, ai {
+    local d = $ar * $ar + $ai * $ai;
+    if d <= 0 or not is_finite_num(d) {
+        spc_ok = false;
+        spc_r = 0;
+        spc_i = 0;
+    } else {
+        spc_r = 0.5 * ln(d);
+        spc_i = spc_atan2($ai, $ar);
+    }
+}
+
+proc spc_exp ar, ai {
+    local m = antiln($ar);
+    local deg = $ai * 57.29577951308232;
+    spc_r = m * cos(deg);
+    spc_i = m * sin(deg);
+    if not is_finite_num(spc_r) or not is_finite_num(spc_i) {
+        spc_ok = false;
+    }
+}
+
+proc specfunc_gamma_complex zr, zi {
+    spc_gok = false;
+    spc_pole = false;
+    spc_ok = true;
+    spc_gr = 0;
+    spc_gi = 0;
+    if not is_finite_num($zr) or not is_finite_num($zi) {
+        return 0;
+    }
+    if $zi == 0 and $zr <= 0 and $zr == floor($zr) {
+        spc_pole = true;
+        return 0;
+    }
+    local nshift = 0;
+    if $zr < 0.5 {
+        nshift = floor(0.5 - $zr) + 1;
+    }
+    if nshift > 10000 {
+        return 0;
+    }
+    local xr = $zr + nshift;
+    local xi = $zi;
+    # A(z) = c0 + sum_{k=1..8} c_k / (z + k - 1)
+    local ar = spc_lanczos[1];
+    local ai = 0;
+    local j = 1;
+    until j > 8 or spc_ok == false {
+        spc_div spc_lanczos[j + 1], 0, xr + j - 1, xi;
+        if spc_ok {
+            ar += spc_r;
+            ai += spc_i;
+        }
+        j++;
+    }
+    if spc_ok == false { return 0; }
+    local tr = xr + 6.5;
+    local ti = xi;
+    spc_ln tr, ti;
+    if spc_ok == false { return 0; }
+    local lr = spc_r;
+    local li = spc_i;
+    spc_mul xr - 0.5, xi, lr, li;
+    local pr = spc_r - tr;
+    local pi = spc_i - ti;
+    spc_ln ar, ai;
+    if spc_ok == false { return 0; }
+    pr += spc_r + 0.91893853320467274;
+    pi += spc_i;
+    spc_exp pr, pi;
+    if spc_ok == false { return 0; }
+    local gr = spc_r;
+    local gi = spc_i;
+    if nshift > 0 {
+        local prd_r = 1;
+        local prd_i = 0;
+        j = 0;
+        until j >= nshift or spc_ok == false {
+            spc_mul prd_r, prd_i, $zr + j, $zi;
+            prd_r = spc_r;
+            prd_i = spc_i;
+            j++;
+        }
+        if spc_ok == false { return 0; }
+        spc_div gr, gi, prd_r, prd_i;
+        if spc_ok == false {
+            if prd_r == 0 and prd_i == 0 { spc_pole = true; }
+            return 0;
+        }
+        gr = spc_r;
+        gi = spc_i;
+    }
+    if not is_finite_num(gr) or not is_finite_num(gi) { return 0; }
+    spc_gok = true;
+    spc_gr = gr;
+    spc_gi = gi;
+    return 1;
 }
 
 func specfunc_eval_float(nm, x) {
@@ -558,6 +708,133 @@ proc la_eval_cx n {
             }
         }
         err = se;
+    }
+}
+
+# Replace constant complex gamma nodes by their numeric value before a
+# complex approximation.  This is deliberately limited to `approx`: ordinary
+# `gamma(i)` keeps its symbolic form.
+func specfunc_fold_gamma_leaf(ch) {
+    if $ch == 0 { return 0; }
+    if cx_needs($ch) == false { return 0; }
+    la_eval_cx $ch;
+    if la_cx_ok == false { return 0; }
+    local zr = la_cx_r;
+    local zi = la_cx_i;
+    specfunc_gamma_complex zr, zi;
+    if spc_pole {
+        mk_undef;
+        return mk_undef;
+    }
+    if spc_gok == false { return 0; }
+    local rr = spc_gr;
+    local ii = spc_gi;
+    local rn = 0;
+    if rr == 0 {
+        mk_num 0, 1;
+        rn = mk_num;
+    } else {
+        rn = new_float(rr);
+    }
+    if err != "" { err = ""; return 0; }
+    if ii == 0 { return rn; }
+    local inode = new_float(ii);
+    if err != "" { err = ""; return 0; }
+    return cx_build(rn, inode);
+}
+
+list sfg_val;
+list sfg_node;
+list sfg_state;
+var sfg_sp = 0;
+
+proc specfunc_fold_gamma_nodes root {
+    specfunc_fold_gamma_nodes = 0;
+    if $root == 0 or err != "" { return 0; }
+    delete sfg_val;
+    local i = 1;
+    local base_count = node_count;
+    until i > base_count { add 0 to sfg_val; i++; }
+    delete sfg_node;
+    delete sfg_state;
+    sfg_sp = 0;
+    sfg_sp++;
+    add $root to sfg_node;
+    add 0 to sfg_state;
+    until sfg_sp == 0 or err != "" {
+        local n = sfg_node[sfg_sp];
+        local st = sfg_state[sfg_sp];
+        sfg_sp--;
+        if st == 0 {
+            sfg_sp++;
+            if sfg_sp > length(sfg_node) {
+                add n to sfg_node;
+                add 1 to sfg_state;
+            } else {
+                sfg_node[sfg_sp] = n;
+                sfg_state[sfg_sp] = 1;
+            }
+            local k0 = nd_kind[n];
+            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE or k0 == K.Cmp {
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_b[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_b[n]; sfg_state[sfg_sp] = 0; }
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
+            } elif k0 == K.Pow {
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
+            } elif (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Sgn or k0 == K.Approx or k0 == K.Unknown {
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
+            }
+        } else {
+            local k = nd_kind[n];
+            local r = n;
+            if k == K.Add {
+                mk_add sfg_val[nd_a[n]], sfg_val[nd_b[n]];
+                r = mk_add;
+            } elif k == K.Mul {
+                mk_mul sfg_val[nd_a[n]], sfg_val[nd_b[n]];
+                r = mk_mul;
+            } elif k == K.Pow {
+                mk_pow sfg_val[nd_a[n]], nd_num[n];
+                r = mk_pow;
+            } elif k == K.PowE {
+                mk_pow_expr sfg_val[nd_a[n]], sfg_val[nd_b[n]];
+                r = mk_pow_expr;
+            } elif k == K.Cmp {
+                mk_cmp sfg_val[nd_a[n]], sfg_val[nd_b[n]], nd_num[n];
+                r = mk_cmp;
+            } elif k == K.Unknown {
+                local ch = sfg_val[nd_a[n]];
+                if nd_txt[n] == "gamma" {
+                    local g = specfunc_fold_gamma_leaf(ch);
+                    if err == "" and g != 0 {
+                        r = g;
+                    } else {
+                        mk_genfunc nd_txt[n], ch;
+                        r = mk_genfunc;
+                    }
+                } else {
+                    mk_genfunc nd_txt[n], ch;
+                    r = mk_genfunc;
+                }
+            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
+                mk_func k, sfg_val[nd_a[n]];
+                r = mk_func;
+            }
+            if err != "" { specfunc_fold_gamma_nodes = 0; return 0; }
+            sfg_val[n] = r;
+        }
+    }
+    if err != "" {
+        specfunc_fold_gamma_nodes = 0;
+    } else {
+        specfunc_fold_gamma_nodes = sfg_val[$root];
     }
 }
 
