@@ -564,7 +564,7 @@ proc show_help_target target {
     }
 }
 
-var HELP_SUMMARY_TXT = "symSc help\nusage: help\n       help(<func>)  e.g. help(simplify)\n\nalgebra:\n    simplify, expand,\n    subst, eval, factor\n\nreals:\n    approx\n\nintegers:\n    gcd, lcm, isprime,\n    perm, comb\n    powmod, ifactor\n\ncalculus:\n    diff, integrate,\n    limit, series,\n    sum, prod\n\ncontainers:\n    length,\n    dot, cross, det, unitV, abs\n    makelist, transpose\n\nsolve:\n    solve, lsolve, csolve, groebner\n\ncomplex:\n    complex, re, im, conj, arg\n\nothers:\n    purge\n    hold";
+var HELP_SUMMARY_TXT = "symSc help\nusage: help\n       help(<func>)  e.g. help(simplify)\n\nalgebra / calculus:\n    simplify, expand, diff, integrate,\n    limit, series, solve, csolve, lsolve,\n    groebner, factor, apart, collect,\n    pow2exp, subst, eval, approx,\n    hold\n\ntrigonometric / hyperbolic:\n    sin, cos, tan, asin, acos, atan,\n    csc, sec, cot,\n    texpand, tlinear, tcollect,\n    sin2cos, cos2sin, halftan,\n    trigsin, trigcos, trigtan,\n    sinh, cosh, tanh,\n    asinh, acosh, atanh\n\nnumbers:\n    gcd, lcm, mod, isprime, ifactor,\n    perm, comb, powmod,\n    factorial, gamma, floor, ceil\n\ncontainers / linear algebra:\n    makelist, length, sum, prod, cat,\n    abs, dot, cross, transpose, det, unitV,\n    trace, rref, rank, inv, nullspace,\n    charpoly, eigenvals, eigenvects\n\ncomplex:\n    complex, re, im, conj, arg\n\nassumptions / transforms:\n    assume, assumptions, forget,\n    laplace, ilaplace\n\nothers:\n    help, purge, unlimit\n\nconstants:\n    pi, e, i, oo";
 
 proc show_help {
     cas_help = true;
@@ -1510,6 +1510,11 @@ func defint_node(f, vname, atext, btext) {
         env_clear;
         return 0;
     }
+    # Use the same half-angle cleanup as the indefinite command before the
+    # definite-integral singularity checks and endpoint evaluation.
+    local Fth = trig_half_tidy(F);
+    if Fth != 0 { F = Fth; }
+    err = "";
     df_anti_root = F;
     defint_collect_singular $f, $vname;
     if lo_fin and hi_fin and f_only {
@@ -1685,10 +1690,10 @@ proc do_approx_integral_args {
             }
             if a_ninf and b_pinf {
                 local v_left = ig_gk_inf(f, vname, 2, 0, 0.37);
-                local ok_l = (ig_ok and ig_converged and defint_finite(v_left) and abs(v_left) <= 1000000000000);
+                local ok_l = (err == "" and ig_ok and ig_converged and defint_finite(v_left) and abs(v_left) <= 1000000000000);
                 if ok_l {
                     local v_right = ig_gk_inf(f, vname, 1, 0.37, 0);
-                    local ok_r = (ig_ok and ig_converged and defint_finite(v_right) and abs(v_right) <= 1000000000000);
+                    local ok_r = (err == "" and ig_ok and ig_converged and defint_finite(v_right) and abs(v_right) <= 1000000000000);
                     if ok_r {
                         val = v_left + v_right;
                         if defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
@@ -1707,7 +1712,7 @@ proc do_approx_integral_args {
                     err = "";
                     if le2 == "" and defint_finite(lo) {
                         val = ig_gk_inf(f, vname, 1, lo, 0);
-                        if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                        if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                     }
                 }
             } elif binf == false and a_ninf {
@@ -1723,7 +1728,7 @@ proc do_approx_integral_args {
                     err = "";
                     if ue2 == "" and defint_finite(hi) {
                         val = ig_gk_inf(f, vname, 2, 0, hi);
-                        if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                        if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                     }
                 }
             } elif ainf == false and binf == false {
@@ -1762,23 +1767,23 @@ proc do_approx_integral_args {
                             local bsing = defint_endpoint_singular(f, vname, hi, -1);
                             if asing and bsing {
                                 val = ig_gk_both(f, vname, lo, hi);
-                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 {
+                                if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 {
                                     ok = true;
                                 } else {
                                     val = ig_gk(f, vname, lo, hi);
-                                    if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                    if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                                 }
                             } elif asing and bsing == false {
                                 val = ig_gk_endpoint(f, vname, lo, hi, 1);
-                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                             } elif bsing and asing == false {
                                 val = ig_gk_endpoint(f, vname, lo, hi, 2);
-                                if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                             } else {
                                 defint_collect_singular f, vname;
                                 if defint_guard(f, vname, lo, hi) {
                                     val = ig_gk(f, vname, lo, hi);
-                                    if ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
+                                    if err == "" and ig_ok and ig_converged and defint_finite(val) and abs(val) <= 1000000000000 { ok = true; }
                                 }
                             }
                         }
