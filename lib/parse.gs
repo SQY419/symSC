@@ -321,7 +321,7 @@ proc apply_bin op {
                 } elif (nd_kind[a] == K.Float or nd_kind[a] == K.BigFloat) and nd_num[a] != 0 {
                     if nd_num[a] < 0 { mk_inf -1; } else { mk_inf 1; }
                     push_out mk_inf;
-                } elif nd_kind[a] == K.Pi or nd_kind[a] == K.E {
+                } elif nd_kind[a] == K.Pi or nd_kind[a] == K.E or nd_kind[a] == K.EulerGamma {
                     mk_inf 1;
                     push_out mk_inf;
                 } else {
@@ -712,6 +712,24 @@ proc close_makelist {
                     fa_active = false;
                 }
             }
+        } elif fa_name == "psi" {
+            if length(fa_args) == 1 or length(fa_args) == 2 {
+                local ord = 0;
+                if length(fa_args) == 2 {
+                    ord = fa_args[2];
+                } else {
+                    mk_num 0, 1;
+                    ord = mk_num;
+                }
+                psi_make fa_args[1], ord;
+                if err == "" {
+                    os_count--;
+                    push_out psi_make;
+                    fa_active = false;
+                }
+            } else {
+                set_err "Psi 需要 1 或 2 个参数";
+            }
         } elif fa_name == "sum" or fa_name == "prod" {
             if length(fa_args) == 1 {
                 if fa_name == "sum" { cont_sum fa_args[1]; }
@@ -818,7 +836,7 @@ proc parse_tokens {
                 push_out bound;
                 p++;
                 prev = t;
-            } elif (name == "makelist" or name == "cross" or name == "dot" or name == "sum" or name == "prod" or name == "cat" or name == "mod") and tk_type[p + 1] == T.LP {
+            } elif (name == "makelist" or name == "cross" or name == "dot" or name == "sum" or name == "prod" or name == "cat" or name == "mod" or name == "psi") and tk_type[p + 1] == T.LP {
                 local bv = "";
                 if name == "makelist" or name == "sum" or name == "prod" {
                     bv = fa_peek_bound_var(p + 2);

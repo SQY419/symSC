@@ -1,9 +1,10 @@
-# Special functions (hyperbolic, inverse hyperbolic, factorial, gamma, floor, ceil),
-# linear algebra matrix buffer primitives (la_op), and Laplace helpers (sp_op).
+# Special functions (hyperbolic, inverse hyperbolic, factorial, gamma, Psi,
+# floor, ceil), linear algebra matrix buffer primitives (la_op), and Laplace
+# helpers (sp_op).
 
 func is_known_specfunc(nm) {
     local k = "#" & $nm;
-    return k == "#sinh" or k == "#cosh" or k == "#tanh" or k == "#asinh" or k == "#acosh" or k == "#atanh" or k == "#factorial" or k == "#gamma" or k == "#floor" or k == "#ceil";
+    return k == "#sinh" or k == "#cosh" or k == "#tanh" or k == "#asinh" or k == "#acosh" or k == "#atanh" or k == "#factorial" or k == "#gamma" or k == "#psi" or k == "#zeta" or k == "#floor" or k == "#ceil";
 }
 
 proc specfunc_raw nm, ch {
@@ -228,6 +229,23 @@ proc specfunc_make nm, ch {
             } elif ck == K.Num and nd_den[$ch] == 2 and abs(nd_num[$ch]) <= 2001 {
                 specfunc_make = specfunc_gamma_half(nd_num[$ch]);
             } else { specfunc_raw "gamma", $ch; specfunc_make = specfunc_raw; }
+        } elif k == "#psi" {
+            mk_num 0, 1;
+            psi_make $ch, mk_num;
+            specfunc_make = psi_make;
+        } elif k == "#zeta" {
+            local se = err;
+            local zarg = $ch;
+            err = "";
+            local ez = vm_alg_run(14, zarg, 0, 0);
+            if err == "" and ez != 0 {
+                err = se;
+                specfunc_make = ez;
+            } else {
+                err = se;
+                specfunc_raw "zeta", $ch;
+                specfunc_make = specfunc_raw;
+            }
         } elif k == "#floor" or k == "#ceil" {
             local is_c = 0;
             if k == "#ceil" { is_c = 1; }
@@ -259,6 +277,7 @@ proc rule_mul_specfunc node {
     delete rms_stk;
     local sp = 1;
     local ucnt = 0;
+    local hasfact = 0;
     add $node to rms_stk;
     until sp == 0 or ucnt >= 2 {
         local x = rms_stk[sp];
@@ -268,9 +287,12 @@ proc rule_mul_specfunc node {
             sp++; if sp > length(rms_stk) { add nd_a[x] to rms_stk; } else { rms_stk[sp] = nd_a[x]; }
         } elif nd_kind[x] == K.Unknown or (nd_kind[x] == K.Pow and nd_den[x] == 1 and nd_kind[nd_a[x]] == K.Unknown) {
             ucnt++;
+            local bx = x;
+            if nd_kind[x] == K.Pow { bx = nd_a[x]; }
+            if nd_kind[bx] == K.Unknown and nd_txt[bx] == "factorial" { hasfact = 1; }
         }
     }
-    if ucnt >= 2 {
+    if ucnt >= 2 or hasfact == 1 {
         rule_mul_specfunc = vm_laplace(6, $node, 0, 0);
     }
 }
@@ -331,6 +353,284 @@ func specfunc_gamma_float(x) {
     }
     return res;
 }
+
+# ---- Psi(x, n): polygamma ------------------------------------------------
+# Psi(x, 0) = digamma(x), Psi(x, n) = d^n/dx^n digamma(x) for n >= 0.
+# `n` is kept as an AST child so symbolic orders survive simplification and
+# differentiation; numeric evaluation requires a non-negative integer value.
+func psi_node(x, n) {
+    local id = new_node(K.Psi, $x, $n, 0, 1, "psi");
+    if id != 0 {
+        nd_sig[id] = "Gpsi(" & nd_sig[$x] & "," & nd_sig[$n] & ")";
+        nd_deg[id] = 1;
+    }
+    return id;
+}
+
+proc psi_make x, n {
+    psi_make = 0;
+    if $x == 0 or $n == 0 or err != "" { return 0; }
+    local nx = num_coerce($x);
+    local nn = num_coerce($n);
+    local xk = nd_kind[nx];
+    local nk = nd_kind[nn];
+    if xk == K.UN {
+        mk_undef;
+        psi_make = mk_undef;
+        return 0;
+    }
+    # Validate a numeric order early.  Symbolic orders (variables and
+    # expressions such as n + 1) are allowed and checked again at approx time.
+    if nk == K.Num {
+        if nd_den[nn] != 1 or nd_num[nn] < 0 {
+            set_err "Psi 的阶数必须是非负整数";
+            return 0;
+        }
+    } elif is_big(nn) {
+        if length(nd_txt[nn]) > 0 and nd_txt[nn][1] == "-" {
+            set_err "Psi 的阶数必须是非负整数";
+            return 0;
+        }
+    } elif nk == K.UN or nk == K.Float or nk == K.BigFloat or nk == K.Inf or nk == K.Pi or nk == K.E or nk == K.EulerGamma or nk == K.I {
+        set_err "Psi 的阶数必须是非负整数";
+        return 0;
+    }
+    # Psi has poles at the non-positive integers, matching gamma's convention
+    # of returning undef for those constant arguments.
+    if is_int_node(nx) {
+        if is_big(nx) {
+            local bt = bi_norm(nd_txt[nx]);
+            if ("#" & bt) == "#0" or (length(bt) > 0 and bt[1] == "-") {
+                mk_undef;
+                psi_make = mk_undef;
+                return 0;
+            }
+        } elif nd_num[nx] <= 0 {
+            mk_undef;
+            psi_make = mk_undef;
+            return 0;
+        }
+    }
+    if xk == K.Float and is_finite_num(nd_num[nx]) {
+        local fv = nd_num[nx];
+        if fv <= 0 and fv == floor(fv) {
+            mk_undef;
+            psi_make = mk_undef;
+            return 0;
+        }
+    }
+    if xk == K.Inf {
+        if nd_num[nx] > 0 {
+            if nk == K.Num and nd_num[nn] == 0 {
+                mk_inf 1;
+                psi_make = mk_inf;
+                return 0;
+            } elif nk == K.Num and nd_num[nn] > 0 {
+                mk_num 0, 1;
+                psi_make = mk_num;
+                return 0;
+            }
+        } else {
+            mk_undef;
+            psi_make = mk_undef;
+            return 0;
+        }
+    }
+    if xk == K.Num and nk == K.Num {
+        local se = err;
+        err = "";
+        local ex = vm_alg_run(16, nx, nn, 0);
+        if err == "" and ex != 0 {
+            err = se;
+            psi_make = ex;
+            return 0;
+        }
+        err = se;
+    }
+    psi_make = psi_node(nx, nn);
+}
+
+# Bernoulli numbers B_2 .. B_16 used by the polygamma asymptotic series.
+list psi_b2k = [0.16666666666666666, -0.03333333333333333, 0.023809523809523808, -0.03333333333333333, 0.07575757575757576, -0.2531135531135531, 1.1666666666666667, -7.092156862745098];
+
+func psi_asymp_float(z, n) {
+    local inv = 1 / $z;
+    if $n == 0 {
+        local inv2 = inv * inv;
+        local p = 1;
+        local s = 0;
+        local k = 1;
+        until k > 8 {
+            p = p * inv2;
+            s += psi_b2k[k] / (2 * k) * p;
+            k++;
+        }
+        return ln($z) - 0.5 * inv - s;
+    }
+    local fact_nm1 = 1;
+    local i = 2;
+    until i >= $n {
+        fact_nm1 = fact_nm1 * i;
+        i++;
+    }
+    local fact_n = fact_nm1 * $n;
+    local pn = 1;
+    local q = 1;
+    until q > $n {
+        pn = pn * inv;
+        q++;
+    }
+    local bracket = fact_nm1 * pn + 0.5 * fact_n * pn * inv;
+    local inv2 = inv * inv;
+    local pk = pn;
+    local k = 1;
+    until k > 8 {
+        pk = pk * inv2;
+        local ratio = 1;
+        local j = 1;
+        until j >= $n {
+            ratio = ratio * (2 * k + j);
+            j++;
+        }
+        bracket += psi_b2k[k] * ratio * pk;
+        k++;
+    }
+    local sg = -1;
+    if $n % 2 == 1 { sg = 1; }
+    return sg * bracket;
+}
+
+# Polygamma for x not a non-positive integer, using the asymptotic series at
+# z = x + m and the recurrence
+#   Psi(x, n) = Psi(x + m, n) - (-1)^n n! * sum_{j=0}^{m-1} (x+j)^(-n-1).
+func psi_pos_float(x, n) {
+    local target = $n + 24;
+    if target < 24 { target = 24; }
+    local m = 0;
+    if $x < target { m = ceil(target - $x); }
+    if m > 10000 {
+        set_err "数值结果不是有限数";
+        return 0;
+    }
+    local z = $x + m;
+    local res = psi_asymp_float(z, $n);
+    if m > 0 {
+        local fact = 1;
+        local i = 2;
+        until i > $n {
+            fact = fact * i;
+            i++;
+        }
+        local sum = 0;
+        local j = 0;
+        until j >= m {
+            local v = $x + j;
+            local p = 1 / v;
+            local pn = 1;
+            local q = 1;
+            until q > $n {
+                pn = pn * p;
+                q++;
+            }
+            sum += fact * pn * p;
+            j++;
+        }
+        local sign_rec = 1;
+        if $n % 2 == 1 { sign_rec = -1; }
+        res = res - sign_rec * sum;
+    }
+    return res;
+}
+
+# Real polygamma.  For n = 0 and x < 1/2 we use the reflection formula
+#   Psi(x, 0) = Psi(1 - x, 0) - pi * cot(pi*x)
+# so that negative arguments never require a huge recurrence shift.
+# Poles are reported through psi_domain_undef so `approx` can return undef
+# (matching gamma's convention) instead of raising a domain error.
+var psi_domain_undef = false;
+
+func specfunc_psi_float(x, nv) {
+    if not is_finite_num($x) or not is_finite_num($nv) {
+        set_err "数值结果不是有限数";
+        return 0;
+    }
+    if $nv < 0 or $nv != floor($nv) {
+        set_err "Psi 的阶数必须是非负整数";
+        return 0;
+    }
+    if $nv > 170 {
+        set_err "Psi 的阶数过大";
+        return 0;
+    }
+    local n = $nv;
+    if $x <= 0 and $x == floor($x) {
+        psi_domain_undef = true;
+        return 0;
+    }
+    local res = 0;
+    if n == 0 and $x < 0.5 {
+        local sn = sin(180 * $x);
+        local cs = cos(180 * $x);
+        if abs(sn) <= 1e-15 {
+            psi_domain_undef = true;
+            return 0;
+        }
+        local base = psi_pos_float(1 - $x, 0);
+        res = base - 3.1415926535897932 * cs / sn;
+    } else {
+        res = psi_pos_float($x, n);
+    }
+    if not is_finite_num(res) {
+        set_err "数值结果不是有限数";
+        return 0;
+    }
+    return res;
+}
+
+# Evaluate a K.Psi node for `approx`.  Returns a Float/UN node so pole cases
+# become undef; returns 0 on a genuine error (e.g. undefined variable).
+func specfunc_psi_approx_node(n) {
+    specfunc_psi_approx_node = 0;
+    if $n == 0 or nd_kind[$n] != K.Psi { return 0; }
+    local xa = nd_a[$n];
+    local oa = nd_b[$n];
+    if nd_kind[xa] == K.UN or nd_kind[oa] == K.UN {
+        mk_undef;
+        return mk_undef;
+    }
+    local saved_err = err;
+    err = "";
+    eval_expr xa;
+    local xv = eval_expr;
+    local xerr = err;
+    if xerr != "" {
+        return 0;
+    }
+    err = "";
+    eval_expr oa;
+    local ov = eval_expr;
+    xerr = err;
+    if xerr != "" {
+        return 0;
+    }
+    if not is_finite_num(xv) or not is_finite_num(ov) {
+        err = saved_err;
+        return 0;
+    }
+    psi_domain_undef = false;
+    local rv = specfunc_psi_float(xv, ov);
+    if psi_domain_undef {
+        err = saved_err;
+        mk_undef;
+        return mk_undef;
+    }
+    if err != "" {
+        return 0;
+    }
+    err = saved_err;
+    return new_float(rv);
+}
+
 
 # ---- complex gamma (numeric, using the same Lanczos coefficients) --------
 # The real evaluator above is complemented by a direct double-precision
@@ -529,6 +829,22 @@ func specfunc_eval_float(nm, x) {
     }
     if k == "#gamma" {
         return specfunc_gamma_float($x);
+    }
+    if k == "#psi" {
+        return specfunc_psi_float($x, 0);
+    }
+    if k == "#zeta" {
+        local se = err;
+        local zarg = $x;
+        err = "";
+        local zf = vm_alg_run(15, zarg, 0, 0);
+        if err == "" and zf != 0 {
+            err = se;
+            return zf;
+        }
+        err = se;
+        set_err "zeta 目前只支持实数 s > 1";
+        return 0;
     }
     if k == "#factorial" {
         if $x < 0 or $x != floor($x) {
@@ -790,6 +1106,13 @@ proc specfunc_fold_gamma_nodes root {
                 sfg_sp++;
                 if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
                 else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
+            } elif k0 == K.Psi {
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_b[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_b[n]; sfg_state[sfg_sp] = 0; }
+                sfg_sp++;
+                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
+                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
             }
         } else {
             local k = nd_kind[n];
@@ -823,6 +1146,9 @@ proc specfunc_fold_gamma_nodes root {
                     mk_genfunc nd_txt[n], ch;
                     r = mk_genfunc;
                 }
+            } elif k == K.Psi {
+                psi_make sfg_val[nd_a[n]], sfg_val[nd_b[n]];
+                r = psi_make;
             } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
                 mk_func k, sfg_val[nd_a[n]];
                 r = mk_func;
@@ -1111,6 +1437,7 @@ func sp_op(op, a, b, c) {
         if $c == 1 { specfunc_raw "floor", $b; res = specfunc_raw; }
         elif $c == 2 { specfunc_raw "ceil", $b; res = specfunc_raw; }
         elif nd_kind[$a] == K.Unknown { mk_genfunc nd_txt[$a], $b; res = mk_genfunc; }
+        elif nd_kind[$a] == K.Psi { psi_make $b, nd_b[$a]; res = psi_make; }
         else { mk_func nd_kind[$a], $b; res = mk_func; }
     } elif $op == 14 {
         local se = err;

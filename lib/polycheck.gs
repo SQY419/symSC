@@ -22,6 +22,11 @@ proc pc_has_var root {
         } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown or k == K.Approx {
             sp++;
             if sp > length(pc_var_stk) { add nd_a[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(pc_var_stk) { add nd_b[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(pc_var_stk) { add nd_a[n] to pc_var_stk; } else { pc_var_stk[sp] = nd_a[n]; }
         } elif k == K.Vec or k == K.List {
             local idx = nd_den[n];
             until idx < 1 {
@@ -45,7 +50,7 @@ proc poly_expandable root {
         local k = nd_kind[n];
         if k == K.Vec or k == K.List or k == K.BigFloat or k == K.Big or (k == K.Pow and nd_kind[nd_a[n]] == K.Big and nd_num[n] < 0) {
             bad = true;
-        } elif k == K.PowE or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown {
+        } elif k == K.PowE or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown or k == K.Psi {
             pc_has_var n;
             if pc_has_var { bad = true; }
         } elif k == K.Pow {

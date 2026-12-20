@@ -370,7 +370,7 @@ func as_expr_is_real(root) {
 
 func as_extract_pi_mult(arg) {
     if $arg == 0 { return 0; }
-    if nd_kind[$arg] == K.Pi { return 3; }
+    if nd_kind[$arg] == K.Pi or nd_kind[$arg] == K.EulerGamma { return 3; }
     if as_cnt == 0 or nd_kind[$arg] != K.Mul { return 0; }
     return vm_laplace(9, $arg, 0, 0);
 }

@@ -114,6 +114,11 @@ proc collect_vars_ast root {
             } else {
                 poly_vars_stk[sp] = nd_a[x];
             }
+        } elif nd_kind[x] == K.Psi {
+            sp++;
+            if sp > length(poly_vars_stk) { add nd_b[x] to poly_vars_stk; } else { poly_vars_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(poly_vars_stk) { add nd_a[x] to poly_vars_stk; } else { poly_vars_stk[sp] = nd_a[x]; }
         }
     }
     # insertion sort variable names

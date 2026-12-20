@@ -255,6 +255,11 @@ func tt_trig_count(root) {
         } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
             sp++;
             if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(ttg_stk) { add nd_b[n] to ttg_stk; } else { ttg_stk[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
         }
     }
     return cnt;
@@ -279,6 +284,11 @@ func tt_has_half_tan(root) {
             sp++;
             if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
         } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
+            sp++;
+            if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(ttg_stk) { add nd_b[n] to ttg_stk; } else { ttg_stk[sp] = nd_b[n]; }
             sp++;
             if sp > length(ttg_stk) { add nd_a[n] to ttg_stk; } else { ttg_stk[sp] = nd_a[n]; }
         }

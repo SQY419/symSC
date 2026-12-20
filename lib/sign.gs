@@ -45,6 +45,9 @@ func sg_arity(id) {
     if (k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown or k == K.Approx) and nd_a[$id] != 0 {
         return 1;
     }
+    if k == K.Psi and nd_a[$id] != 0 and nd_b[$id] != 0 {
+        return 2;
+    }
     return 0;
 }
 
@@ -122,7 +125,7 @@ func sg_trig_offset_sign(c_node) {
         if c == -1 { return 3; }
         return 4;
     }
-    if ck == K.Pi or ck == K.E {
+    if ck == K.Pi or ck == K.E or ck == K.EulerGamma {
         return 1;
     }
     if ck == K.Inf {
@@ -164,7 +167,7 @@ func sg_is_out_of_unit(c) {
         if sg_bad_num(v) { return true; }
         return abs(v) > 1;
     }
-    if ck == K.Pi or ck == K.E or ck == K.Inf {
+    if ck == K.Pi or ck == K.E or ck == K.EulerGamma or ck == K.Inf {
         return true;
     }
     if ck == K.Big or (ck == K.Var and is_big($c)) {
@@ -337,7 +340,7 @@ proc sign_of n {
                                 if nd_num[la] > 1 { res = 1; }
                                 elif nd_num[la] < 1 { res = -1; }
                                 else { res = 0; }
-                            } elif lak == K.Pi or lak == K.E {
+                            } elif lak == K.Pi or lak == K.E or lak == K.EulerGamma {
                                 res = 1;
                             } elif as_cnt > 0 {
                                 res = as_cmp_one_sign(la);
@@ -428,7 +431,7 @@ proc sign_of n {
                         elif m > 0 { res = 1; }
                         elif m < 0 { res = -1; }
                         else { res = 0; }
-                    } elif k == K.Pi or k == K.E {
+                    } elif k == K.Pi or k == K.E or k == K.EulerGamma {
                         res = 1;
                     } elif k == K.Inf {
                         if nd_num[cur] < 0 { res = -1; } else { res = 1; }

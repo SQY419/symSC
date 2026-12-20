@@ -49,13 +49,16 @@ proc diff_expr root, var_name {
                         df_push nd_a[n], 0;
                     } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or (nd_kind[n] == K.Unknown and is_known_specfunc(nd_txt[n])) {
                         df_push nd_a[n], 0;
+                    } elif nd_kind[n] == K.Psi {
+                        df_push nd_b[n], 0;
+                        df_push nd_a[n], 0;
                     }
                 }
             } else {
                 if df_done[n] == 0 {
                     local k = nd_kind[n];
                     local d = 0;
-                    if k == K.Num or k == K.Pi or k == K.E or k == K.Float or k == K.I or k == K.Big or k == K.BigFloat {
+                    if k == K.Num or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.Float or k == K.I or k == K.Big or k == K.BigFloat {
                         mk_num 0, 1;
                         d = mk_num;
                     } elif k == K.Var {
@@ -263,9 +266,54 @@ proc diff_expr root, var_name {
                             mk_pow mk_add, -1;
                             mk_mul mk_pow, du;
                             d = mk_mul;
+                        } elif nm == "#gamma" {
+                            # d/dx gamma(u) = gamma(u) * Psi(u, 0)
+                            specfunc_make "gamma", u;
+                            local g = specfunc_make;
+                            mk_num 0, 1;
+                            psi_make u, mk_num;
+                            local ps = psi_make;
+                            mk_mul g, ps;
+                            mk_mul mk_mul, du;
+                            d = mk_mul;
+                        } elif nm == "#factorial" {
+                            # Analytic continuation: d/dx u! = gamma(u+1)*Psi(u+1, 0)
+                            mk_num 1, 1;
+                            mk_add u, mk_num;
+                            local u1 = mk_add;
+                            specfunc_make "gamma", u1;
+                            local g = specfunc_make;
+                            mk_num 0, 1;
+                            psi_make u1, mk_num;
+                            local ps = psi_make;
+                            mk_mul g, ps;
+                            mk_mul mk_mul, du;
+                            d = mk_mul;
                         } else {
                             set_err "diff 无法求导";
                             d = 0;
+                        }
+                    } elif k == K.Psi {
+                        # d/dx Psi(u, n) = Psi(u, n+1) * du/dx.  The order must
+                        # not depend on the differentiation variable.
+                        local u = nd_a[n];
+                        local o = nd_b[n];
+                        local du = df_val[u];
+                        local do = df_val[o];
+                        if not is_zero(do) {
+                            set_err "diff 无法求导";
+                            d = 0;
+                        } elif is_zero(du) {
+                            mk_num 0, 1;
+                            d = mk_num;
+                        } else {
+                            mk_num 1, 1;
+                            mk_add o, mk_num;
+                            local o1 = mk_add;
+                            psi_make u, o1;
+                            local ps = psi_make;
+                            mk_mul ps, du;
+                            d = mk_mul;
                         }
                     } else {
                         set_err "diff 无法求导";

@@ -23,6 +23,88 @@ func pow2exp_rewrite(root) {
     return vm_alg_run(1, $root, 0, 0);
 }
 
+# Full power/fraction normalization used by the Gosper bridge.  This is the
+# same front part of the user simplify pipeline that keeps exponentials such
+# as 2^(k+1)*2^(-k) as a single 2 before a rational ratio is extracted.
+list alg_dbg;
+proc alg_log e {
+    pr_expr $e;
+    add pr_out to alg_dbg;
+}
+func alg_simp_full(e) {
+    err = "";
+    delete alg_dbg;
+    local cur = $e;
+    rules_simplify cur;
+    alg_log $e;
+    if err != "" { err = ""; return $e; }
+    cur = rules_simplify;
+    alg_log cur;
+    combine_powers cur;
+    if err == "" and combine_powers != 0 { cur = combine_powers; }
+    alg_log cur;
+    combine_powers cur;
+    if err == "" and combine_powers != 0 { cur = combine_powers; }
+    alg_log cur;
+    combine_fractions cur;
+    if err == "" and combine_fractions != 0 { cur = combine_fractions; }
+    alg_log cur;
+    local fr = frac_ratio_norm(cur);
+    if err == "" and fr != 0 { cur = fr; }
+    alg_log cur;
+    normalize_big_fraction cur;
+    if err == "" and normalize_big_fraction != 0 { cur = normalize_big_fraction; }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    ng_try_cancel_fraction cur;
+    if ng_try_cancel_fraction != 0 and err == "" {
+        rules_simplify ng_try_cancel_fraction;
+        if err == "" { cur = rules_simplify; }
+    }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    local rit = 0;
+    local rch = true;
+    until rit >= 6 or rch == false or err != "" {
+        local osig = nd_sig[cur];
+        rationalize_expr cur;
+        if err == "" and rationalize_expr != 0 and nd_sig[rationalize_expr] != osig {
+            rules_simplify rationalize_expr;
+            if err == "" { cur = rules_simplify; }
+            rch = true;
+        } else {
+            rch = false;
+        }
+        rit++;
+    }
+    alg_log cur;
+    poly_expandable cur;
+    if poly_expandable {
+        expand_expr cur;
+        if err == "" { cur = expand_expr; }
+        rules_simplify cur;
+        if err == "" { cur = rules_simplify; }
+    }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    fn_tidy_nested cur;
+    if err == "" and fn_tidy_nested != 0 { cur = fn_tidy_nested; }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    local cxr = cx_normalize(cur);
+    if err == "" and cxr != 0 { cur = cxr; }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    local hs = specfunc_try_hyp_exp_any(cur);
+    if err == "" and hs != 0 and is_zero(hs) { cur = hs; }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    local th = trig_half_tidy(cur);
+    if err == "" and th != 0 { cur = th; }
+    alg_log cur;
+    if err != "" { err = ""; return $e; }
+    return cur;
+}
 func alg_op(op, a, b, c) {
     local res = 0;
     if $op == 1 {
@@ -221,6 +303,9 @@ func alg_op(op, a, b, c) {
         elif $a == 26 {
             res = specfunc_bf_eval($b, $c);
         }
+        elif $a == 27 {
+            res = specfunc_psi_float($b, $c);
+        }
         else {
             local qv = ($b & "e" & int_str($c)) + 0;
             if not is_finite_num(qv) { set_err "数值结果不是有限数"; res = 0; }
@@ -242,6 +327,7 @@ func alg_op(op, a, b, c) {
             elif $b == 12 { set_err "gamma 的定义域错误"; }
             elif $b == 13 { set_err "acosh 的定义域错误"; }
             elif $b == 14 { set_err "atanh 的定义域错误"; }
+            elif $b == 15 { set_err "zeta 目前只支持实数 s > 1"; }
             else { set_err "数值结果不是有限数"; }
         } elif $a == 2 {
             err = "";
@@ -283,6 +369,7 @@ func alg_op(op, a, b, c) {
         } elif $a == 9 { mk_cmp $b, $c, nd_num[ap_tmp_cn]; res = mk_cmp; }
         elif $a == 10 { ap_tmp_cn = $b; res = 1; }
         elif $a == 11 { mk_genfunc nd_txt[$b], $c; res = mk_genfunc; }
+        elif $a == 28 { res = specfunc_psi_approx_node($b); }
         else { mk_func $b, $c; res = mk_func; }
     } elif $op == 65 {
         if $a == 1 { ig_ok = true; ig_converged = true; ig_vname = norm_ident($b); env_clear; delete ig_lo; delete ig_hi; delete ig_dep; ig_sp = 0; res = 1; }
@@ -318,6 +405,17 @@ func alg_op(op, a, b, c) {
         } elif $a == 9 { if ig_eval_ok { res = 1; } }
         elif $a == 10 { if $b == 0 { ig_ok = false; } if $c == 0 { ig_converged = false; } env_clear; res = 1; }
         else { ig_panel_k = $b; ig_panel_err = $c; res = 1; }
+    } elif $op == 66 {
+        res = alg_simp_full($a);
+    } elif $op == 67 {
+        pr_expr $a;
+        res = cmd_simplify_node(pr_out);
+    } elif $op == 68 {
+        psi_make $a, $b;
+        res = psi_make;
+    } elif $op == 69 {
+        specfunc_raw "zeta", $a;
+        res = specfunc_raw;
     }
     return res;
 }

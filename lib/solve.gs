@@ -810,6 +810,11 @@ func sys_has_unknown(node) {
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
             sp++;
             if sp > length(sys_iso_stk) { add nd_a[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(sys_iso_stk) { add nd_b[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(sys_iso_stk) { add nd_a[x] to sys_iso_stk; } else { sys_iso_stk[sp] = nd_a[x]; }
         }
     }
     return found;

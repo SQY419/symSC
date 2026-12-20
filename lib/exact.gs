@@ -43,6 +43,9 @@ proc ex_rebuild n {
     } elif k == K.Unknown {
         mk_genfunc nd_txt[$n], ex_val[nd_a[$n]];
         ex_rebuild = mk_genfunc;
+    } elif k == K.Psi {
+        psi_make ex_val[nd_a[$n]], ex_val[nd_b[$n]];
+        ex_rebuild = psi_make;
     } elif is_container($n) {
         ctb_begin k;
         local ci = 1;
@@ -89,6 +92,13 @@ proc exact_fold root {
                 if sp > length(ex_stk_node) { add nd_a[n] to ex_stk_node; add 0 to ex_stk_state; }
                 else { ex_stk_node[sp] = nd_a[n]; ex_stk_state[sp] = 0; }
             } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx or k == K.Unknown {
+                sp++;
+                if sp > length(ex_stk_node) { add nd_a[n] to ex_stk_node; add 0 to ex_stk_state; }
+                else { ex_stk_node[sp] = nd_a[n]; ex_stk_state[sp] = 0; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(ex_stk_node) { add nd_b[n] to ex_stk_node; add 0 to ex_stk_state; }
+                else { ex_stk_node[sp] = nd_b[n]; ex_stk_state[sp] = 0; }
                 sp++;
                 if sp > length(ex_stk_node) { add nd_a[n] to ex_stk_node; add 0 to ex_stk_state; }
                 else { ex_stk_node[sp] = nd_a[n]; ex_stk_state[sp] = 0; }

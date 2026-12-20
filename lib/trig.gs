@@ -436,6 +436,11 @@ func tg_has_branch(root) {
             } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Abs or k == K.Sgn or k == K.Unknown {
                 sp++;
                 if sp > length(tg_br_stk) { add nd_a[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_a[x]; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(tg_br_stk) { add nd_b[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_b[x]; }
+                sp++;
+                if sp > length(tg_br_stk) { add nd_a[x] to tg_br_stk; } else { tg_br_stk[sp] = nd_a[x]; }
             }
         }
     }
@@ -1002,6 +1007,9 @@ proc tg_rebuild n {
     } elif k == K.Unknown {
         mk_genfunc nd_txt[$n], tg_val[nd_a[$n]];
         tg_rebuild = mk_genfunc;
+    } elif k == K.Psi {
+        psi_make tg_val[nd_a[$n]], tg_val[nd_b[$n]];
+        tg_rebuild = psi_make;
     } else {
         tg_rebuild = $n;
     }
@@ -1056,6 +1064,13 @@ proc trig_simplify root {
                 if sp > length(tg_stk_node) { add nd_a[n] to tg_stk_node; add 0 to tg_stk_state; }
                 else { tg_stk_node[sp] = nd_a[n]; tg_stk_state[sp] = 0; }
             } elif (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+                sp++;
+                if sp > length(tg_stk_node) { add nd_a[n] to tg_stk_node; add 0 to tg_stk_state; }
+                else { tg_stk_node[sp] = nd_a[n]; tg_stk_state[sp] = 0; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(tg_stk_node) { add nd_b[n] to tg_stk_node; add 0 to tg_stk_state; }
+                else { tg_stk_node[sp] = nd_b[n]; tg_stk_state[sp] = 0; }
                 sp++;
                 if sp > length(tg_stk_node) { add nd_a[n] to tg_stk_node; add 0 to tg_stk_state; }
                 else { tg_stk_node[sp] = nd_a[n]; tg_stk_state[sp] = 0; }

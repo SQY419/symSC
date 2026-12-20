@@ -34,6 +34,8 @@ native nt_div(a, b);
 native nt_cmp(a, b);
 native nt_abs(a);
 native nt_len(a);
+native nt_gcd(a, b);
+native mkbig(t);
 
 # ---- 1. pow2exp ---------------------------------------------------------
 
@@ -81,6 +83,9 @@ fn sl_p2e_walk(n) {
     }
     if (k == K_EXP || k == K_LN || k == K_ABS || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_APPROX) {
         return alg_op(1, k, sl_p2e_walk(na(n)), 0);
+    }
+    if (k == K_PSI) {
+        return alg_op(68, sl_p2e_walk(na(n)), sl_p2e_walk(nb(n)), 0);
     }
     if (k == K_UNKNOWN) {
         let u = sl_p2e_walk(na(n));
@@ -175,6 +180,10 @@ fn sl_tt_has_sym_den(x) {
     }
     if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN) {
         return sl_tt_has_sym_den(na(x));
+    }
+    if (k == K_PSI) {
+        if (sl_tt_has_sym_den(na(x)) == 1) { return 1; }
+        return sl_tt_has_sym_den(nb(x));
     }
     return 0;
 }
@@ -606,6 +615,9 @@ fn sl_tt_walk(n, mode) {
     if (k >= K_SIN && k <= K_ATAN) {
         return alg_op(2, k, sl_tt_walk(na(n), mode), 0);
     }
+    if (k == K_PSI) {
+        return alg_op(68, sl_tt_walk(na(n), mode), sl_tt_walk(nb(n), mode), 0);
+    }
     if (k == K_UNKNOWN) {
         return alg_op(3, n, sl_tt_walk(na(n), mode), 0);
     }
@@ -652,6 +664,10 @@ fn sl_ra_has_sqrt(n) {
     }
     if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN) {
         return sl_ra_has_sqrt(na(n));
+    }
+    if (k == K_PSI) {
+        if (sl_ra_has_sqrt(na(n)) == 1) { return 1; }
+        return sl_ra_has_sqrt(nb(n));
     }
     return 0;
 }
@@ -804,6 +820,7 @@ fn sl_ra_walk(n) {
     }
     if (k == K_POWE) { return mkpowexpr(sl_ra_walk(na(n)), sl_ra_walk(nb(n))); }
     if (k == K_UNKNOWN) { return alg_op(3, n, sl_ra_walk(na(n)), 0); }
+    if (k == K_PSI) { return alg_op(68, sl_ra_walk(na(n)), sl_ra_walk(nb(n)), 0); }
     if (k >= K_SIN && k <= K_ATAN) { return alg_op(1, k, sl_ra_walk(na(n)), 0); }
     return n;
 }
@@ -2078,6 +2095,7 @@ fn sl_ap_bf_eval(n) {
     if (k == K_BIG || (k == K_VAR && alg_op(63, 16, n, 0) == 1)) { return alg_op(63, 2, n, 0); }
     if (k == K_E) { return alg_op(63, 3, "2.718281828459045e0", 0); }
     if (k == K_PI) { return alg_op(63, 3, "3.141592653589793e0", 0); }
+    if (k == K_EULERGAMMA) { return alg_op(63, 3, "0.5772156649015329e0", 0); }
     if (k == K_ADD) {
         let a = sl_ap_bf_eval(na(n));
         if (a == 0) { return 0; }
@@ -2244,6 +2262,17 @@ fn sl_ap_bf_eval(n) {
         if (a == 0) { return 0; }
         return sl_ap_specfunc_bf(ntxt(n), a);
     }
+    if (k == K_PSI) {
+        let a = sl_ap_bf_eval(na(n));
+        if (a == 0) { return 0; }
+        let b = sl_ap_bf_eval(nb(n));
+        if (b == 0) { return 0; }
+        let xv = sl_ap_bf_to_double(a);
+        let nv = sl_ap_bf_to_double(b);
+        let rv = alg_op(63, 27, xv, nv);
+        if (rv == 0) { return 0; }
+        return alg_op(63, 1, rv, 0);
+    }
     alg_op(64, 1, 1, 0);
     return 0;
 }
@@ -2389,9 +2418,27 @@ fn sl_approx_pass(n) {
         return alg_op(64, 9, ca, cb);
     }
     if (k == K_APPROX) {
-        return sl_approx_scalar(sl_approx_pass(na(n)));
+        let inner = sl_approx_pass(na(n));
+        if (inner == 0) { return 0; }
+        if (nk(inner) == K_UN) { return inner; }
+        return sl_approx_scalar(inner);
     }
     if (k >= K_SIN && k <= K_ATAN) { return alg_op(64, 12, k, sl_approx_pass(na(n))); }
+    if (k == K_PSI) { return alg_op(64, 28, n, 0); }
+    if (k == K_UNKNOWN && ntxt(n) == "zeta") {
+        let argn = sl_approx_pass(na(n));
+        if (argn == 0) { return 0; }
+        let sv = sl_approx_scalar(argn);
+        if (sv == 0) { return 0; }
+        let svk = nk(sv);
+        let sval = 0;
+        if (svk == K_FLOAT) { sval = nnum(sv); }
+        else { if (svk == K_NUM) { sval = nnum(sv) / nden(sv); } else { return 0; } }
+        if (sval <= 1) { alg_op(64, 1, 15, 0); return 0; }
+        let zv = sl_zeta_float(sval);
+        if (zv == 0) { alg_op(64, 1, 15, 0); return 0; }
+        return alg_op(64, 6, zv, 0);
+    }
     if (k == K_UNKNOWN) { return alg_op(64, 11, n, sl_approx_pass(na(n))); }
     return n;
 }
@@ -2543,6 +2590,248 @@ fn sl_ig_run(f, vname) {
     return total;
 }
 
+
+# ---- EulerGamma / zeta / exact Psi helpers (DSL) -------------------------
+# Heavy lifting for zeta and the exact Psi reductions lives in DSL; native GS
+# only provides thin bridges (kind constants, parser, printer, eval hooks).
+
+fn sl_mkfrac(nn, dd) {
+    if (nt_cmp(nn, "0") == 0) { return mknum(0, 1); }
+    if (nt_cmp(dd, "1") == 0) { return mkbig(nn); }
+    let nnode = mkbig(nn);
+    let dnode = mkbig(dd);
+    return mkmul(nnode, mkpow(dnode, -1));
+}
+
+fn sl_pow_str(b, e) {
+    let r = "1";
+    let i = 0;
+    while (i < e) {
+        r = nt_mul(r, b);
+        i = i + 1;
+    }
+    return r;
+}
+
+fn sl_fact_str(n) {
+    let r = "1";
+    let i = 2;
+    while (i <= n) {
+        r = nt_mul(r, alg_op(63, 8, i, 0));
+        i = i + 1;
+    }
+    return r;
+}
+
+# zeta(2k) = coeff(k) * pi^(2k), up to zeta(40).
+fn sl_zeta_even_coeff(k) {
+    if (k == 2) { return sl_mkfrac("1", "6"); }
+    if (k == 4) { return sl_mkfrac("1", "90"); }
+    if (k == 6) { return sl_mkfrac("1", "945"); }
+    if (k == 8) { return sl_mkfrac("1", "9450"); }
+    if (k == 10) { return sl_mkfrac("1", "93555"); }
+    if (k == 12) { return sl_mkfrac("691", "638512875"); }
+    if (k == 14) { return sl_mkfrac("2", "18243225"); }
+    if (k == 16) { return sl_mkfrac("3617", "325641566250"); }
+    if (k == 18) { return sl_mkfrac("43867", "38979295480125"); }
+    if (k == 20) { return sl_mkfrac("174611", "1531329465290625"); }
+    if (k == 22) { return sl_mkfrac("155366", "13447856940643125"); }
+    if (k == 24) { return sl_mkfrac("236364091", "201919571963756521875"); }
+    if (k == 26) { return sl_mkfrac("1315862", "11094481976030578125"); }
+    if (k == 28) { return sl_mkfrac("6785560294", "564653660170076273671875"); }
+    if (k == 30) { return sl_mkfrac("6892673020804", "5660878804669082674070015625"); }
+    if (k == 32) { return sl_mkfrac("7709321041217", "62490220571022341207266406250"); }
+    if (k == 34) { return sl_mkfrac("151628697551", "12130454581433748587292890625"); }
+    if (k == 36) { return sl_mkfrac("26315271553053477373", "20777977561866588586487628662044921875"); }
+    if (k == 38) { return sl_mkfrac("308420411983322", "2403467618492375776343276883984375"); }
+    if (k == 40) { return sl_mkfrac("261082718496449122051", "20080431172289638826798401128390556640625"); }
+    return 0;
+}
+
+fn sl_zeta_exact_node(arg) {
+    if (nk(arg) != K_NUM || nden(arg) != 1) { return 0; }
+    let z = nnum(arg);
+    if (z < 2 || z > 40 || z % 2 != 0) { return 0; }
+    let c = sl_zeta_even_coeff(z);
+    if (c == 0) { return 0; }
+    return mkmul(c, mkpow(mkvar("pi"), z));
+}
+
+fn sl_zeta_rise(s, cnt) {
+    let r = 1;
+    let i = 0;
+    while (i < cnt) {
+        r = r * (s + i);
+        i = i + 1;
+    }
+    return r;
+}
+
+# Real zeta(s) for s > 1 via Euler-Maclaurin (N=32, B2..B16).
+fn sl_zeta_float(s) {
+    if (s <= 1) { return 0; }
+    let N = 32;
+    let lnN = alg_op(64, 8, 2, N);
+    let ns = alg_op(64, 8, 9, 0 - s * lnN);
+    let total = 0;
+    let k = 1;
+    while (k < N) {
+        let lnk = alg_op(64, 8, 2, k);
+        total = total + alg_op(64, 8, 9, 0 - s * lnk);
+        k = k + 1;
+    }
+    total = total + N * ns / (s - 1) + ns / 2;
+    let invN = 1 / N;
+    let invN2 = invN * invN;
+    let invpow = invN;
+    total = total + (1 / 12) * sl_zeta_rise(s, 1) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + ((0 - 1) / 720) * sl_zeta_rise(s, 3) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + (1 / 30240) * sl_zeta_rise(s, 5) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + ((0 - 1) / 1209600) * sl_zeta_rise(s, 7) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + (1 / 47900160) * sl_zeta_rise(s, 9) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + ((0 - 691) / 1307674368000) * sl_zeta_rise(s, 11) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + (7 / 523069747200) * sl_zeta_rise(s, 13) * ns * invpow;
+    invpow = invpow * invN2;
+    total = total + ((0 - 3617) / 510 / 20922789888000) * sl_zeta_rise(s, 15) * ns * invpow;
+    return total;
+}
+
+fn sl_zeta_node(v) {
+    let ex = sl_zeta_exact_node(mknum(v, 1));
+    if (ex != 0) { return ex; }
+    return alg_op(69, mknum(v, 1), 0, 0);
+}
+
+# Base value Psi(1, n) (half=0) or Psi(1/2, n) (half=1); n >= 0.
+fn sl_psi_base(n, half) {
+    if (n == 0) {
+        let eg = mkvar("euler_gamma");
+        if (half == 1) {
+            let ln2 = alg_op(1, K_LN, mknum(2, 1), 0);
+            let t2 = mkmul(mknum(2, 1), ln2);
+            return mkadd(mkneg(eg), mkneg(t2));
+        }
+        return mkneg(eg);
+    }
+    let z = sl_zeta_node(n + 1);
+    if (z == 0) { return 0; }
+    let fac_s = sl_fact_str(n);
+    if (half == 1) {
+        let p2 = sl_pow_str("2", n + 1);
+        fac_s = nt_mul(fac_s, nt_sub(p2, "1"));
+    }
+    if (n % 2 == 0) { fac_s = nt_mul(fac_s, "-1"); }
+    return mkmul(mkbig(fac_s), z);
+}
+
+# Exact Psi(x, n) for integer / half-integer x and integer n >= 0.
+# Returns 0 when the input is outside the exact-reduction envelope.
+fn sl_psi_exact(x, n) {
+    if (nk(x) != K_NUM || nk(n) != K_NUM) { return 0; }
+    if (nden(n) != 1) { return 0; }
+    let ord = nnum(n);
+    if (ord < 0 || ord > 40) { return 0; }
+    let xn = nnum(x);
+    let xd = nden(x);
+    if (xd == 2 && xn % 2 == 0) { xd = 1; xn = xn / 2; }
+    if (xd != 1 && xd != 2) { return 0; }
+    let p = ord + 1;
+    let rec_fact = "1";
+    if (ord > 0) { rec_fact = sl_fact_str(ord); }
+    let sign_rec = 1;
+    if (ord % 2 == 1) { sign_rec = -1; }
+    if (xd == 1) {
+        if (xn <= 0 || xn > 400) { return 0; }
+        if ((xn - 1) * p > 4000) { return 0; }
+        let base = sl_psi_base(ord, 0);
+        if (base == 0) { return 0; }
+        if (xn > 1) {
+            let nstr = "0";
+            let dstr = "1";
+            let k = 1;
+            while (k < xn) {
+                let ks = alg_op(63, 8, k, 0);
+                let tden = sl_pow_str(ks, p);
+                let oldn = nstr;
+                nstr = nt_add(nt_mul(oldn, tden), dstr);
+                dstr = nt_mul(dstr, tden);
+                let g = nt_gcd(nstr, dstr);
+                if (nt_cmp(g, "1") != 0) {
+                    nstr = nt_div(nstr, g);
+                    dstr = nt_div(dstr, g);
+                }
+                k = k + 1;
+            }
+            if (nt_cmp(nstr, "0") != 0) {
+                let sn = sl_mkfrac(nstr, dstr);
+                let coef = rec_fact;
+                if (sign_rec < 0) { coef = nt_mul(coef, "-1"); }
+                let term = mkmul(mkbig(coef), sn);
+                base = mkadd(base, term);
+            }
+        }
+        return base;
+    }
+    if (xn % 2 == 0) { return 0; }
+    let mshift = (xn - 1) / 2;
+    let terms = mshift;
+    if (terms < 0) { terms = 0 - terms; }
+    if (terms > 200 || terms * p > 4000) { return 0; }
+    let base = sl_psi_base(ord, 1);
+    if (base == 0) { return 0; }
+    if (terms > 0) {
+        let nstr = "0";
+        let dstr = "1";
+        let pow2 = sl_pow_str("2", p);
+        if (mshift > 0) {
+            let j = 0;
+            while (j < mshift) {
+                let odd = 2 * j + 1;
+                let tden = sl_pow_str(alg_op(63, 8, odd, 0), p);
+                let oldn = nstr;
+                nstr = nt_add(nt_mul(oldn, tden), nt_mul(pow2, dstr));
+                dstr = nt_mul(dstr, tden);
+                let g = nt_gcd(nstr, dstr);
+                if (nt_cmp(g, "1") != 0) { nstr = nt_div(nstr, g); dstr = nt_div(dstr, g); }
+                j = j + 1;
+            }
+        } else {
+            let q = 0 - mshift;
+            let j = 0;
+            while (j < q) {
+                let den = 1 - 2 * q + 2 * j;
+                let traw = sl_pow_str(alg_op(63, 8, den, 0), p);
+                let tnum = pow2;
+                let tden = traw;
+                if (nt_cmp(tden, "0") < 0) {
+                    tden = nt_mul(tden, "-1");
+                    tnum = nt_mul(tnum, "-1");
+                }
+                let oldn = nstr;
+                nstr = nt_add(nt_mul(oldn, tden), nt_mul(tnum, dstr));
+                dstr = nt_mul(dstr, tden);
+                let g = nt_gcd(nstr, dstr);
+                if (nt_cmp(g, "1") != 0) { nstr = nt_div(nstr, g); dstr = nt_div(dstr, g); }
+                j = j + 1;
+            }
+        }
+        if (nt_cmp(nstr, "0") != 0) {
+            let sn = sl_mkfrac(nstr, dstr);
+            let coef = rec_fact;
+            if (sign_rec < 0) { coef = nt_mul(coef, "-1"); }
+            let term = mkmul(mkbig(coef), sn);
+            if (mshift > 0) { base = mkadd(base, term); } else { base = mkadd(base, mkneg(term)); }
+        }
+    }
+    return base;
+}
+
 # ---- entry point --------------------------------------------------------
 
 fn alg_main(op, a, b, c) {
@@ -2559,5 +2848,8 @@ fn alg_main(op, a, b, c) {
     if (op == 11) { return sl_ap_bf_eval(a); }
     if (op == 12) { return sl_ap_sqrt_sci_pair(alg_op(64, 5, 3, 0), alg_op(64, 5, 4, 0), alg_op(64, 5, 1, 0), alg_op(64, 5, 2, 0)); }
     if (op == 13) { return sl_approx_scalar(a); }
+    if (op == 14) { return sl_zeta_exact_node(a); }
+    if (op == 15) { return sl_zeta_float(a); }
+    if (op == 16) { return sl_psi_exact(a, b); }
     return 0;
 }

@@ -151,6 +151,11 @@ proc vm_hasx e {
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
             sp++;
             if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(vm_scan) { add nd_b[x] to vm_scan; } else { vm_scan[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
         }
     }
     vm_hasx = found;
@@ -173,7 +178,7 @@ proc vm_same a, b {
                 local ky = nd_kind[y];
                 if kx != ky {
                     ok = 0;
-                } elif kx == K.Num or kx == K.Float or kx == K.BigFloat or kx == K.Inf or kx == K.Pi or kx == K.E or kx == K.UN or kx == K.I or kx == K.Bool or kx == K.Nil {
+                } elif kx == K.Num or kx == K.Float or kx == K.BigFloat or kx == K.Inf or kx == K.Pi or kx == K.E or kx == K.EulerGamma or kx == K.UN or kx == K.I or kx == K.Bool or kx == K.Nil {
                     if nd_num[x] != nd_num[y] or nd_den[x] != nd_den[y] { ok = 0; }
                 } elif kx == K.Big {
                     if nd_txt[x] != nd_txt[y] { ok = 0; }
@@ -202,6 +207,15 @@ proc vm_same a, b {
                         sp++;
                         if sp > length(vm_pairs) { add nd_a[y] to vm_pairs; } else { vm_pairs[sp] = nd_a[y]; }
                     }
+                } elif kx == K.Psi {
+                    sp++;
+                    if sp > length(vm_pairs) { add nd_b[x] to vm_pairs; } else { vm_pairs[sp] = nd_b[x]; }
+                    sp++;
+                    if sp > length(vm_pairs) { add nd_b[y] to vm_pairs; } else { vm_pairs[sp] = nd_b[y]; }
+                    sp++;
+                    if sp > length(vm_pairs) { add nd_a[x] to vm_pairs; } else { vm_pairs[sp] = nd_a[x]; }
+                    sp++;
+                    if sp > length(vm_pairs) { add nd_a[y] to vm_pairs; } else { vm_pairs[sp] = nd_a[y]; }
                 } else {
                     sp++;
                     if sp > length(vm_pairs) { add nd_a[x] to vm_pairs; } else { vm_pairs[sp] = nd_a[x]; }
@@ -232,6 +246,11 @@ proc vm_hasexplog e {
             sp++;
             if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or (k >= K.Sin and k <= K.Atan) {
+            sp++;
+            if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(vm_scan) { add nd_b[x] to vm_scan; } else { vm_scan[sp] = nd_b[x]; }
             sp++;
             if sp > length(vm_scan) { add nd_a[x] to vm_scan; } else { vm_scan[sp] = nd_a[x]; }
         }
@@ -290,7 +309,7 @@ proc vm_isnode e {
         local k = nd_kind[$e];
         if k == "" {
             vm_isnode = 0;
-        } elif k < 0 or k > K.I {
+        } elif k < 0 or k > K.EulerGamma {
             vm_isnode = 0;
         } else {
             vm_isnode = 1;
@@ -362,7 +381,7 @@ proc vm_native id, base {
                                     } else {
                                         # NAT_ISNUM (13)
                                         local kk = nd_kind[vm_st[$base]];
-                                        if kk == K.Num or kk == K.Float or kk == K.Big or kk == K.BigFloat or kk == K.Pi or kk == K.E { vm_nat_out = 1; } else { vm_nat_out = 0; }
+                                        if kk == K.Num or kk == K.Float or kk == K.Big or kk == K.BigFloat or kk == K.Pi or kk == K.E or kk == K.EulerGamma { vm_nat_out = 1; } else { vm_nat_out = 0; }
                                     }
                                 } else {
                                     # NAT_ISINF (14)
@@ -1195,6 +1214,8 @@ proc vm_native id, base {
                                             if abs(nd_num[cn]) < nd_den[cn] { vm_nat_out = 1; } else { vm_nat_out = 0; }
                                         } elif ck == K.Pi or ck == K.E {
                                             vm_nat_out = 0;
+                                        } elif ck == K.EulerGamma {
+                                            vm_nat_out = 1;
                                         } elif ck == K.Big {
                                             if ("#" & nd_txt[cn]) == "#0" { vm_nat_out = 1; } else { vm_nat_out = 0; }
                                         } else {

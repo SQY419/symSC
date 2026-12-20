@@ -62,7 +62,7 @@ func pr_node_prec(id) {
         return 3;
     } elif nd_kind[$id] == K.Cmp {
         return 1;
-    } elif nd_kind[$id] == K.UN or nd_kind[$id] == K.Inf or nd_kind[$id] == K.Unknown {
+    } elif nd_kind[$id] == K.UN or nd_kind[$id] == K.Inf or nd_kind[$id] == K.Unknown or nd_kind[$id] == K.Psi {
         return 4;
     }
     return 4;
@@ -294,6 +294,8 @@ proc pr_handle id {
         pr_emit "pi";
     } elif nd_kind[$id] == K.E {
         pr_emit "e";
+    } elif nd_kind[$id] == K.EulerGamma {
+        pr_emit "euler_gamma";
     } elif nd_kind[$id] == K.Nil {
         pr_emit "nil";
     } elif nd_kind[$id] == K.Bool {
@@ -317,13 +319,19 @@ proc pr_handle id {
         pr_emit nd_txt[$id];
     } elif nd_kind[$id] == K.Inf {
         if nd_num[$id] < 0 { pr_emit "-oo"; } else { pr_emit "oo"; }
+    } elif nd_kind[$id] == K.Psi {
+        pr_text ")";
+        pr_node nd_b[$id], 0;
+        pr_text ", ";
+        pr_node nd_a[$id], 0;
+        pr_text "Psi(";
     } elif nd_kind[$id] == K.Unknown {
         local ua = nd_a[$id];
         if nd_txt[$id] == "hold" and ua != 0 and nd_kind[ua] == K.Var and length(nd_txt[ua]) >= 3 and substr(nd_txt[ua], 1, 3) == "__h" and nd_num[ua] > 0 and nd_num[ua] <= length(hold_raw_txt) {
             pr_emit "hold(" & hold_raw_txt[nd_num[ua]] & ")";
         } elif ("#" & nd_txt[$id]) == "#factorial" and ua != 0 {
             local uk = nd_kind[ua];
-            local nopar = (uk == K.Var or uk == K.Pi or uk == K.E or (uk == K.Num and nd_den[ua] == 1 and nd_num[ua] >= 0) or (uk == K.Big and length(nd_txt[ua]) > 0 and nd_txt[ua][1] != "-") or (uk >= K.Sin and uk <= K.Atan) or (uk == K.Unknown and ("#" & nd_txt[ua]) != "#factorial"));
+            local nopar = (uk == K.Var or uk == K.Pi or uk == K.E or (uk == K.Num and nd_den[ua] == 1 and nd_num[ua] >= 0) or (uk == K.Big and length(nd_txt[ua]) > 0 and nd_txt[ua][1] != "-") or (uk >= K.Sin and uk <= K.Atan) or (uk == K.Unknown and ("#" & nd_txt[ua]) != "#factorial") or uk == K.Psi or uk == K.EulerGamma);
             if nopar {
                 pr_text "!";
                 pr_node ua, 4;

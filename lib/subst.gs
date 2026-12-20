@@ -95,6 +95,9 @@ proc subst_expr root {
                         sb_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Unknown or nd_kind[n] == K.Approx or nd_kind[n] == K.Sgn {
                         sb_push nd_a[n], 0;
+                    } elif nd_kind[n] == K.Psi {
+                        sb_push nd_b[n], 0;
+                        sb_push nd_a[n], 0;
                     } elif is_container(n) {
                         local ci = nd_den[n];
                         until ci < 1 {
@@ -141,6 +144,9 @@ proc subst_expr root {
                     } elif k == K.Approx {
                         mk_func K.Approx, sb_val[nd_a[n]];
                         d = mk_func;
+                    } elif k == K.Psi {
+                        psi_make sb_val[nd_a[n]], sb_val[nd_b[n]];
+                        d = psi_make;
                     } elif k == K.Sgn {
                         local cv = sb_val[nd_a[n]];
                         if nd_kind[cv] == K.Num {
@@ -342,6 +348,11 @@ func subst_den_zero(text) {
                 } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx or k == K.Sgn {
                     sp++;
                     if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif k == K.Psi {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
                 } elif is_container(x) {
                     local ci = nd_den[x];
                     until ci < 1 {
@@ -402,6 +413,11 @@ func subst_domain_bad(root) {
                     sp++;
                     if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
                 } elif k == K.Pow or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Sgn or k == K.Approx {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
+                } elif k == K.Psi {
+                    sp++;
+                    if sp > length(sd_stk) { add nd_b[x] to sd_stk; } else { sd_stk[sp] = nd_b[x]; }
                     sp++;
                     if sp > length(sd_stk) { add nd_a[x] to sd_stk; } else { sd_stk[sp] = nd_a[x]; }
                 } elif is_container(x) {

@@ -253,7 +253,7 @@ fn geo_ratio_ok(r) {
         }
         return 0;
     }
-    if (k == K_BIG || k == K_PI || k == K_E) {
+    if (k == K_BIG || k == K_PI || k == K_E || k == K_EULERGAMMA) {
         return 0;
     }
     let v = sys_eval(r, "_sa", 0, "_sb", 0);
@@ -277,7 +277,7 @@ fn geo_ratio_gt1(r) {
         }
         return 0;
     }
-    if (k == K_PI || k == K_E) {
+    if (k == K_PI || k == K_E || k == K_EULERGAMMA) {
         return 1;
     }
     if (k == K_BIG) {
@@ -453,7 +453,11 @@ fn sum_any(e, b, en, v) {
         }
         return mkadd(ra, rb);
     }
-    return geo_sum(e, b, en, v);
+    let g = geo_sum(e, b, en, v);
+    if (g != 0) {
+        return g;
+    }
+    return gosper_sum(e, b, en, v);
 }
 
 fn symsum(e, b, en, v) {

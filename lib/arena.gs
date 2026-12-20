@@ -391,6 +391,11 @@ func arena_has_float(root) {
             } elif k == K.Pow or k == K.Sqrt or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
                 sp++;
                 if sp > length(ahf_stk) { add nd_a[x] to ahf_stk; } else { ahf_stk[sp] = nd_a[x]; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(ahf_stk) { add nd_b[x] to ahf_stk; } else { ahf_stk[sp] = nd_b[x]; }
+                sp++;
+                if sp > length(ahf_stk) { add nd_a[x] to ahf_stk; } else { ahf_stk[sp] = nd_a[x]; }
             }
         }
     }
@@ -441,6 +446,11 @@ func arena_may_be_complex(root) {
             } elif k == K.Pow or k == K.Sqrt or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
                 sp++;
                 if sp > length(amc_stk) { add nd_a[x] to amc_stk; } else { amc_stk[sp] = nd_a[x]; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(amc_stk) { add nd_b[x] to amc_stk; } else { amc_stk[sp] = nd_b[x]; }
+                sp++;
+                if sp > length(amc_stk) { add nd_a[x] to amc_stk; } else { amc_stk[sp] = nd_a[x]; }
             }
         }
     }
@@ -459,7 +469,7 @@ proc mk_cmp_node a, b, op {
 func cmp_is_atom(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
-    return k == K.Num or k == K.Float or is_big($id) or k == K.BigFloat or k == K.Inf or k == K.Pi or k == K.E or k == K.I or k == K.Bool or k == K.Nil;
+    return k == K.Num or k == K.Float or is_big($id) or k == K.BigFloat or k == K.Inf or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.I or k == K.Bool or k == K.Nil;
 }
 
 proc cmp_float_to_rat id {
@@ -925,6 +935,12 @@ proc mk_var name {
         mk_var = new_node(K.E, 0, 0, 0, 1, "");
         if mk_var != 0 {
             nd_sig[mk_var] = "E";
+        }
+    } elif nm == "euler_gamma" or nm == "eulergamma" {
+        mk_var = new_node(K.EulerGamma, 0, 0, 0, 1, "");
+        if mk_var != 0 {
+            nd_sig[mk_var] = "EULERGAMMA";
+            nd_deg[mk_var] = 0;
         }
     } else {
         mk_var = new_node(K.Var, 0, 0, 0, 1, nm);

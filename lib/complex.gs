@@ -29,7 +29,7 @@ func cx_is_const_real(root) {
         sp--;
         if x == 0 { return false; }
         local k = nd_kind[x];
-        if k == K.Num or k == K.Float or k == K.Big or k == K.BigFloat or k == K.Pi or k == K.E {
+        if k == K.Num or k == K.Float or k == K.Big or k == K.BigFloat or k == K.Pi or k == K.E or k == K.EulerGamma {
             # valid real constant atom
         } elif k == K.Var and is_big(x) {
             # valid big integer constant
@@ -51,6 +51,11 @@ func cx_is_const_real(root) {
             }
             sp++;
             if sp > length(cx_nr_stk) { add ca to cx_nr_stk; } else { cx_nr_stk[sp] = ca; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(cx_nr_stk) { add nd_b[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(cx_nr_stk) { add nd_a[x] to cx_nr_stk; } else { cx_nr_stk[sp] = nd_a[x]; }
         } else {
             return false;
         }
@@ -95,6 +100,13 @@ func cx_real_sign(id) {
                 sp++;
                 if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
                 else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }
+            } elif k == K.Psi {
+                sp++;
+                if sp > length(cx_ev_node) { add nd_b[n] to cx_ev_node; add 0 to cx_ev_state; }
+                else { cx_ev_node[sp] = nd_b[n]; cx_ev_state[sp] = 0; }
+                sp++;
+                if sp > length(cx_ev_node) { add nd_a[n] to cx_ev_node; add 0 to cx_ev_state; }
+                else { cx_ev_node[sp] = nd_a[n]; cx_ev_state[sp] = 0; }
             }
         } else {
             local v = 0;
@@ -116,6 +128,9 @@ func cx_real_sign(id) {
                 r = 0.00000000000001;
             } elif k == K.E {
                 v = 2.718281828459045;
+                r = 0.00000000000001;
+            } elif k == K.EulerGamma {
+                v = 0.5772156649015329;
                 r = 0.00000000000001;
             } elif k == K.Add or k == K.Mul or k == K.PowE {
                 if rp < 2 { ok = false; }
@@ -386,6 +401,11 @@ func cx_has_i(root) {
         } elif k == K.Pow or k == K.Sqrt or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
             sp++;
             if sp > length(cx_scan_stk) { add nd_a[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(cx_scan_stk) { add nd_b[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(cx_scan_stk) { add nd_a[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_a[x]; }
         }
     }
     return false;
@@ -408,6 +428,11 @@ func cx_needs(root) {
             sp++;
             if sp > length(cx_scan_stk) { add nd_a[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_a[x]; }
         } elif k == K.Pow or k == K.Sqrt or k == K.Exp or k == K.Ln or k == K.Log or k == K.Abs or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown or k == K.Approx {
+            sp++;
+            if sp > length(cx_scan_stk) { add nd_a[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(cx_scan_stk) { add nd_b[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_b[x]; }
             sp++;
             if sp > length(cx_scan_stk) { add nd_a[x] to cx_scan_stk; } else { cx_scan_stk[sp] = nd_a[x]; }
         }

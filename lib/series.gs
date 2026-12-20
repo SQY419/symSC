@@ -370,6 +370,11 @@ func ps_has_var(root, vname) {
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
             sp++;
             if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(ps_kstk) { add nd_b[x] to ps_kstk; } else { ps_kstk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(ps_kstk) { add nd_a[x] to ps_kstk; } else { ps_kstk[sp] = nd_a[x]; }
         }
     }
     return found;

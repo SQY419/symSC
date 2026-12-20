@@ -1988,11 +1988,11 @@ func term_order_rank(id) {
             return 4;
         }
         return 1;
-    } elif k == K.Var or k == K.Pi or k == K.E {
+    } elif k == K.Var or k == K.Pi or k == K.E or k == K.EulerGamma {
         return 0;
     } elif k == K.Pow {
         local b = nd_a[$id];
-        if nd_kind[b] == K.Var or nd_kind[b] == K.Pi or nd_kind[b] == K.E {
+        if nd_kind[b] == K.Var or nd_kind[b] == K.Pi or nd_kind[b] == K.E or nd_kind[b] == K.EulerGamma {
             return 0;
         }
         return 2;

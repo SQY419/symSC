@@ -271,6 +271,9 @@ proc eval_expr root {
                         ev_push nd_a[n], 0;
                     } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn or (nd_kind[n] == K.Unknown and is_known_specfunc(nd_txt[n])) {
                         ev_push nd_a[n], 0;
+                    } elif nd_kind[n] == K.Psi {
+                        ev_push nd_b[n], 0;
+                        ev_push nd_a[n], 0;
                     }
                 }
             } else {
@@ -313,6 +316,8 @@ proc eval_expr root {
                         v = 3.141592653589793;
                     } elif k == K.E {
                         v = 2.718281828459045;
+                    } elif k == K.EulerGamma {
+                        v = 0.5772156649015329;
                     } elif k == K.Add {
                         v = ev_val[nd_a[n]] + ev_val[nd_b[n]];
                         if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
@@ -328,6 +333,12 @@ proc eval_expr root {
                     } elif k == K.Sgn {
                         local xv = ev_val[nd_a[n]];
                         if xv > 0 { v = 1; } elif xv < 0 { v = -1; } else { v = 0; }
+                    } elif k == K.Psi {
+                        psi_domain_undef = false;
+                        v = specfunc_psi_float(ev_val[nd_a[n]], ev_val[nd_b[n]]);
+                        if psi_domain_undef {
+                            set_err "Psi 的定义域错误";
+                        }
                     } elif k == K.Unknown {
                         if is_known_specfunc(nd_txt[n]) {
                             v = specfunc_eval_float(nd_txt[n], ev_val[nd_a[n]]);

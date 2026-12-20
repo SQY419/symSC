@@ -266,6 +266,9 @@ proc expand_expr root {
                         ex_push nd_a[n], 0;
                     } elif nd_kind[n] == K.Unknown {
                         ex_push nd_a[n], 0;
+                    } elif nd_kind[n] == K.Psi {
+                        ex_push nd_b[n], 0;
+                        ex_push nd_a[n], 0;
                     } elif is_container(n) {
                         local ci = nd_den[n];
                         until ci < 1 {
@@ -278,7 +281,7 @@ proc expand_expr root {
                 if ex_done[n] != ex_gen {
                     local k = nd_kind[n];
                     local d = 0;
-                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
+                    if k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
                         d = n;
                     } elif is_container(n) {
                         ctb_begin k;
@@ -299,6 +302,9 @@ proc expand_expr root {
                     } elif k == K.Unknown {
                         mk_genfunc nd_txt[n], ex_val[nd_a[n]];
                         d = mk_genfunc;
+                    } elif k == K.Psi {
+                        psi_make ex_val[nd_a[n]], ex_val[nd_b[n]];
+                        d = psi_make;
                     } elif k == K.Add {
                         mk_add ex_val[nd_a[n]], ex_val[nd_b[n]];
                         d = mk_add;

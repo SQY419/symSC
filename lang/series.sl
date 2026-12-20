@@ -167,7 +167,7 @@ fn sl_lim_is_bounded_real(n, v) {
         if (ntxt(n) == v) { return 0; }
         return 1;
     }
-    if (k == K_NUM || k == K_BIG || k == K_FLOAT || k == K_BIGFLOAT || k == K_PI || k == K_E) { return 1; }
+    if (k == K_NUM || k == K_BIG || k == K_FLOAT || k == K_BIGFLOAT || k == K_PI || k == K_E || k == K_EULERGAMMA) { return 1; }
     return 0;
 }
 
@@ -703,7 +703,7 @@ fn sl_ps_sqrt_slot(sa, dst) {
 
 fn sl_ps_eval_node(n, v) {
     let k = nk(n);
-    if (k == K_NUM || k == K_BIG || k == K_FLOAT || k == K_PI || k == K_E || k == K_BIGFLOAT) {
+    if (k == K_NUM || k == K_BIG || k == K_FLOAT || k == K_PI || k == K_E || k == K_EULERGAMMA || k == K_BIGFLOAT) {
         let dst = ser_op(7, 1, 0, 0);
         ser_op(7, 12, dst, n);
         return dst;

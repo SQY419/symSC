@@ -122,7 +122,7 @@ KINDS = [
     "Log", "Sqrt", "Abs", "Asin", "Acos", "Atan", "Pi", "E", "Float",
     "PowE", "UN", "Inf", "Unknown", "Sgn", "Big", "Vec", "List", "Approx",
     "BigFloat", "Length", "UnitV", "Transpose", "Det", "Cmp", "Bool", "Nil",
-    "I",
+    "I", "Psi", "EulerGamma",
 ]
 KIND = {k: i for i, k in enumerate(KINDS)}
 KINDU = {k.upper(): i for i, k in enumerate(KINDS)}

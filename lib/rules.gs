@@ -542,6 +542,54 @@ proc rule_exp_ln node {
     rule_exp_ln = acc;
 }
 
+list rna_terms;
+list rna_stk;
+
+# Distribute a leading -1 over an Add: -(a + b) -> -a - b.
+# This is needed outside the polynomial expansion path (e.g. terms with sin),
+# where simplify otherwise leaves the parenthesized sum untouched.
+proc rule_neg_add node {
+    rule_neg_add = 0;
+    if $node == 0 or nd_kind[$node] != K.Mul { return 0; }
+    local a = nd_a[$node];
+    local b = nd_b[$node];
+    local other = 0;
+    if nd_kind[a] == K.Num and nd_num[a] == -1 and nd_den[a] == 1 {
+        other = b;
+    } elif nd_kind[b] == K.Num and nd_num[b] == -1 and nd_den[b] == 1 {
+        other = a;
+    }
+    if other == 0 or nd_kind[other] != K.Add { return 0; }
+    delete rna_terms;
+    delete rna_stk;
+    add other to rna_stk;
+    until length(rna_stk) == 0 {
+        local t = rna_stk[length(rna_stk)];
+        delete rna_stk[length(rna_stk)];
+        local tk = nd_kind[t];
+        if tk == K.Add {
+            add nd_a[t] to rna_stk;
+            add nd_b[t] to rna_stk;
+        } else {
+            add t to rna_terms;
+        }
+    }
+    local acc = 0;
+    local i = 1;
+    until i > length(rna_terms) or err != "" {
+        mk_neg rna_terms[i];
+        local nt = mk_neg;
+        if acc == 0 {
+            acc = nt;
+        } else {
+            mk_add acc, nt;
+            acc = mk_add;
+        }
+        i++;
+    }
+    rule_neg_add = acc;
+}
+
 proc rule_abs_abs node {
     if $node != 0 and nd_kind[$node] == K.Abs and nd_kind[nd_a[$node]] == K.Abs {
         rule_abs_abs = nd_a[$node];
@@ -581,6 +629,10 @@ proc rules_apply node {
         } elif rk == K.Mul {
             rule_mul_specfunc $node;
             r = rule_mul_specfunc;
+            if r == 0 and err == "" {
+                rule_neg_add $node;
+                r = rule_neg_add;
+            }
         } elif rk == K.Ln {
             rule_ln_exp $node;
             r = rule_ln_exp;
@@ -633,6 +685,15 @@ proc rules_pass root {
                     rs_push nd_a[n], 0;
                 } elif (nd_kind[n] >= K.Sin and nd_kind[n] <= K.Atan) or nd_kind[n] == K.Sgn or nd_kind[n] == K.Approx or nd_kind[n] == K.Unknown {
                     rs_push nd_a[n], 0;
+                } elif nd_kind[n] == K.Psi {
+                    rs_push nd_b[n], 0;
+                    rs_push nd_a[n], 0;
+                } elif is_container(n) {
+                    local ci = nd_den[n];
+                    until ci < 1 {
+                        rs_push ct_elems[nd_num[n] + ci - 1], 0;
+                        ci--;
+                    }
                 }
             } else {
                 local k = nd_kind[n];
@@ -662,11 +723,31 @@ proc rules_pass root {
                     }
                 } elif k == K.Bool {
                     r = n;
-                } elif k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.Vec or k == K.List or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
+                } elif k == K.Num or k == K.Var or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.Float or k == K.UN or k == K.Inf or k == K.Big or k == K.BigFloat or k == K.I or k == K.Bool or k == K.Nil {
                     r = n;
+                } elif is_container(n) {
+                    ctb_begin k;
+                    local ci = 1;
+                    until ci > nd_den[n] or err != "" {
+                        local elem = ct_elems[nd_num[n] + ci - 1];
+                        local sv = rs_val[elem];
+                        if sv == 0 { sv = elem; }
+                        ctb_add sv;
+                        ci++;
+                    }
+                    if err != "" {
+                        ctb_depth--;
+                        r = 0;
+                    } else {
+                        ctb_end;
+                        r = ctb_out;
+                    }
                 } elif k == K.Unknown {
                     mk_genfunc nd_txt[n], rs_val[nd_a[n]];
                     r = mk_genfunc;
+                } elif k == K.Psi {
+                    psi_make rs_val[nd_a[n]], rs_val[nd_b[n]];
+                    r = psi_make;
                 } else {
                     mk_func k, rs_val[nd_a[n]];
                     r = mk_func;

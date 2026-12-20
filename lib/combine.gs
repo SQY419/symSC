@@ -18,7 +18,7 @@ func cp_is_pos_real(node) {
     local k0 = nd_kind[$node];
     if k0 == K.Num or k0 == K.Float or k0 == K.BigFloat { return nd_num[$node] > 0; }
     if k0 == K.Big { return length(nd_txt[$node]) > 0 and nd_txt[$node][1] != "-" and nd_txt[$node] != "0"; }
-    if k0 == K.Pi or k0 == K.E { return true; }
+    if k0 == K.Pi or k0 == K.E or k0 == K.EulerGamma { return true; }
     delete cpr_stk;
     delete cpr_mode;
     add $node to cpr_stk;
@@ -35,7 +35,7 @@ func cp_is_pos_real(node) {
                 if nd_num[x] <= 0 { return false; }
             } elif k == K.Big {
                 if length(nd_txt[x]) == 0 or nd_txt[x][1] == "-" or nd_txt[x] == "0" { return false; }
-            } elif k == K.Pi or k == K.E {
+            } elif k == K.Pi or k == K.E or k == K.EulerGamma {
             } elif k == K.Mul {
                 sp++;
                 if sp > length(cpr_stk) { add nd_b[x] to cpr_stk; add 1 to cpr_mode; }
@@ -75,7 +75,7 @@ func cp_is_pos_real(node) {
                 return false;
             }
         } else {
-            if k == K.Num or k == K.Float or k == K.BigFloat or k == K.Big or k == K.Pi or k == K.E or k == K.Bool {
+            if k == K.Num or k == K.Float or k == K.BigFloat or k == K.Big or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.Bool {
             } elif k == K.Add or k == K.Mul {
                 sp++;
                 if sp > length(cpr_stk) { add nd_b[x] to cpr_stk; add 0 to cpr_mode; }

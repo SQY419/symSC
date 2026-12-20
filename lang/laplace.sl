@@ -1109,6 +1109,42 @@ fn sl_rms_pow(b, e) {
     return mkpow(b, e);
 }
 
+# Expand sign*s with nested additions flattened and numeric coefficients
+# distributed.  mkneg alone turns -(a-k-1) into -1*(a-k-1), so mkadd cannot
+# combine it with (a-k); the factorial cancellation below needs the expanded
+# difference (for example (a-k)!/(a-k-1)!).
+fn sl_sp_signed_terms(n, s) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_ADD) {
+        return mkadd(sl_sp_signed_terms(na(n), s), sl_sp_signed_terms(nb(n), s));
+    }
+    if (k == K_MUL) {
+        let ka = nk(na(n));
+        let kb = nk(nb(n));
+        if (ka == K_NUM) { return sl_sp_scaled_terms(na(n), nb(n), s); }
+        if (kb == K_NUM) { return sl_sp_scaled_terms(nb(n), na(n), s); }
+    }
+    if (s == 1) { return n; }
+    return mkneg(n);
+}
+
+fn sl_sp_scaled_terms(c, n, s) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_ADD) {
+        return mkadd(sl_sp_scaled_terms(c, na(n), s), sl_sp_scaled_terms(c, nb(n), s));
+    }
+    if (k == K_MUL) {
+        let ka = nk(na(n));
+        let kb = nk(nb(n));
+        if (ka == K_NUM) { return sl_sp_scaled_terms(mkmul(c, na(n)), nb(n), s); }
+        if (kb == K_NUM) { return sl_sp_scaled_terms(mkmul(c, nb(n)), na(n), s); }
+    }
+    if (s == 1) { return mkmul(c, n); }
+    return mkmul(mkneg(c), n);
+}
+
 fn sl_sp_rule_mul(node) {
     let flist = sl_lp_mul_collect(node);
     let n = la_op(15, 4, flist, 0);
@@ -1135,7 +1171,7 @@ fn sl_sp_rule_mul(node) {
                     if (ej != 0 && tj > 0) {
                         let uj = na(bj);
                         if (ti == 7 && ei > 0 && tj == 7 && ej < 0) {
-                            let d = mkadd(ui, mkneg(uj));
+                            let d = mkadd(sl_sp_signed_terms(ui, 1), sl_sp_signed_terms(uj, 0 - 1));
                             if (nk(d) == K_NUM && nden(d) == 1) {
                                 let sh = nnum(d);
                                 if (sh >= 1 && sh <= 8) {
@@ -1201,6 +1237,55 @@ fn sl_sp_rule_mul(node) {
             }
         }
         i = i + 1;
+    }
+    # Cancel a factorial against a matching linear argument factor, so that
+    # factorial factors reduce together with polynomial factors:
+    #   u!/u = (u-1)!,   u/u! = 1/(u-1)!.
+    if (hit_i == 0) {
+        let mi = 1;
+        while (mi <= n && hit_i == 0) {
+            let mfi = la_op(15, 5, flist, mi);
+            let mbi = sl_rms_base(mfi);
+            let mei = sl_rms_exp(mfi);
+            if (mei == 1 || mei == 0 - 1) {
+                if (sp_op(14, mbi, 2, 0) == 7) {
+                    let mui = na(mbi);
+                    if (iszero(mui) != 1) {
+                        let mj = 1;
+                        while (mj <= n && hit_i == 0) {
+                            if (mj != mi) {
+                                let mfj = la_op(15, 5, flist, mj);
+                                let mbj = sl_rms_base(mfj);
+                                let mej = sl_rms_exp(mfj);
+                                if (mej == 1 || mej == 0 - 1) {
+                                    if (same(mui, mbj) == 1) {
+                                        if (mei == 1 && mej == 0 - 1) {
+                                            let fm = sp_op(1, 7, mkadd(mui, mknum(-1, 1)), 0);
+                                            if (fm != 0) {
+                                                hit_i = mi; hit_j = mj;
+                                                new_i = fm; new_j = sl_rms_pow(mbj, 0);
+                                                extra = mknum(1, 1);
+                                            }
+                                        } else {
+                                            if (mei == 0 - 1 && mej == 1) {
+                                                let fm2 = sp_op(1, 7, mkadd(mui, mknum(-1, 1)), 0);
+                                                if (fm2 != 0) {
+                                                    hit_i = mi; hit_j = mj;
+                                                    new_i = sl_rms_pow(fm2, 0 - 1); new_j = sl_rms_pow(mbj, 0);
+                                                    extra = mknum(1, 1);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            mj = mj + 1;
+                        }
+                    }
+                }
+            }
+            mi = mi + 1;
+        }
     }
     if (hit_i == 0) { return 0; }
     let out = extra;
@@ -1564,7 +1649,7 @@ fn sl_has_step_fn(n) {
 fn sl_defint_globally_smooth(n) {
     if (n == 0) { return 0; }
     let k = nk(n);
-    if (k == K_NUM || k == K_FLOAT || k == K_BIG || k == K_BIGFLOAT || k == K_PI || k == K_E || k == K_VAR) {
+    if (k == K_NUM || k == K_FLOAT || k == K_BIG || k == K_BIGFLOAT || k == K_PI || k == K_E || k == K_EULERGAMMA || k == K_VAR) {
         return 1;
     }
     if (k == K_I || k == K_UN || k == K_INF || k == K_TAN) {

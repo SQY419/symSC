@@ -2797,7 +2797,7 @@ fn sl_sx_try_subst(r, v, mode) {
 fn sl_sx_has_hard(n, abs_big) {
     if (n == 0) { return 0; }
     let k = nk(n);
-    if ((k >= K_SIN && k <= K_ATAN) || k == K_E || k == K_PI || k == K_POWE || k == K_SGN || k == K_UNKNOWN || k == K_APPROX) { return 1; }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_E || k == K_PI || k == K_EULERGAMMA || k == K_POWE || k == K_SGN || k == K_UNKNOWN || k == K_APPROX) { return 1; }
     if (abs_big == 1 && (k == K_BIG || k == K_BIGFLOAT || k == K_FLOAT)) { return 1; }
     if (k == K_ADD || k == K_MUL) {
         if (sl_sx_has_hard(na(n), abs_big) == 1) { return 1; }

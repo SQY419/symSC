@@ -30,7 +30,7 @@ proc li_push node, state {
 
 proc li_value node {
     local k = nd_kind[$node];
-    if k == K.Num or k == K.Float or k == K.Pi or k == K.E or k == K.Inf {
+    if k == K.Num or k == K.Float or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.Inf {
         li_ord[$node] = 0;
         li_co[$node] = $node;
         li_good[$node] = true;
@@ -40,6 +40,10 @@ proc li_value node {
         li_co[$node] = mk_num;
         li_good[$node] = true;
     } elif k == K.Var or (k == K.Unknown and norm_ident(nd_txt[$node]) != "sgn" and is_const_node_in($node, lim_vname)) {
+        li_ord[$node] = 0;
+        li_co[$node] = $node;
+        li_good[$node] = true;
+    } elif k == K.Psi and is_const_node_in($node, lim_vname) {
         li_ord[$node] = 0;
         li_co[$node] = $node;
         li_good[$node] = true;
@@ -182,6 +186,9 @@ proc limit_inf_lead root, vname {
                     li_push nd_b[n], 0;
                     li_push nd_a[n], 0;
                 } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Sgn or (k == K.Unknown and norm_ident(nd_txt[n]) == "sgn") {
+                    li_push nd_a[n], 0;
+                } elif k == K.Psi {
+                    li_push nd_b[n], 0;
                     li_push nd_a[n], 0;
                 }
             } else {

@@ -493,6 +493,11 @@ func frac_ratio_norm(root) {
         } elif fk == K.Pow or (fk >= K.Sin and fk <= K.Atan) or fk == K.Sgn or fk == K.Approx or fk == K.Unknown {
             fsp++;
             if fsp > length(frn_stk) { add nd_a[fx] to frn_stk; } else { frn_stk[fsp] = nd_a[fx]; }
+        } elif fk == K.Psi {
+            fsp++;
+            if fsp > length(frn_stk) { add nd_b[fx] to frn_stk; } else { frn_stk[fsp] = nd_b[fx]; }
+            fsp++;
+            if fsp > length(frn_stk) { add nd_a[fx] to frn_stk; } else { frn_stk[fsp] = nd_a[fx]; }
         }
     }
     if not has_neg { return $root; }
@@ -524,6 +529,13 @@ func frac_ratio_norm(root) {
                 sp++;
                 if sp > length(frn_node) { add nd_a[n] to frn_node; add 0 to frn_state; }
                 else { frn_node[sp] = nd_a[n]; frn_state[sp] = 0; }
+            } elif k0 == K.Psi {
+                sp++;
+                if sp > length(frn_node) { add nd_b[n] to frn_node; add 0 to frn_state; }
+                else { frn_node[sp] = nd_b[n]; frn_state[sp] = 0; }
+                sp++;
+                if sp > length(frn_node) { add nd_a[n] to frn_node; add 0 to frn_state; }
+                else { frn_node[sp] = nd_a[n]; frn_state[sp] = 0; }
             }
         } else {
             local k = nd_kind[n];
@@ -548,6 +560,9 @@ func frac_ratio_norm(root) {
             } elif k == K.Unknown {
                 mk_genfunc nd_txt[n], frn_val[nd_a[n]];
                 r = mk_genfunc;
+            } elif k == K.Psi {
+                psi_make frn_val[nd_a[n]], frn_val[nd_b[n]];
+                r = psi_make;
             }
             if err != "" { return 0; }
             frn_val[n] = r;
@@ -863,6 +878,13 @@ proc fn_tidy_nested root {
                 fn_sp++;
                 if fn_sp > length(fn_node) { add nd_a[n] to fn_node; add 0 to fn_state; }
                 else { fn_node[fn_sp] = nd_a[n]; fn_state[fn_sp] = 0; }
+            } elif k0 == K.Psi {
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_b[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_b[n]; fn_state[fn_sp] = 0; }
+                fn_sp++;
+                if fn_sp > length(fn_node) { add nd_a[n] to fn_node; add 0 to fn_state; }
+                else { fn_node[fn_sp] = nd_a[n]; fn_state[fn_sp] = 0; }
             }
         } else {
             local k = nd_kind[n];
@@ -898,6 +920,9 @@ proc fn_tidy_nested root {
             } elif k == K.Unknown {
                 mk_genfunc nd_txt[n], fn_val[nd_a[n]];
                 r = mk_genfunc;
+            } elif k == K.Psi {
+                psi_make fn_val[nd_a[n]], fn_val[nd_b[n]];
+                r = psi_make;
             } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
                 mk_func k, fn_val[nd_a[n]];
                 r = mk_func;

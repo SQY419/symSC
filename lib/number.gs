@@ -46,7 +46,7 @@ func mod_is_nonint_atom(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
     if k == K.Num { return nd_den[$id] != 1; }
-    if k == K.Float or k == K.BigFloat or k == K.Pi or k == K.E or k == K.I or k == K.Inf or k == K.UN or k == K.Bool or k == K.Nil {
+    if k == K.Float or k == K.BigFloat or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.I or k == K.Inf or k == K.UN or k == K.Bool or k == K.Nil {
         return true;
     }
     return is_container($id);

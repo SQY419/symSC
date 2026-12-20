@@ -178,6 +178,11 @@ func integ_has_sqrt(e, name) {
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
             sp++;
             if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(integ_scan) { add nd_b[n] to integ_scan; } else { integ_scan[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
         }
     }
     return found;
@@ -203,6 +208,11 @@ func integ_has_ln(e) {
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
             sp++;
             if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(integ_scan) { add nd_b[n] to integ_scan; } else { integ_scan[sp] = nd_b[n]; }
+            sp++;
+            if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
         }
     }
     return found;
@@ -226,6 +236,11 @@ func integ_has_exp(e) {
             sp++;
             if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            sp++;
+            if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(integ_scan) { add nd_b[n] to integ_scan; } else { integ_scan[sp] = nd_b[n]; }
             sp++;
             if sp > length(integ_scan) { add nd_a[n] to integ_scan; } else { integ_scan[sp] = nd_a[n]; }
         }
@@ -461,6 +476,11 @@ func ild_has_var(e, v) {
             sp++;
             if sp > length(ild_hv) { add nd_a[n] to ild_hv; } else { ild_hv[sp] = nd_a[n]; }
         } elif k == K.Pow or k == K.Sqrt or k == K.Abs or k == K.Exp or k == K.Ln or k == K.Log or k == K.Sgn or (k >= K.Sin and k <= K.Atan) or k == K.Unknown {
+            sp++;
+            if sp > length(ild_hv) { add nd_a[n] to ild_hv; } else { ild_hv[sp] = nd_a[n]; }
+        } elif k == K.Psi {
+            sp++;
+            if sp > length(ild_hv) { add nd_b[n] to ild_hv; } else { ild_hv[sp] = nd_b[n]; }
             sp++;
             if sp > length(ild_hv) { add nd_a[n] to ild_hv; } else { ild_hv[sp] = nd_a[n]; }
         }
