@@ -82,6 +82,21 @@ PASSTHROUGH_STMTS = frozenset({
     "procedures_call",
 })
 
+YIELD_OPCODES = frozenset({
+    "event_broadcast",
+    "event_broadcastandwait",
+    "control_wait",
+    "control_wait_until",
+    "sensing_askandwait",
+})
+
+CROSS_WARP_FORBIDDEN_OPCODES = YIELD_OPCODES | frozenset({
+    "control_repeat",
+    "control_repeat_until",
+    "control_forever",
+    "procedures_call",
+})
+
 BOOL_REPORTER_OPCODES = frozenset({
     "argument_reporter_boolean",
     "data_listcontainsitem",
@@ -199,9 +214,10 @@ def collect_stage_names(project):
     return names
 
 
-def pass1_strip_shadows_and_meta(project):
+def pass1_strip_shadows_and_meta(project, no_mangle=False):
     """Pass 1: strip obscured literal input shadows, redundant mutation meta,
-    prototype argument shadow blocks, and non-topLevel x/y.
+    prototype argument shadow blocks, and block x/y coordinates (preserving
+    topLevel x/y only when no_mangle=True).
 
     Strictly preserves argumentnames/argumentids/argumentdefaults/proccode/warp
     on procedures_prototype (required by scratch-vm's loadProject & procedure calls).
@@ -267,7 +283,7 @@ def pass1_strip_shadows_and_meta(project):
             if isinstance(mut, dict):
                 if block.get("opcode") == "procedures_call":
                     mut.pop("warp", None)
-            if block.get("topLevel") is not True:
+            if not no_mangle or block.get("topLevel") is not True:
                 block.pop("x", None)
                 block.pop("y", None)
 
@@ -545,6 +561,66 @@ def _walk_unit_writes(start_bid, blocks, skip_proto=True):
     return calls, var_refs, var_writes, list_writes
 
 
+def _unit_has_yield(start_bid, blocks, skip_proto=True):
+    """Return True if procedure/hat directly contains a frame-yielding/broadcast opcode."""
+    stack = [start_bid]
+    seen = set()
+    while stack:
+        cid = stack.pop()
+        if cid in seen or cid not in blocks:
+            continue
+        seen.add(cid)
+        cb = blocks[cid]
+        if not isinstance(cb, dict):
+            continue
+        op = cb.get("opcode")
+        if skip_proto and op == "procedures_prototype":
+            continue
+        if op in YIELD_OPCODES:
+            return True
+        for iv in (cb.get("inputs") or {}).values():
+            if isinstance(iv, list):
+                for item in iv[1:]:
+                    if isinstance(item, str):
+                        stack.append(item)
+        if cb.get("next"):
+            stack.append(cb["next"])
+    return False
+
+
+def _build_concurrent_hat_writes(hats, orphan_vars, blocks, reach, trans_write_vars):
+    """Build concurrent Hat variable write sets for Pass 2 / Pass 2b copy barriers."""
+    hat_vars = set(orphan_vars)
+    proc_hats = collections.defaultdict(set)
+    hat_trans_vw = {}
+    all_hat_direct_vw = set()
+    all_hat_trans_vw = set()
+    for hid in hats:
+        hcalls, hvrefs, hvw, _ = _walk_unit_writes(hid, blocks, skip_proto=False)
+        hat_vars.update(hvrefs)
+        dvw = set(hvw)
+        all_hat_direct_vw |= dvw
+        hr = set(hcalls)
+        for q in list(hcalls):
+            hr |= reach.get(q, set())
+        for p in hr:
+            proc_hats[p].add(hid)
+        tvw = set(dvw)
+        for q in hcalls:
+            tvw |= trans_write_vars.get(q, set())
+        hat_trans_vw[hid] = tvw
+        all_hat_trans_vw |= tvw
+
+    hat_other_vw = {}
+    for h0 in hats:
+        ovw = set(all_hat_direct_vw)
+        for h in hats:
+            if h != h0:
+                ovw |= hat_trans_vw[h]
+        hat_other_vw[h0] = ovw
+    return hat_vars, proc_hats, hat_other_vw, all_hat_trans_vw
+
+
 def pass2_inline_temps(project, stage_names):
     """Pass 2: double-not folding + call-graph-aware basic-block copy-inlining
     for single-write/single-read @NNN temps and non-recursive proc:locals."""
@@ -582,12 +658,14 @@ def pass2_inline_temps(project, stage_names):
         proc_vars = {}
         direct_vw = {}
         direct_lw = {}
+        direct_yield = {}
         for did, code in def_to_code.items():
             calls, vrefs, vw, lw = _walk_unit_writes(did, blocks, skip_proto=True)
             proc_calls[code] = calls
             proc_vars[code] = vrefs
             direct_vw[code] = vw
             direct_lw[code] = lw
+            direct_yield[code] = _unit_has_yield(did, blocks, skip_proto=True)
 
         all_procs = list(def_to_code.values())
         reach = {p: set(proc_calls.get(p, set())) for p in all_procs}
@@ -605,19 +683,24 @@ def pass2_inline_temps(project, stage_names):
         rec_procs = {p for p in all_procs if p in reach[p]}
         trans_write_vars = {}
         trans_write_lists = {}
+        trans_yield_procs = set()
         for p in all_procs:
             tv = set(direct_vw.get(p, set()))
             tl = set(direct_lw.get(p, set()))
+            hy = bool(direct_yield.get(p))
             for q in reach[p]:
                 tv |= direct_vw.get(q, set())
                 tl |= direct_lw.get(q, set())
+                if direct_yield.get(q):
+                    hy = True
             trans_write_vars[p] = tv
             trans_write_lists[p] = tl
+            if hy:
+                trans_yield_procs.add(p)
 
-        hat_vars = set(orphan_vars)
-        for hid in hats:
-            _, hvrefs, _, _ = _walk_unit_writes(hid, blocks, skip_proto=False)
-            hat_vars.update(hvrefs)
+        hat_vars, proc_hats, hat_other_vw, all_hat_trans_vw = _build_concurrent_hat_writes(
+            hats, orphan_vars, blocks, reach, trans_write_vars
+        )
 
         var_procs = collections.defaultdict(list)
         for p, vrefs in proc_vars.items():
@@ -717,6 +800,11 @@ def pass2_inline_temps(project, stage_names):
 
                 expr_vars, expr_lists = _collect_expr_reads(expr, blocks)
                 owner_p = cand_owner[vn]
+                p_hats = proc_hats.get(owner_p, ())
+                hat_write_vars = hat_other_vw[next(iter(p_hats))] if len(p_hats) == 1 else all_hat_trans_vw
+                expr_has_conc_var = any(
+                    ev in hat_write_vars or is_protected(ev, stage_names) for ev in expr_vars
+                )
 
                 # Scan forward along the straight-line `next` basic block (up to 16 stmts)
                 target_stmt = None
@@ -760,7 +848,13 @@ def pass2_inline_temps(project, stage_names):
                         wl.add(lf[0])
                     elif cur_op == "procedures_call":
                         callee = (cur_block.get("mutation") or {}).get("proccode", "")
-                        if owner_p in rec_procs or callee not in trans_write_vars or callee == owner_p:
+                        if (
+                            owner_p in rec_procs
+                            or callee not in trans_write_vars
+                            or callee == owner_p
+                            or callee in trans_yield_procs
+                            or expr_has_conc_var
+                        ):
                             break
                         wv = trans_write_vars[callee]
                         wl = trans_write_lists[callee]
@@ -833,7 +927,7 @@ def pass2_inline_temps(project, stage_names):
         _fold_double_not(blocks)
 
 
-def _walk_stmt_subtree_mods(start_bid, blocks, trans_write_vars):
+def _walk_stmt_subtree_mods(start_bid, blocks, trans_write_vars, trans_yield_procs=None):
     """Return (sub_ids, mod_vars, has_call) for a single statement and its nested inputs/substacks (excluding start_bid.next)."""
     sub_ids = set()
     mod_vars = set()
@@ -857,10 +951,12 @@ def _walk_stmt_subtree_mods(start_bid, blocks, trans_write_vars):
             vf = flds.get("VARIABLE")
             if isinstance(vf, list) and vf:
                 mod_vars.add(vf[0])
+        elif op in YIELD_OPCODES:
+            mod_vars.add("*")
         elif op == "procedures_call":
             has_call = True
             callee = (cb.get("mutation") or {}).get("proccode", "")
-            if callee in trans_write_vars:
+            if callee in trans_write_vars and (not trans_yield_procs or callee not in trans_yield_procs):
                 mod_vars |= trans_write_vars[callee]
             else:
                 mod_vars.add("*")
@@ -908,11 +1004,13 @@ def pass2b_copy_and_const_prop(project, stage_names):
         proc_calls = {}
         proc_vars = {}
         direct_vw = {}
+        direct_yield = {}
         for did, code in def_to_code.items():
             calls, vrefs, vw, _ = _walk_unit_writes(did, blocks, skip_proto=True)
             proc_calls[code] = calls
             proc_vars[code] = vrefs
             direct_vw[code] = vw
+            direct_yield[code] = _unit_has_yield(did, blocks, skip_proto=True)
 
         all_procs = list(def_to_code.values())
         reach = {p: set(proc_calls.get(p, set())) for p in all_procs}
@@ -929,16 +1027,21 @@ def pass2b_copy_and_const_prop(project, stage_names):
 
         rec_procs = {p for p in all_procs if p in reach[p]}
         trans_write_vars = {}
+        trans_yield_procs = set()
         for p in all_procs:
             tv = set(direct_vw.get(p, set()))
+            hy = bool(direct_yield.get(p))
             for q in reach[p]:
                 tv |= direct_vw.get(q, set())
+                if direct_yield.get(q):
+                    hy = True
             trans_write_vars[p] = tv
+            if hy:
+                trans_yield_procs.add(p)
 
-        hat_vars = set(orphan_vars)
-        for hid in hats:
-            _, hvrefs, _, _ = _walk_unit_writes(hid, blocks, skip_proto=False)
-            hat_vars.update(hvrefs)
+        hat_vars, proc_hats, hat_other_vw, all_hat_trans_vw = _build_concurrent_hat_writes(
+            hats, orphan_vars, blocks, reach, trans_write_vars
+        )
 
         var_procs = collections.defaultdict(list)
         for p, vrefs in proc_vars.items():
@@ -1039,6 +1142,30 @@ def pass2b_copy_and_const_prop(project, stage_names):
 
                 src_vn = expr[1] if is_var else None
                 owner_p = cand_owner[vn]
+                p_hats = proc_hats.get(owner_p, ())
+                hat_write_vars = hat_other_vw[next(iter(p_hats))] if len(p_hats) == 1 else all_hat_trans_vw
+                if is_var and (src_vn in hat_write_vars or is_protected(src_vn, stage_names)):
+                    continue
+                if is_var:
+                    reflexive_cmp = False
+                    for rbid, r_iname in reads[vn]:
+                        rb = blocks.get(rbid)
+                        if isinstance(rb, dict) and rb.get("opcode") in ("operator_equals", "operator_gt", "operator_lt"):
+                            other_k = "OPERAND2" if r_iname == "OPERAND1" else ("OPERAND1" if r_iname == "OPERAND2" else None)
+                            if other_k:
+                                ov = (rb.get("inputs") or {}).get(other_k)
+                                if (
+                                    isinstance(ov, list)
+                                    and len(ov) >= 2
+                                    and isinstance(ov[1], list)
+                                    and len(ov[1]) >= 2
+                                    and ov[1][0] == 12
+                                    and ov[1][1] == src_vn
+                                ):
+                                    reflexive_cmp = True
+                                    break
+                    if reflexive_cmp:
+                        continue
                 owner_rec = owner_p in rec_procs
 
                 safe_blocks = set()
@@ -1046,7 +1173,9 @@ def pass2b_copy_and_const_prop(project, stage_names):
                 seen_chain = set()
                 while isinstance(cur_id, str) and cur_id in blocks and cur_id not in seen_chain:
                     seen_chain.add(cur_id)
-                    sub_ids, mod_vars, has_call = _walk_stmt_subtree_mods(cur_id, blocks, trans_write_vars)
+                    sub_ids, mod_vars, has_call = _walk_stmt_subtree_mods(
+                        cur_id, blocks, trans_write_vars, trans_yield_procs
+                    )
                     if is_var:
                         if "*" in mod_vars or src_vn in mod_vars or (owner_rec and has_call):
                             break
@@ -1639,6 +1768,13 @@ def pass4_huffman_mangle(project, stage_names):
                 b["inputs"] = {id_map.get(k, k): v for k, v in b["inputs"].items()}
 
 
+def _is_warp(proto_block):
+    if not isinstance(proto_block, dict):
+        return False
+    w = (proto_block.get("mutation") or {}).get("warp")
+    return w is True or (isinstance(w, str) and w.lower() == "true")
+
+
 def pass1b_inline_single_call_procs(project):
     """Pass 1b: lossless inlining of single-call, non-recursive, control_stop-free procedures."""
     for target in project.get("targets", []):
@@ -1724,6 +1860,35 @@ def pass1b_inline_single_call_procs(project):
                 if not isinstance(c_parent, dict):
                     continue
 
+                cur_anc = cbid
+                seen_anc = set()
+                caller_root = None
+                while isinstance(cur_anc, str) and cur_anc in blocks and cur_anc not in seen_anc:
+                    seen_anc.add(cur_anc)
+                    anc_b = blocks[cur_anc]
+                    if not isinstance(anc_b, dict):
+                        break
+                    p_anc = anc_b.get("parent")
+                    if p_anc is None:
+                        caller_root = anc_b
+                        break
+                    cur_anc = p_anc
+                if caller_root is None:
+                    continue
+                if caller_root.get("opcode") == "procedures_definition":
+                    cr_inp = (caller_root.get("inputs") or {}).get("custom_block")
+                    cr_pid = cr_inp[1] if isinstance(cr_inp, list) and len(cr_inp) >= 2 else None
+                    cr_pb = blocks.get(cr_pid) if isinstance(cr_pid, str) else None
+                    if not isinstance(cr_pb, dict):
+                        continue
+                    caller_warp = _is_warp(cr_pb)
+                elif caller_root.get("opcode") == "procedures_prototype":
+                    continue
+                else:
+                    caller_warp = False
+                callee_warp = _is_warp(pb)
+                cross_warp = caller_warp != callee_warp
+
                 is_p_next = c_parent.get("next") == cbid
                 p_sub_slot = None
                 if not is_p_next:
@@ -1775,7 +1940,8 @@ def pass1b_inline_single_call_procs(project):
                     if not isinstance(b2, dict):
                         has_bad = True
                         break
-                    if b2.get("opcode") in (
+                    op2 = b2.get("opcode")
+                    if op2 in (
                         "control_stop",
                         "argument_reporter_boolean",
                         "procedures_definition",
@@ -1783,6 +1949,9 @@ def pass1b_inline_single_call_procs(project):
                         "event_broadcast",
                         "event_broadcastandwait",
                     ):
+                        has_bad = True
+                        break
+                    if cross_warp and op2 in CROSS_WARP_FORBIDDEN_OPCODES:
                         has_bad = True
                         break
                 if has_bad:
@@ -1943,7 +2112,7 @@ def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peep
     stage_names = collect_stage_names(project)
 
     if not no_peephole:
-        pass1_strip_shadows_and_meta(project)
+        pass1_strip_shadows_and_meta(project, no_mangle=no_mangle)
         if not no_mangle:
             pass1b_inline_single_call_procs(project)
         pass2_inline_temps(project, stage_names)
@@ -2055,8 +2224,19 @@ def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peep
             for old in order_old:
                 bmap[old] = new_id(old)
 
+        emit_order = order_old
+        if not no_mangle:
+            emit_others = sorted(
+                visited_others,
+                key=lambda old: (
+                    blocks[old].get("opcode", "") if isinstance(blocks[old], dict) else "",
+                    bmap[old],
+                ),
+            )
+            emit_order = orig_protos + orig_defs + emit_others
+
         ordered = {}
-        for old in order_old:
+        for old in emit_order:
             block = blocks[old]
             if isinstance(block, list):
                 ordered[bmap[old]] = list(block)
@@ -2095,11 +2275,9 @@ def shrink(project, keep_defaults, keep_twconfig=False, no_mangle=False, no_peep
                 if nb.get("fields") == {}:
                     nb.pop("fields", None)
                 if not no_peephole:
-                    # Keep the compiler's top-level layout.  Removing x/y
-                    # makes every script land at (0, 0) in the Scratch
-                    # editor, which is technically valid but unreadable.
-                    # Non-topLevel scripts do not use x/y anyway.
-                    if nb.get("topLevel") is not True:
+                    # Strip x/y coordinates on release builds (!no_mangle);
+                    # --no-mangle readable builds preserve topLevel x/y for layout_columns.py.
+                    if not no_mangle or nb.get("topLevel") is not True:
                         nb.pop("x", None)
                         nb.pop("y", None)
                     flds = nb.get("fields")

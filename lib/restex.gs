@@ -324,9 +324,48 @@ proc rt_parse_atom {
             rt_new RT_DOT, 0, 0, 0, 0;
             return 0;
         }
+        if rt_starts("\\times") {
+            rt_adv 6;
+            rt_new RT_DOT, "x", 0, 0, 0;
+            return 0;
+        }
+        if rt_starts("\\operatorname") {
+            rt_adv 13;
+            until rt_i > rt_len or rt_at() != " " { rt_adv 1; }
+            if rt_at() == "{" {
+                rt_adv 1;
+                local opw = "";
+                until rt_i > rt_len or rt_at() == "}" {
+                    opw &= rt_at();
+                    rt_adv 1;
+                }
+                if rt_at() == "}" { rt_adv 1; }
+                rt_new RT_TEXT, opw, 0, 0, 0;
+                rt_estw[rt_ret] = length(opw) * rt_size * 0.2;
+            }
+            return 0;
+        }
         if rt_starts("\\pi") {
             rt_adv 3;
-            rt_new RT_PI, 0, 0, 0, 0;
+            rt_new RT_PI, "pi", 0, 0, 0;
+            return 0;
+        }
+        if rt_starts("\\Gamma") {
+            switch_costume rt_src[rt_i + 1];
+            local is_up_g = costume_number() < 60;
+            rt_adv 6;
+            if is_up_g { rt_new RT_PI, "Gamma", 0, 0, 0; }
+            else { rt_new RT_PI, "gamma_lo", 0, 0, 0; }
+            return 0;
+        }
+        if rt_starts("\\Psi") {
+            rt_adv 4;
+            rt_new RT_PI, "Psi", 0, 0, 0;
+            return 0;
+        }
+        if rt_starts("\\zeta") {
+            rt_adv 5;
+            rt_new RT_PI, "zeta", 0, 0, 0;
             return 0;
         }
         if rt_starts("\\infty") {
@@ -1504,22 +1543,26 @@ proc rt_draw id, x, base, style {
             if $x < rt_ext_min { rt_ext_min = $x; }
             if $x + rt_sz[$id] * 0.2 > rt_ext_max { rt_ext_max = $x + rt_sz[$id] * 0.2; }
         }
+        local gnm = rt_txt[$id];
+        if length(gnm) == 0 { gnm = "pi"; }
+        local gsz = rt_sz[$id];
+        if gnm != "pi" { gsz = rt_sz[$id] * 0.5; }
         if rt_ghost == 0 {
             add "G" to restex_debug;
-            add "pi" to restex_debug;
+            add gnm to restex_debug;
             add $x + rt_sz[$id] * 0.1 to restex_debug;
             add $base + rt_sz[$id] * 0.09 to restex_debug;
             add rt_sz[$id] * 0.2 to restex_debug;
             add rt_sz[$id] * 0.36 to restex_debug;
-            add rt_sz[$id] to restex_debug;
+            add gsz to restex_debug;
             add $style to restex_debug;
         }
         if rt_ghost == 0 and rt_capture == 0 {
             if $x < 244 and $x + rt_sz[$id] * 0.2 > -244 {
                 rt_style $style;
                 set_style $style;
-                switch_costume "pi";
-                set_size rt_sz[$id];
+                switch_costume gnm;
+                set_size gsz;
                 pen_up;
                 goto $x + rt_sz[$id] * 0.1, $base + rt_sz[$id] * 0.09;
                 stamp;
@@ -1581,6 +1624,15 @@ proc rt_draw id, x, base, style {
             }
         }
     } elif k == RT_DOT {
+        if rt_txt[$id] == "x" {
+            local tx_r = rt_sz[$id] * 0.065;
+            local tx_cx = $x + rt_sz[$id] * 0.1;
+            local tx_cy = $base + rt_axis(rt_sz[$id]);
+            local tx_pw = rt_rule_w(rt_sz[$id]);
+            rt_style $style;
+            rt_line tx_cx - tx_r, tx_cy - tx_r, tx_cx + tx_r, tx_cy + tx_r, tx_pw;
+            rt_line tx_cx - tx_r, tx_cy + tx_r, tx_cx + tx_r, tx_cy - tx_r, tx_pw;
+        } else {
         # Stamp the round-dot costume: one stamp at the middle of the glyph
         # cell, centered on the math axis (same metrics as print_text's dots).
         if rt_track_depth > 0 {
@@ -1607,6 +1659,7 @@ proc rt_draw id, x, base, style {
                 goto $x + rt_sz[$id] * 0.1, $base + rt_axis(rt_sz[$id]);
                 stamp;
             }
+        }
         }
     } elif k == RT_ROW {
         rt_draw_row $id, 0, $x, $base, $style;
@@ -1649,7 +1702,7 @@ proc rt_draw id, x, base, style {
         local ubop = rt_a[$id];
         if rt_kind[ubop] == RT_SUB or rt_kind[ubop] == RT_SUP { ubop = rt_a[ubop]; }
         if rt_kind[ubop] == RT_BIGOP and rt_txt[ubop] == "int" {
-            ex -= rt_sz[ubop] * 0.16;
+            ex -= rt_sz[ubop] * 0.10;
         }
         rt_draw rt_b[$id], ex, $base + ey, $style;
     } elif k == RT_SUB {
@@ -1667,7 +1720,7 @@ proc rt_draw id, x, base, style {
         local bop = rt_a[$id];
         if rt_kind[bop] == RT_SUB or rt_kind[bop] == RT_SUP { bop = rt_a[bop]; }
         if rt_kind[bop] == RT_BIGOP and rt_txt[bop] == "int" {
-            ex -= rt_sz[bop] * 0.22;
+            ex -= rt_sz[bop] * 0.25;
         }
         rt_draw rt_b[$id], ex, $base + sy, $style;
     } elif k == RT_PAREN {

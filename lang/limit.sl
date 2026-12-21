@@ -14,6 +14,10 @@ fn lim_sgn(e) {
                 return 0;
             }
         }
+        if (hasx(e) == 0) {
+            let cs = sp_op(20, 2, e, 5);
+            if (cs == 1 || cs == -1 || cs == 0) { return cs; }
+        }
     }
     return s;
 }
@@ -56,7 +60,9 @@ fn rank(e) {
         let ex = nb(e);
         if (hasx(ex) == 1) {
             if (hasx(b) == 0) {
-                let lb = lim_sgn(mkln(b));
+                if (is_zero_strong(mkadd(b, mknum(-1, 1))) == 1) { return 0; }
+                if (lim_sgn(b) != 1) { return 0; }
+                let lb = lim_sgn(mkadd(b, mknum(-1, 1)));
                 let su = asym_sign(ex, 0);
                 if (lb == 1 || lb == -1) {
                     if (su != 0) {
@@ -136,6 +142,25 @@ fn lim_hyp_rw(e) {
     if (k == K_EXP) { return mkexp(lim_hyp_rw(na(e))); }
     if (k == K_LN) { return mkln(lim_hyp_rw(na(e))); }
     if (k == K_SQRT) { return mksqrt(lim_hyp_rw(na(e))); }
+    if (k == K_PSI) {
+        let u_p = lim_hyp_rw(na(e));
+        let n_p = nb(e);
+        if (hasx(n_p) == 0 && nk(n_p) == K_NUM && nden(n_p) == 1 && nnum(n_p) >= 0) {
+            let ord_p = nnum(n_p);
+            if (hasx(u_p) == 1 && rank(u_p) > 0 && asym_sign(u_p, 0) == 1) {
+                if (ord_p == 0) {
+                    return mkadd(mkln(u_p), mkmul(mknum(-1, 2), mkpow(u_p, -1)));
+                }
+                if (ord_p <= 20) {
+                    let sg_p = 1;
+                    if (ord_p % 2 == 0) { sg_p = -1; }
+                    let fc_p = mkbig(sl_fact_str(ord_p - 1));
+                    return mkmul(mknum(sg_p, 1), mkmul(fc_p, mkpow(u_p, 0 - ord_p)));
+                }
+            }
+        }
+        return sp_op(13, e, u_p, lim_hyp_rw(n_p));
+    }
     if (k == K_UNKNOWN) {
         let nm = ntxt(e);
         let u = lim_hyp_rw(na(e));
@@ -152,14 +177,21 @@ fn lim_hyp_rw(e) {
             return div(mkadd(eu, mkneg(enu)), mkadd(eu, enu));
         }
         if (nm == "asinh") {
+            if (asym_sign(u, 0) == -1) {
+                return mkneg(mkln(mkadd(mkneg(u), mksqrt(mkadd(mkpow(u, 2), mknum(1, 1))))));
+            }
             return mkln(mkadd(u, mksqrt(mkadd(mkpow(u, 2), mknum(1, 1)))));
         }
         if (nm == "acosh") {
+            if (asym_sign(u, 0) == -1) {
+                return sp_op(13, e, u, 0);
+            }
             return mkln(mkadd(u, mksqrt(mkadd(mkpow(u, 2), mknum(-1, 1)))));
         }
         if (nm == "atanh") {
             return mkmul(mknum(1, 2), mkln(div(mkadd(mknum(1, 1), u), mkadd(mknum(1, 1), mkneg(u)))));
         }
+        return sp_op(13, e, u, 0);
     }
     return e;
 }
@@ -191,6 +223,32 @@ fn limd(e, d) {
         let sa = asym_sign(na(e), d + 1);
         if (sa == 1 || sa == -1) { return mknum(sa, 1); }
         return 0;
+    }
+    if (k == K_UNKNOWN && (ntxt(e) == "floor" || ntxt(e) == "ceil")) {
+        let is_c = 0;
+        if (ntxt(e) == "ceil") { is_c = 1; }
+        let uf = na(e);
+        let lu = limd(uf, d + 1);
+        if (lu == 0) { return 0; }
+        if (isinf(lu) == 1) { return lu; }
+        if (hasx(lu) == 1) { return 0; }
+        let fc_lu = sp_op(14, lu, 5, is_c);
+        if (fc_lu == 0) { return 0; }
+        if (is_zero_strong(mkadd(lu, mkneg(fc_lu))) == 0) {
+            return fc_lu;
+        }
+        let delta = maybe_simp(mkadd(uf, mkneg(fc_lu)));
+        if (hasx(delta) == 0 && is_zero_strong(delta) == 1) {
+            return fc_lu;
+        }
+        let sd = asym_sign(delta, d + 1);
+        if (sd != 1 && sd != -1) { return 0; }
+        if (is_c == 0) {
+            if (sd == 1) { return fc_lu; }
+            return mkadd(fc_lu, mknum(-1, 1));
+        }
+        if (sd == -1) { return fc_lu; }
+        return mkadd(fc_lu, mknum(1, 1));
     }
     return 0;
 }
@@ -408,6 +466,22 @@ fn lim_add(e, d) {
     return la;
 }
 
+fn lim_log_lead(e, d) {
+    let k = nk(e);
+    if (k == K_LN) {
+        let la = ln_asym_d(na(e), d + 1);
+        if (la != 0) { return la; }
+        return e;
+    }
+    if (k == K_POW) {
+        return mkpow(lim_log_lead(na(e), d), nnum(e));
+    }
+    if (k == K_MUL) {
+        return mkmul(lim_log_lead(na(e), d), lim_log_lead(nb(e), d));
+    }
+    return e;
+}
+
 fn lzi(z, g, d) {
     let rz = rank(z);
     let rg = rank(g);
@@ -428,6 +502,19 @@ fn lzi(z, g, d) {
     }
     if (rz == -1) {
         if (rg >= 2) { return mkinf(1); }
+        if (rg >= 1) {
+            let zl = lim_log_lead(z, d + 1);
+            let gl = lim_log_lead(g, d + 1);
+            if (same(zl, z) == 0 || same(gl, g) == 0) {
+                return limd(maybe_simp(mkmul(zl, gl)), d + 1);
+            }
+            let rzp = rank(maybe_simp(mkpow(z, -1)));
+            if (rzp > 0) {
+                if (rg < rzp) { return mknum(0, 1); }
+                if (rg > rzp) { return mkinf(1); }
+            }
+            return 0;
+        }
         return mknum(0, 1);
     }
     if (rz > 0) { return lim_log(z, g, d); }
@@ -562,12 +649,16 @@ fn lim_mul(e, d) {
     if (isinf(la) == 1 && iszero(lb) == 1) { return lzi(b, a, d); }
     if (isinf(lb) == 1 && iszero(la) == 1) { return lzi(a, b, d); }
     if (isinf(la) == 1) {
-        if (lim_sgn(la) * lim_sgn(lb) > 0) { return mkinf(1); }
-        return mkinf(-1);
+        let sa = lim_sgn(la);
+        let sb = lim_sgn(lb);
+        if ((sa == 1 || sa == -1) && (sb == 1 || sb == -1)) { return mkinf(sa * sb); }
+        return 0;
     }
     if (isinf(lb) == 1) {
-        if (lim_sgn(lb) * lim_sgn(la) > 0) { return mkinf(1); }
-        return mkinf(-1);
+        let sb2 = lim_sgn(lb);
+        let sa2 = lim_sgn(la);
+        if ((sa2 == 1 || sa2 == -1) && (sb2 == 1 || sb2 == -1)) { return mkinf(sa2 * sb2); }
+        return 0;
     }
     return maybe_simp(mkmul(la, lb));
 }
@@ -713,8 +804,22 @@ fn exp_node(h) {
 fn lim_powe(e, d) {
     let b = na(e);
     let ex = nb(e);
+    if (is_zero_strong(mkadd(b, mknum(-1, 1))) == 1) {
+        return mknum(1, 1);
+    }
     if (hasx(ex) == 0 && nk(ex) == K_NUM) {
         return lim_powc(b, ex, d);
+    }
+    if (hasx(b) == 0) {
+        if (lim_sgn(b) != 1) { return 0; }
+        let sb1 = lim_sgn(mkadd(b, mknum(-1, 1)));
+        if (sb1 != 1 && sb1 != -1) {
+            let lex0 = limd(ex, d + 1);
+            if (lex0 != 0 && isinf(lex0) == 0) {
+                return maybe_simp(mkpowexpr(b, lex0));
+            }
+            return 0;
+        }
     }
     if (nk(b) == K_ADD) {
         let lex = limd(ex, d + 1);
@@ -739,8 +844,9 @@ fn lim_powe(e, d) {
     let h = limd(mkmul(ex, lb), d + 1);
     if (h == 0) { return 0; }
     if (isinf(h) == 1) {
-        if (lim_sgn(h) > 0) { return mkinf(1); }
-        return mknum(0, 1);
+        if (lim_sgn(h) == 1) { return mkinf(1); }
+        if (lim_sgn(h) == -1) { return mknum(0, 1); }
+        return 0;
     }
     return exp_node(h);
 }
@@ -750,8 +856,9 @@ fn lim_exp(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (lim_sgn(lu) > 0) { return mkinf(1); }
-        return mknum(0, 1);
+        if (lim_sgn(lu) == 1) { return mkinf(1); }
+        if (lim_sgn(lu) == -1) { return mknum(0, 1); }
+        return 0;
     }
     return exp_node(lu);
 }
@@ -761,11 +868,15 @@ fn lim_ln(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (lim_sgn(lu) > 0) { return mkinf(1); }
+        if (lim_sgn(lu) == 1) { return mkinf(1); }
         return 0;
     }
-    if (iszero(lu) == 1) { return mkinf(-1); }
+    if (iszero(lu) == 1) {
+        if (asym_sign(u, d + 1) == 1) { return mkinf(-1); }
+        return 0;
+    }
     if (isone(lu) == 1) { return mknum(0, 1); }
+    if (lim_sgn(lu) == -1) { return 0; }
     return maybe_simp(mkln(lu));
 }
 
@@ -774,9 +885,14 @@ fn lim_sqrt(e, d) {
     let lu = limd(u, d + 1);
     if (lu == 0) { return 0; }
     if (isinf(lu) == 1) {
-        if (lim_sgn(lu) > 0) { return mkinf(1); }
+        if (lim_sgn(lu) == 1) { return mkinf(1); }
         return 0;
     }
+    if (iszero(lu) == 1) {
+        if (asym_sign(u, d + 1) == 1) { return mknum(0, 1); }
+        return 0;
+    }
+    if (lim_sgn(lu) == -1) { return 0; }
     return maybe_simp(mksqrt(lu));
 }
 

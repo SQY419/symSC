@@ -272,6 +272,9 @@ proc apply_bin op {
             } elif $op == "%" {
                 local mv = mod_nodes(a, b);
                 if err == "" { push_out mv; }
+            } elif $op == "and" {
+                mk_cmp_node a, b, 6;
+                push_out mk_cmp_node;
             } elif coc >= 0 {
                 mk_cmp_node a, b, coc;
                 local cres = mk_cmp_node;
@@ -337,12 +340,26 @@ proc apply_bin op {
         } elif $op == "^" {
             if nd_kind[b] == K.Num and nd_den[b] == 1 {
                 local e = nd_num[b];
-                mk_pow a, e;
-                push_out mk_pow;
+                if e <= 0 and as_cnt > 0 and not cx_needs(a) {
+                    sign_of a;
+                    if sign_of == 0 {
+                        mk_undef;
+                        push_out mk_undef;
+                    } else {
+                        mk_pow a, e;
+                        push_out mk_pow;
+                    }
+                } else {
+                    mk_pow a, e;
+                    push_out mk_pow;
+                }
             } else {
                 mk_pow_expr a, b;
                 push_out mk_pow_expr;
             }
+        } elif $op == "and" {
+            mk_cmp a, b, 6;
+            push_out mk_cmp;
         } elif coc >= 0 {
             mk_cmp a, b, coc;
             local cres = mk_cmp;
@@ -614,10 +631,15 @@ proc fa_add {
     } elif out_count <= fa_base {
         set_err "makelist 参数为空";
     } else {
+        local was_nonempty = length(fa_data) > 0;
         local v = out_stack[out_count];
         out_count--;
         fa_data &= v & ",";
         fa_base = out_count;
+        if was_nonempty and length(fa_bvar) > 0 {
+            bound_pop;
+            fa_bvar = "";
+        }
     }
 }
 
@@ -730,6 +752,17 @@ proc close_makelist {
             } else {
                 set_err "Psi 需要 1 或 2 个参数";
             }
+        } elif fa_name == "rootof" {
+            if length(fa_args) != 2 {
+                set_err "rootOf 需要系数向量和根序号";
+            } else {
+                rootof_make fa_args[1], fa_args[2];
+                if err == "" {
+                    os_count--;
+                    push_out rootof_make;
+                    fa_active = false;
+                }
+            }
         } elif fa_name == "sum" or fa_name == "prod" {
             if length(fa_args) == 1 {
                 if fa_name == "sum" { cont_sum fa_args[1]; }
@@ -783,7 +816,12 @@ func is_unary_context(t) {
     return $t == T.End or $t == T.Op or $t == T.LP or $t == T.Comma or $t == T.LBracket or $t == T.LBrace;
 }
 
+list pt_bv_stk;
+var parse_depth = 0;
+
 proc parse_tokens {
+    parse_depth++;
+    add length(bound_vars) to pt_bv_stk;
     delete os_type;
     delete os_prec;
     delete os_text;
@@ -836,7 +874,22 @@ proc parse_tokens {
                 push_out bound;
                 p++;
                 prev = t;
-            } elif (name == "makelist" or name == "cross" or name == "dot" or name == "sum" or name == "prod" or name == "cat" or name == "mod" or name == "psi") and tk_type[p + 1] == T.LP {
+            } elif name == "and" {
+                local pop_a = true;
+                until os_count == 0 or pop_a == false or err != "" {
+                    local tta = os_type[os_count];
+                    if tta == 1 or tta == 2 {
+                        pop_apply;
+                    } else {
+                        pop_a = false;
+                    }
+                }
+                if err == "" and parse_ok {
+                    push_os 1, 0, "and";
+                    p++;
+                    prev = T.Op;
+                }
+            } elif (name == "makelist" or name == "cross" or name == "dot" or name == "sum" or name == "prod" or name == "cat" or name == "mod" or name == "psi" or name == "rootof") and tk_type[p + 1] == T.LP {
                 local bv = "";
                 if name == "makelist" or name == "sum" or name == "prod" {
                     bv = fa_peek_bound_var(p + 2);
@@ -848,7 +901,7 @@ proc parse_tokens {
                 push_os 4, 6, name;
                 p++;
                 prev = T.Ident;
-            } elif func_kind(name) >= 0 or is_known_specfunc(name) {
+            } elif func_kind(name) >= 0 or is_known_specfunc(name) or name == "rootof" {
                 set_err "函数 " & name & " 需要括号";
                 parse_ok = false;
             } else {
@@ -1068,6 +1121,18 @@ proc parse_tokens {
             parse_root = out_stack[1];
         }
     }
+    local bv_base = 0;
+    if length(pt_bv_stk) > 0 {
+        bv_base = pt_bv_stk[length(pt_bv_stk)];
+        delete pt_bv_stk[length(pt_bv_stk)];
+    }
+    until length(bound_vars) <= bv_base {
+        bound_pop;
+    }
+    fa_depth = 0;
+    fa_active = false;
+    fa_bvar = "";
+    if parse_depth > 0 { parse_depth--; }
 }
 
 func mk_big_decimal(t) {

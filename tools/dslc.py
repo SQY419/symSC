@@ -8,8 +8,10 @@ the VM in lib/vm.gs.
 
 Usage:
   python3 tools/dslc.py lang/limit.sl [more.sl ...] -o lib/vmprog.gs \
-      --ids lib/vmids.gs --entry lim [--entry solve]
+      --ids lib/vmids.gs [--dispatch lib/vm_dispatch.gs] \
+      --entry lim [--entry solve]
 """
+import re
 import sys
 
 # ---------------------------------------------------------------- opcodes
@@ -54,75 +56,290 @@ OPNAMES = {
     OP_PRINT: "PRINT",
 }
 
-# name -> arity.  IDs are 1-based and stable; lib/vm.gs dispatches on them.
-NATIVES = {
-    "nk": 1, "na": 1, "nb": 1, "nnum": 1, "nden": 1, "ntxt": 1,
-    "isvar": 2, "islimvar": 1, "iskind": 2, "hasx": 1, "hasexplog": 1, "same": 2,
-    "isnum": 1, "isinf": 1, "iszero": 1, "isone": 1, "isnode": 1,
-    "simp": 1, "alg": 1, "sign": 1, "pr": 1,
-    "mknum": 2, "mkvar": 1, "mkadd": 2, "mkmul": 2, "mkpow": 2, "mkbig": 1,
-    "mkpowexpr": 2, "mkln": 1, "mkexp": 1, "mksqrt": 1, "mkneg": 1,
-    "ln1p": 2, "mkinf": 1, "const_e": 0, "const_pi": 0,
-    "dbg": 1, "lim_alg": 1, "mkfactor": 2, "div_alg": 2,
+
+def _call_gs(fn_name, arity):
+    args = ", ".join("a%d" % i for i in range(arity))
+    return "vm_nat_out = %s(%s);" % (fn_name, args)
+
+
+# Single Source of Truth: (name, arity, gs_body).
+# IDs are 1-based and stable; --dispatch emits a pruned balanced binary tree
+# over active IDs actually referenced by OP_NATIVE in compiled bytecode.
+NATIVE_SPECS = [
+    ("nk", 1, "vm_nat_out = nd_kind[a0];"),
+    ("na", 1, "vm_nat_out = nd_a[a0];"),
+    ("nb", 1, "vm_nat_out = nd_b[a0];"),
+    ("nnum", 1, "vm_nat_out = nd_num[a0];"),
+    ("nden", 1, "vm_nat_out = nd_den[a0];"),
+    ("ntxt", 1, "vm_nat_out = nd_txt[a0];"),
+    ("isvar", 2, 'if nd_kind[a0] == K.Var and ("#" & nd_txt[a0]) == ("#" & a1) { vm_nat_out = 1; } else { vm_nat_out = 0; }'),
+    ("islimvar", 1, 'if nd_kind[a0] == K.Var and ("#" & nd_txt[a0]) == ("#" & lim_vname) { vm_nat_out = 1; } else { vm_nat_out = 0; }'),
+    ("iskind", 2, "if nd_kind[a0] == a1 { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("hasx", 1, "vm_hasx a0;\nvm_nat_out = vm_hasx;"),
+    ("hasexplog", 1, "vm_hasexplog a0;\nvm_nat_out = vm_hasexplog;"),
+    ("same", 2, "vm_same a0, a1;\nvm_nat_out = vm_same;"),
+    ("isnum", 1, "local kk = nd_kind[a0];\nif kk == K.Num or kk == K.Float or kk == K.Big or kk == K.BigFloat or kk == K.Pi or kk == K.E or kk == K.EulerGamma { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("isinf", 1, "if nd_kind[a0] == K.Inf { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("iszero", 1, "vm_nat_out = is_zero(a0);"),
+    ("isone", 1, "vm_nat_out = is_one(a0);"),
+    ("isnode", 1, "vm_isnode a0;\nvm_nat_out = vm_isnode;"),
+    ("simp", 1, 'err = "";\nrules_simplify a0;\nif err != "" { vm_nat_out = 0; } else { vm_nat_out = rules_simplify; }'),
+    ("alg", 1, "vm_alg a0;\nvm_nat_out = vm_alg;"),
+    ("sign", 1, "sign_of a0;\nvm_nat_out = sign_of;"),
+    ("pr", 1, "pr_expr a0;\nvm_nat_out = pr_out;"),
+    ("mknum", 2, "mk_num a0, a1;\nvm_nat_out = mk_num;"),
+    ("mkvar", 1, "mk_var a0;\nvm_nat_out = mk_var;"),
+    ("mkadd", 2, "mk_add a0, a1;\nvm_nat_out = mk_add;"),
+    ("mkmul", 2, "mk_mul a0, a1;\nvm_nat_out = mk_mul;"),
+    ("mkpow", 2, "mk_pow a0, a1;\nvm_nat_out = mk_pow;"),
+    ("mkbig", 1, "mk_big a0;\nvm_nat_out = mk_big;"),
+    ("mkpowexpr", 2, "mk_pow_expr a0, a1;\nvm_nat_out = mk_pow_expr;"),
+    ("mkln", 1, "mk_func K.Ln, a0;\nvm_nat_out = mk_func;"),
+    ("mkexp", 1, "mk_func K.Exp, a0;\nvm_nat_out = mk_func;"),
+    ("mksqrt", 1, "mk_func K.Sqrt, a0;\nvm_nat_out = mk_func;"),
+    ("mkneg", 1, "mk_neg a0;\nvm_nat_out = mk_neg;"),
+    ("ln1p", 2, "vm_ln1p a0, a1;\nvm_nat_out = vm_ln1p;"),
+    ("mkinf", 1, "mk_inf a0;\nvm_nat_out = mk_inf;"),
+    ("const_e", 0, 'mk_var "e";\nvm_nat_out = mk_var;'),
+    ("const_pi", 0, 'mk_var "pi";\nvm_nat_out = mk_var;'),
+    ("dbg", 1, "vm_nat_out = 0;"),
+    ("lim_alg", 1, "vm_alg a0;\nvm_nat_out = vm_alg;"),
+    ("mkfactor", 2, "mk_mul a0, a1;\nvm_nat_out = mk_mul;"),
+    ("div_alg", 2, "mk_pow a1, -1;\nlocal inv = mk_pow;\nmk_mul a0, inv;\nvm_nat_out = mk_mul;"),
     # --- solve: accessors for the equations / unknown names prepared by lib/solve.gs
-    "solve_n": 0, "solve_eq": 1, "solve_var_n": 0, "solve_var": 1,
-    "poly_prep": 2, "poly_deg": 0, "poly_coef": 1,
-    "sys_prep": 0, "sys_rows": 0, "sys_cols": 0,
-    "sys_get": 2, "sys_set": 3, "sys_rhs": 1, "sys_set_rhs": 2,
-    "sys_x_set": 2, "sys_x_get": 1,
-    "list_begin": 0, "list_add": 1, "list_end": 0,
-    "solve_simp": 1, "solve_err": 1,
-    "solve_factor_prep": 2, "solve_factor_count": 0, "solve_factor": 1,
-    "solve_merge": 2, "solve_sort": 1, "solve_root": 2,
-    "solve_begin": 1, "solve_prep": 3,
-    "solve_branch_count": 1, "solve_branch": 2,
-    "solve_u": 0, "solve_submode": 0, "solve_uval": 0, "solve_ru": 0, "solve_poly_expr": 0, "solve_atom_count": 0, "solve_atom_subst": 1, "solve_poly_reset": 0, "solve_numeric": 2, "solve_numeric_list": 0, "solve_unsupported": 0, "solve_direct_count": 0, "solve_direct_list": 0,
-    "solve_invert_one": 4, "solve_invert_list": 4,
-    "solve_filter": 3,
+    ("solve_n", 0, "vm_nat_out = solve_neq;"),
+    ("solve_eq", 1, "vm_nat_out = solve_eqs[a0];"),
+    ("solve_var_n", 0, "vm_nat_out = solve_nvars;"),
+    ("solve_var", 1, "vm_nat_out = solve_vars[a0];"),
+    ("poly_prep", 2, "vm_nat_out = solve_prep_single(a0, a1);"),
+    ("poly_deg", 0, "vm_nat_out = solve_deg;"),
+    ("poly_coef", 1, "vm_nat_out = solve_poly_coef(a0);"),
+    ("sys_prep", 0, "vm_nat_out = solve_prep_system();"),
+    ("sys_rows", 0, "vm_nat_out = solve_rows;"),
+    ("sys_cols", 0, "vm_nat_out = solve_cols;"),
+    ("sys_get", 2, "vm_nat_out = solve_mat[(a0 - 1) * solve_cols + a1];"),
+    ("sys_set", 3, "solve_mat[(a0 - 1) * solve_cols + a1] = a2;\nvm_nat_out = 0;"),
+    ("sys_rhs", 1, "vm_nat_out = solve_rhs[a0];"),
+    ("sys_set_rhs", 2, "solve_rhs[a0] = a1;\nvm_nat_out = 0;"),
+    ("sys_x_set", 2, "solve_x[a0] = a1;\nvm_nat_out = 0;"),
+    ("sys_x_get", 1, "vm_nat_out = solve_x[a0];"),
+    ("list_begin", 0, "ctb_begin K.List;\nvm_nat_out = 0;"),
+    ("list_add", 1, "ctb_add a0;\nvm_nat_out = 0;"),
+    ("list_end", 0, "ctb_end;\nvm_nat_out = ctb_out;"),
+    ("solve_simp", 1, _call_gs("solve_simp", 1)),
+    ("solve_err", 1, "set_err a0;\nvm_nat_out = 0;"),
+    ("solve_factor_prep", 2, _call_gs("solve_factor_prep", 2)),
+    ("solve_factor_count", 0, _call_gs("solve_factor_count", 0)),
+    ("solve_factor", 1, _call_gs("solve_factor", 1)),
+    ("solve_merge", 2, _call_gs("solve_merge", 2)),
+    ("solve_sort", 1, _call_gs("solve_sort", 1)),
+    ("solve_root", 2, _call_gs("solve_root", 2)),
+    ("solve_begin", 1, "solve_begin a0;\nvm_nat_out = 0;"),
+    ("solve_prep", 3, "vm_nat_out = 0;"),
+    ("solve_branch_count", 1, _call_gs("solve_branch_count", 1)),
+    ("solve_branch", 2, _call_gs("solve_branch", 2)),
+    ("solve_u", 0, _call_gs("solve_u", 0)),
+    ("solve_submode", 0, _call_gs("solve_submode", 0)),
+    ("solve_uval", 0, _call_gs("solve_uval", 0)),
+    ("solve_ru", 0, _call_gs("solve_ru", 0)),
+    ("solve_poly_expr", 0, _call_gs("solve_poly_expr", 0)),
+    ("solve_atom_count", 0, _call_gs("solve_atom_count", 0)),
+    ("solve_atom_subst", 1, "vm_nat_out = 0;"),
+    ("solve_poly_reset", 0, _call_gs("solve_poly_reset", 0)),
+    ("solve_numeric", 2, _call_gs("solve_numeric", 2)),
+    ("solve_numeric_list", 0, _call_gs("solve_numeric_list", 0)),
+    ("solve_unsupported", 0, _call_gs("solve_unsupported", 0)),
+    ("solve_direct_count", 0, _call_gs("solve_direct_count", 0)),
+    ("solve_direct_list", 0, _call_gs("solve_direct_list", 0)),
+    ("solve_invert_one", 4, "vm_nat_out = 0;"),
+    ("solve_invert_list", 4, "vm_nat_out = 0;"),
+    ("solve_filter", 3, "vm_nat_out = 0;"),
     # --- 2x2 nonlinear system primitives
-    "sys_subst": 3, "sys_eval": 5, "sys_eval_ok": 0, "sys_list_at": 2, "sys_mk_float": 1, "sys_iso": 2, "sys_has_float": 1,
-    "sys_has_trig": 1,
+    ("sys_subst", 3, _call_gs("sys_subst", 3)),
+    ("sys_eval", 5, "vm_nat_out = sys_eval(a0, a1, a2, a3, vm_st[$base + 4]);"),
+    ("sys_eval_ok", 0, _call_gs("sys_eval_ok", 0)),
+    ("sys_list_at", 2, _call_gs("sys_list_at", 2)),
+    ("sys_mk_float", 1, _call_gs("sys_mk_float", 1)),
+    ("sys_iso", 2, _call_gs("sys_iso", 2)),
+    ("sys_has_float", 1, _call_gs("sys_has_float", 1)),
+    ("sys_has_trig", 1, _call_gs("sys_has_trig", 1)),
     # --- symbolic polynomial summation
-    "sym_prep": 2, "sym_deg": 0, "sym_coef": 1,
-    "sym_faul_coef": 2, "sym_simp": 1, "sym_pow": 2,
+    ("sym_prep", 2, _call_gs("sym_prep", 2)),
+    ("sym_deg", 0, _call_gs("sym_deg", 0)),
+    ("sym_coef", 1, _call_gs("sym_coef", 1)),
+    ("sym_faul_coef", 2, _call_gs("sym_faul_coef", 2)),
+    ("sym_simp", 1, _call_gs("sym_simp", 1)),
+    ("sym_pow", 2, _call_gs("sym_pow", 2)),
     # --- series (Taylor/asymptotic)
-    "series_diff": 2, "series_at": 3, "series_simp": 1,
-    "series_subst": 3, "series_has_exp": 1, "series_exp_rewrite": 3, "series_coeff": 2, "series_simp_full": 1,
-    "series_quot": 4, "series_composed": 2, "series_ps": 4,
+    ("series_diff", 2, _call_gs("series_diff", 2)),
+    ("series_at", 3, _call_gs("series_at", 3)),
+    ("series_simp", 1, _call_gs("series_simp", 1)),
+    ("series_subst", 3, _call_gs("series_subst", 3)),
+    ("series_has_exp", 1, "vm_nat_out = 0;"),
+    ("series_exp_rewrite", 3, "vm_nat_out = 0;"),
+    ("series_coeff", 2, _call_gs("series_coeff", 2)),
+    ("series_simp_full", 1, _call_gs("series_simp_full", 1)),
+    ("series_quot", 4, "vm_nat_out = 0;"),
+    ("series_composed", 2, "vm_nat_out = 0;"),
+    ("series_ps", 4, "vm_nat_out = 0;"),
     # --- integer number theory
-    "nt_dec": 1, "nt_node": 1, "nt_bool": 1, "nt_err": 1,
-    "nt_iszero": 1, "nt_isone": 1, "nt_abs": 1, "nt_cmp": 2, "nt_cmp_abs": 2,
-    "nt_add": 2, "nt_sub": 2, "nt_mul": 2, "nt_div": 2, "nt_mod": 2,
-    "nt_gcd": 2, "nt_half": 1, "nt_odd": 1,
-    "nt_modmul": 3, "nt_modadd": 3, "nt_modsub": 3,
-    "nt_factor_reset": 0, "nt_factor_push": 1, "nt_factor_expr": 1, "nt_trial_factor": 2, "nt_factor_push_open": 1,
+    ("nt_dec", 1, _call_gs("nt_dec", 1)),
+    ("nt_node", 1, _call_gs("nt_node", 1)),
+    ("nt_bool", 1, _call_gs("nt_bool", 1)),
+    ("nt_err", 1, _call_gs("nt_err", 1)),
+    ("nt_iszero", 1, _call_gs("nt_iszero", 1)),
+    ("nt_isone", 1, _call_gs("nt_isone", 1)),
+    ("nt_abs", 1, _call_gs("nt_abs", 1)),
+    ("nt_cmp", 2, _call_gs("nt_cmp", 2)),
+    ("nt_cmp_abs", 2, _call_gs("nt_cmp_abs", 2)),
+    ("nt_add", 2, _call_gs("nt_add", 2)),
+    ("nt_sub", 2, _call_gs("nt_sub", 2)),
+    ("nt_mul", 2, _call_gs("nt_mul", 2)),
+    ("nt_div", 2, _call_gs("nt_div", 2)),
+    ("nt_mod", 2, _call_gs("nt_mod", 2)),
+    ("nt_gcd", 2, _call_gs("nt_gcd", 2)),
+    ("nt_half", 1, _call_gs("nt_half", 1)),
+    ("nt_odd", 1, _call_gs("nt_odd", 1)),
+    ("nt_modmul", 3, _call_gs("nt_modmul", 3)),
+    ("nt_modadd", 3, _call_gs("nt_modadd", 3)),
+    ("nt_modsub", 3, _call_gs("nt_modsub", 3)),
+    ("nt_factor_reset", 0, _call_gs("nt_factor_reset", 0)),
+    ("nt_factor_push", 1, _call_gs("nt_factor_push", 1)),
+    ("nt_factor_expr", 1, _call_gs("nt_factor_expr", 1)),
+    ("nt_trial_factor", 2, _call_gs("nt_trial_factor", 2)),
+    ("nt_factor_push_open", 1, _call_gs("nt_factor_push_open", 1)),
     # --- simple symbolic integration
-    "integ_lin_prep": 2, "integ_a": 0, "integ_b": 0, "integ_monomial": 2, "integ_monocoef": 0,
-    "integ_func": 2, "integ_abs": 1, "integ_simp": 1, "integ_expand": 1,
-    "integ_diff": 2, "integ_div": 2,
-    "integ_rational_partial": 2, "integ_log_deriv_ext": 2, "integ_exp_rat": 2,
+    ("integ_lin_prep", 2, _call_gs("integ_lin_prep", 2)),
+    ("integ_a", 0, _call_gs("integ_a", 0)),
+    ("integ_b", 0, _call_gs("integ_b", 0)),
+    ("integ_monomial", 2, "vm_nat_out = 0;"),
+    ("integ_monocoef", 0, "vm_nat_out = 0;"),
+    ("integ_func", 2, _call_gs("integ_func", 2)),
+    ("integ_abs", 1, _call_gs("integ_abs", 1)),
+    ("integ_simp", 1, _call_gs("integ_simp", 1)),
+    ("integ_expand", 1, _call_gs("integ_expand", 1)),
+    ("integ_diff", 2, _call_gs("integ_diff", 2)),
+    ("integ_div", 2, _call_gs("integ_div", 2)),
+    ("integ_rational_partial", 2, "vm_nat_out = 0;"),
+    ("integ_log_deriv_ext", 2, "vm_nat_out = 0;"),
+    ("integ_exp_rat", 2, "vm_nat_out = 0;"),
     # --- general substitution helpers
-    "integ_subst": 3, "integ_abs_to_var": 2, "integ_getvar": 0, "integ_setvar": 1,
-    "integ_depth_get": 0, "integ_depth_inc": 0, "integ_depth_dec": 0,
-    "integ_has_sqrt": 2, "integ_has_exp": 1, "integ_has_ln": 1, "integ_rules": 1, "integ_clear_err": 0, "integ_combine": 1,
-    "integ_asin_form": 2, "integ_sqrt_quad": 2, "integ_atan_form": 2, "integ_x_over_sqrt": 2,
+    ("integ_subst", 3, _call_gs("integ_subst", 3)),
+    ("integ_abs_to_var", 2, "vm_nat_out = 0;"),
+    ("integ_getvar", 0, _call_gs("integ_getvar", 0)),
+    ("integ_setvar", 1, _call_gs("integ_setvar", 1)),
+    ("integ_depth_get", 0, _call_gs("integ_depth_get", 0)),
+    ("integ_depth_inc", 0, _call_gs("integ_depth_inc", 0)),
+    ("integ_depth_dec", 0, _call_gs("integ_depth_dec", 0)),
+    ("integ_has_sqrt", 2, _call_gs("integ_has_sqrt", 2)),
+    ("integ_has_exp", 1, _call_gs("integ_has_exp", 1)),
+    ("integ_has_ln", 1, _call_gs("integ_has_ln", 1)),
+    ("integ_rules", 1, _call_gs("integ_rules", 1)),
+    ("integ_clear_err", 0, _call_gs("integ_clear_err", 0)),
+    ("integ_combine", 1, _call_gs("integ_combine", 1)),
+    ("integ_asin_form", 2, "vm_nat_out = 0;"),
+    ("integ_sqrt_quad", 2, "vm_nat_out = 0;"),
+    ("integ_atan_form", 2, "vm_nat_out = 0;"),
+    ("integ_x_over_sqrt", 2, "vm_nat_out = 0;"),
     # --- lsolve augmented-matrix preparation
-    "lsolve_load": 1,
-    # --- v2 safety & math helpers (aligned with lib/vm.gs)
-    "sgn": 1, "is_finite": 1, "num_cmp_lt1": 1, "is_unlimited": 0, "nt_len": 1, "sys_check_param": 1,
-    "eval_sgn": 1, "vm_node_budget": 2,
-    "nt_rho_fast": 2, "risch_integrate": 3,
-    "lim_expand_simp": 1, "is_zero_strong": 1, "gb_op": 3, "sys_nl_op": 4,
-    "risch_op": 4, "alg_op": 4, "cs_op": 4, "ser_op": 4, "sx_op": 4,
-    "la_op": 4, "as_op": 4, "sp_op": 4,
-}
+    ("lsolve_load", 1, _call_gs("lsolve_load", 1)),
+    # --- v2 safety & math helpers
+    ("sgn", 1, "sign_of a0;\nvm_nat_out = sign_of;"),
+    ("is_finite", 1, "if is_finite_num(a0) { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("num_cmp_lt1", 1, (
+        "local ck = nd_kind[a0];\n"
+        "if ck == K.Num {\n"
+        "    if abs(nd_num[a0]) < nd_den[a0] { vm_nat_out = 1; } else { vm_nat_out = 0; }\n"
+        "} elif ck == K.Pi or ck == K.E {\n"
+        "    vm_nat_out = 0;\n"
+        "} elif ck == K.EulerGamma {\n"
+        "    vm_nat_out = 1;\n"
+        "} elif ck == K.Big {\n"
+        '    if ("#" & nd_txt[a0]) == "#0" { vm_nat_out = 1; } else { vm_nat_out = 0; }\n'
+        "} else {\n"
+        "    local saved_err = err;\n"
+        '    err = "";\n'
+        "    eval_expr a0;\n"
+        '    if err == "" and is_finite_num(eval_expr) {\n'
+        "        local av = abs(eval_expr);\n"
+        "        if av < 1 - 1e-12 { vm_nat_out = 1; }\n"
+        "        elif av > 1 + 1e-12 { vm_nat_out = 0; }\n"
+        "        else { vm_nat_out = -1; }\n"
+        "    } else {\n"
+        "        err = saved_err;\n"
+        "        vm_nat_out = -1;\n"
+        "    }\n"
+        '    if saved_err != "" { err = saved_err; }\n'
+        "}"
+    )),
+    ("is_unlimited", 0, "if unlimited_mode { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("nt_len", 1, "vm_nat_out = length(a0);"),
+    ("sys_check_param", 1, "vm_nat_out = 0;"),
+    ("eval_sgn", 1, (
+        "sign_of a0;\n"
+        "vm_nat_out = sign_of;\n"
+        "if vm_nat_out == 4 {\n"
+        "    local es_err = err;\n"
+        '    err = "";\n'
+        "    env_clear;\n"
+        "    eval_expr a0;\n"
+        '    if err == "" and is_finite_num(eval_expr) {\n'
+        "        if eval_expr > 1e-12 { vm_nat_out = 1; }\n"
+        "        elif eval_expr < -1e-12 { vm_nat_out = -1; }\n"
+        "        else { vm_nat_out = 0; }\n"
+        "    }\n"
+        "    err = es_err;\n"
+        "}"
+    )),
+    ("vm_node_budget", 2, (
+        "if a0 <= 0 {\n"
+        "    vm_nat_out = node_count;\n"
+        "} elif unlimited_mode {\n"
+        "    vm_nat_out = 0;\n"
+        "} elif node_count - a0 > a1 or node_count > 24000 {\n"
+        '    set_err "表达式过大";\n'
+        "    vm_nat_out = 1;\n"
+        "} else {\n"
+        "    vm_nat_out = 0;\n"
+        "}"
+    )),
+    ("nt_rho_fast", 2, _call_gs("nt_rho_fast", 2)),
+    ("risch_integrate", 3, "vm_nat_out = 0;"),
+    ("lim_expand_simp", 1, (
+        "local les_cur = a0;\n"
+        "local les_err = err;\n"
+        'err = "";\n'
+        "expand_expr les_cur;\n"
+        'if err == "" and expand_expr != 0 { les_cur = expand_expr; } else { err = ""; }\n'
+        "rules_simplify les_cur;\n"
+        'if err == "" and rules_simplify != 0 { les_cur = rules_simplify; } else { err = ""; }\n'
+        "err = les_err;\n"
+        "vm_nat_out = les_cur;"
+    )),
+    ("is_zero_strong", 1, "if is_zero_strong(a0) { vm_nat_out = 1; } else { vm_nat_out = 0; }"),
+    ("gb_op", 3, _call_gs("gb_op", 3)),
+    ("sys_nl_op", 4, _call_gs("sys_nl_op", 4)),
+    ("risch_op", 4, _call_gs("risch_op", 4)),
+    ("alg_op", 4, _call_gs("alg_op", 4)),
+    ("cs_op", 4, _call_gs("cs_op", 4)),
+    ("ser_op", 4, _call_gs("ser_op", 4)),
+    ("sx_op", 4, _call_gs("sx_op", 4)),
+    ("la_op", 4, _call_gs("la_op", 4)),
+    ("as_op", 4, _call_gs("as_op", 4)),
+    ("sp_op", 4, _call_gs("sp_op", 4)),
+]
+
+NATIVES = {name: arity for name, arity, _ in NATIVE_SPECS}
+NATIVE_ID = {name: idx + 1 for idx, (name, _, _) in enumerate(NATIVE_SPECS)}
+NATIVE_BY_ID = {idx + 1: (name, arity, body) for idx, (name, arity, body) in enumerate(NATIVE_SPECS)}
+assert len(NATIVES) == len(NATIVE_SPECS) == 191
 
 KINDS = [
     "Num", "Var", "Add", "Mul", "Pow", "Sin", "Cos", "Tan", "Exp", "Ln",
     "Log", "Sqrt", "Abs", "Asin", "Acos", "Atan", "Pi", "E", "Float",
     "PowE", "UN", "Inf", "Unknown", "Sgn", "Big", "Vec", "List", "Approx",
     "BigFloat", "Length", "UnitV", "Transpose", "Det", "Cmp", "Bool", "Nil",
-    "I", "Psi", "EulerGamma",
+    "I", "Psi", "EulerGamma", "RootOf",
 ]
 KIND = {k: i for i, k in enumerate(KINDS)}
 KINDU = {k.upper(): i for i, k in enumerate(KINDS)}
@@ -136,6 +353,12 @@ OPMAP = {
 
 MAX_SAFE = 9007199254740991
 
+# Case-unique 66-character printable ASCII alphabet (ASCII 33..126 minus '"', '\\', and 'a'..'z').
+# Safe for Scratch case-insensitive data_itemnumoflist (`ch in vm_bc_tab`) with zero collisions.
+BC_ALPHA = "!#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`{|}~"
+BC_INDEX = {ch: idx for idx, ch in enumerate(BC_ALPHA)}
+BC_CHUNK_SIZE = 8192
+assert len(BC_ALPHA) == 66 and len(BC_INDEX) == 66
 
 RESERVED_IDENTS = frozenset(["true", "false"])
 
@@ -151,6 +374,94 @@ def is_reserved_ident(name):
 def fail(msg):
     sys.stderr.write("dslc: error: " + msg + "\n")
     sys.exit(1)
+
+
+# ---------------------------------------------------------------- Base-66 bytecode codec
+def encode_bc_val(v):
+    if not isinstance(v, int) or isinstance(v, bool) or abs(v) > MAX_SAFE:
+        fail("vm_bc value %r out of safe integer range" % (v,))
+    if v < 0:
+        return BC_ALPHA[65] + encode_bc_val(-v)
+    if v <= 53:
+        return BC_ALPHA[v]
+    if v <= 581:
+        u = v - 54
+        return BC_ALPHA[54 + u // 66] + BC_ALPHA[u % 66]
+    if v <= 4937:
+        u = v - 582
+        return BC_ALPHA[62] + BC_ALPHA[u // 66] + BC_ALPHA[u % 66]
+    if v <= 287495:
+        return (BC_ALPHA[63] + BC_ALPHA[v // 4356] +
+                BC_ALPHA[(v // 66) % 66] + BC_ALPHA[v % 66])
+    digs = []
+    x = v
+    while x > 0:
+        digs.append(BC_ALPHA[x % 66])
+        x //= 66
+    digs.reverse()
+    if len(digs) >= 66:
+        fail("vm_bc value %r digit length overflow" % (v,))
+    return BC_ALPHA[64] + BC_ALPHA[len(digs)] + "".join(digs)
+
+
+def encode_bc_chunks(code):
+    packed = "".join(encode_bc_val(v) for v in code)
+    return [packed[i:i + BC_CHUNK_SIZE] for i in range(0, len(packed), BC_CHUNK_SIZE)]
+
+
+def decode_bc_chunks(chunks):
+    out = []
+    st = 0
+    rem = 0
+    acc = 0
+    off = 0
+    neg = 0
+    for seg in chunks:
+        for ch in seg:
+            d = BC_INDEX.get(ch, -1)
+            if d < 0:
+                fail("internal: invalid Base-66 char %r in vm_bc_pk" % (ch,))
+            if st == 0:
+                if d <= 53:
+                    out.append(-d if neg else d)
+                    neg = 0
+                elif d <= 61:
+                    acc = d - 54
+                    off = 54
+                    rem = 1
+                    st = 1
+                elif d == 62:
+                    acc = 0
+                    off = 582
+                    rem = 2
+                    st = 1
+                elif d == 63:
+                    acc = 0
+                    off = 0
+                    rem = 3
+                    st = 1
+                elif d == 64:
+                    st = 2
+                else:
+                    neg = 1 - neg
+            elif st == 1:
+                acc = acc * 66 + d
+                rem -= 1
+                if rem == 0:
+                    val = acc + off
+                    out.append(-val if neg else val)
+                    neg = 0
+                    st = 0
+            else:
+                if d <= 0:
+                    fail("internal: non-positive Base-66 multi-digit length %d" % d)
+                acc = 0
+                off = 0
+                rem = d
+                st = 1
+    if st != 0 or neg != 0:
+        fail("internal: truncated Base-66 stream (st=%d, neg=%d)" % (st, neg))
+    return out
 
 
 # ---------------------------------------------------------------- lexer
@@ -503,7 +814,7 @@ class Compiler:
         return len(self.code) - 1
 
     def here(self):
-        return len(self.code) + 1
+        return len(self.code) // 2 + 1
 
     def patch(self, pos, label):
         self.code[pos] = label
@@ -654,7 +965,7 @@ class Compiler:
                 if len(args) != NATIVES[name]:
                     fail("%s: native %r expects %d args, got %d" %
                          (self.path, name, NATIVES[name], len(args)))
-                self.emit(OP_NATIVE, list(NATIVES).index(name) + 1)
+                self.emit(OP_NATIVE, NATIVE_ID[name])
             else:
                 fail("%s: unknown function %r" % (self.path, name))
         else:
@@ -663,7 +974,7 @@ class Compiler:
 
 # ---------------------------------------------------------------- output
 def gs_list(name, items, per_line=40):
-    out = ["list %s = [" % name]
+    rows = []
     chunk = []
     for it in items:
         if isinstance(it, str):
@@ -672,18 +983,74 @@ def gs_list(name, items, per_line=40):
         else:
             chunk.append(str(it))
         if len(chunk) >= per_line:
-            out.append(",".join(chunk) + ",")
+            rows.append(",".join(chunk))
             chunk = []
     if chunk:
-        out.append(",".join(chunk))
-    out.append("];")
-    return "\n".join(out)
+        rows.append(",".join(chunk))
+    if not rows:
+        return "list %s = [];" % name
+    return "list %s = [\n%s\n];" % (name, ",\n".join(rows))
 
 
-def emit_files(comp, out, ids_path):
+def _emit_dispatch_tree(sub_ids, indent, lines):
+    pad = "    " * indent
+    if len(sub_ids) == 1:
+        nid = sub_ids[0]
+        name, _, body = NATIVE_BY_ID[nid]
+        lines.append("%s# %s (%d)" % (pad, name, nid))
+        for bl in body.splitlines():
+            lines.append(pad + bl)
+        return
+    mid = (len(sub_ids) - 1) // 2
+    pivot = sub_ids[mid]
+    lines.append("%sif $id <= %d {" % (pad, pivot))
+    _emit_dispatch_tree(sub_ids[:mid + 1], indent + 1, lines)
+    lines.append("%s} else {" % pad)
+    _emit_dispatch_tree(sub_ids[mid + 1:], indent + 1, lines)
+    lines.append("%s}" % pad)
+
+
+def emit_dispatch(comp, dispatch_path):
+    active_ids = sorted({
+        comp.code[i + 1]
+        for i in range(0, len(comp.code), 2)
+        if comp.code[i] == OP_NATIVE
+    })
+    out = ["# generated by tools/dslc.py - do not edit"]
+    out.append("proc vm_native id, base {")
+    if not active_ids:
+        out.append("    vm_nat_out = 0;")
+    else:
+        tree_lines = []
+        _emit_dispatch_tree(active_ids, 1, tree_lines)
+        tree_text = "\n".join(tree_lines)
+        for k in range(4):
+            if re.search(r"\ba%d\b" % k, tree_text):
+                if k == 0:
+                    out.append("    local a0 = vm_st[$base];")
+                else:
+                    out.append("    local a%d = vm_st[$base + %d];" % (k, k))
+        out.extend(tree_lines)
+    out.append("}")
+    with open(dispatch_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    return len(active_ids)
+
+
+def emit_files(comp, out, ids_path, dispatch_path=None):
+    chunks = encode_bc_chunks(comp.code)
+    decoded = decode_bc_chunks(chunks)
+    if decoded != comp.code:
+        fail("internal: vm_bc Base-66 roundtrip verification failed "
+             "(got %d items, expected %d)" % (len(decoded), len(comp.code)))
+    if len(comp.code) // 2 > 200000:
+        fail("instruction count %d exceeds Scratch 200,000 list limit" % (len(comp.code) // 2))
     prog = []
     prog.append("# generated by tools/dslc.py - do not edit")
-    prog.append(gs_list("vm_bc", comp.code))
+    prog.append("list vm_bc;")
+    prog.append("list vm_arg;")
+    prog.append(gs_list("vm_bc_tab", list(BC_ALPHA), per_line=66))
+    prog.append(gs_list("vm_bc_pk", chunks, per_line=1))
     prog.append(gs_list("vm_k", comp.consts))
     prog.append(gs_list("vm_fn_addr", comp.fn_addr))
     prog.append(gs_list("vm_fn_argc", comp.fn_argc))
@@ -697,8 +1064,9 @@ def emit_files(comp, out, ids_path):
     idl = ["# generated by tools/dslc.py - do not edit"]
     for k in KINDS:
         idl.append("var K_%s = %d;" % (k.upper(), KIND[k]))
-    for name in NATIVES:
-        idl.append("var NAT_%s = %d;" % (name.upper(), list(NATIVES).index(name) + 1))
+    if dispatch_path is None:
+        for name in NATIVES:
+            idl.append("var NAT_%s = %d;" % (name.upper(), NATIVE_ID[name]))
     ops = {
         "OP_HALT": OP_HALT, "OP_PUSH_K": OP_PUSH_K, "OP_PUSH_I": OP_PUSH_I,
         "OP_LOAD_L": OP_LOAD_L, "OP_STORE_L": OP_STORE_L, "OP_ADD": OP_ADD,
@@ -708,13 +1076,18 @@ def emit_files(comp, out, ids_path):
         "OP_AND": OP_AND, "OP_OR": OP_OR, "OP_JMP": OP_JMP, "OP_JZ": OP_JZ,
         "OP_JNZ": OP_JNZ, "OP_CALL": OP_CALL, "OP_RET": OP_RET,
         "OP_NATIVE": OP_NATIVE, "OP_POP": OP_POP, "OP_DUP": OP_DUP,
-        "OP_PRINT": OP_PRINT,
     }
+    if dispatch_path is None:
+        ops["OP_PRINT"] = OP_PRINT
     for name, val in ops.items():
         idl.append("var %s = %d;" % (name, val))
-    idl.append(gs_list("vm_nat_argc", list(NATIVES.values())))
+    idl.append(gs_list("vm_nat_argc", [arity for _, arity, _ in NATIVE_SPECS]))
     with open(ids_path, "w", encoding="utf-8") as f:
         f.write("\n".join(idl) + "\n")
+    active_cnt = None
+    if dispatch_path is not None:
+        active_cnt = emit_dispatch(comp, dispatch_path)
+    return sum(len(c) for c in chunks), len(chunks), active_cnt
 
 
 def dump(comp):
@@ -727,6 +1100,7 @@ def main(argv):
     srcs = []
     out = None
     ids = None
+    dispatch = None
     entries = []
     show = False
     i = 1
@@ -740,6 +1114,10 @@ def main(argv):
             if i + 1 >= len(argv):
                 fail("option %s requires an argument" % a)
             i += 1; ids = argv[i]
+        elif a == "--dispatch":
+            if i + 1 >= len(argv):
+                fail("option %s requires an argument" % a)
+            i += 1; dispatch = argv[i]
         elif a == "--entry":
             if i + 1 >= len(argv):
                 fail("option %s requires an argument" % a)
@@ -753,7 +1131,7 @@ def main(argv):
         i += 1
     if not srcs or not out or not ids:
         fail("usage: dslc.py <source.sl> [...] -o <out.gs> --ids <ids.gs> "
-             "[--entry name]... [--dump]")
+             "[--dispatch <dispatch.gs>] [--entry name]... [--dump]")
     if not entries:
         entries = ["main"]
     funcs, natives = [], []
@@ -767,9 +1145,12 @@ def main(argv):
     comp.compile()
     if show:
         dump(comp)
-    emit_files(comp, out, ids)
-    print("dslc: %d instructions, %d constants, %d functions -> %s" %
-          (len(comp.code) // 2, len(comp.consts), len(comp.funcs), out))
+    pk_chars, pk_segs, active_cnt = emit_files(comp, out, ids, dispatch)
+    extra = ""
+    if active_cnt is not None:
+        extra = " (%d/%d active natives -> %s)" % (active_cnt, len(NATIVE_SPECS), dispatch)
+    print("dslc: %d instructions (%d packed chars in %d chunks), %d constants, %d functions -> %s%s" %
+          (len(comp.code) // 2, pk_chars, pk_segs, len(comp.consts), len(comp.funcs), out, extra))
 
 
 if __name__ == "__main__":

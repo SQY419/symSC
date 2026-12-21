@@ -38,6 +38,10 @@ fn sl_ser_has_exp(n) {
     if (n == 0) { return 0; }
     let k = nk(n);
     if (k == K_EXP || (k == K_POWE && nk(na(n)) == K_E)) { return 1; }
+    if (k == K_UNKNOWN) {
+        let sc = ser_op(3, 11, n, 0);
+        if (sc >= 1 && sc <= 3) { return 1; }
+    }
     if (k == K_ADD || k == K_MUL || k == K_POWE) {
         if (sl_ser_has_exp(na(n)) == 1) { return 1; }
         return sl_ser_has_exp(nb(n));
@@ -91,7 +95,33 @@ fn sl_ser_exp_rw(n, tv, v) {
         return ser_op(4, 9, K_EXP, sl_ser_exp_rw(a, tv, v));
     }
     if (k >= K_SIN && k <= K_ATAN) { return ser_op(4, 9, k, sl_ser_exp_rw(na(n), tv, v)); }
-    if (k == K_UNKNOWN) { return ser_op(4, 10, n, sl_ser_exp_rw(na(n), tv, v)); }
+    if (k == K_UNKNOWN) {
+        let sc = ser_op(3, 11, n, 0);
+        if (sc >= 1 && sc <= 3) {
+            let u = na(n);
+            let ep = sl_ser_exp_rw(ser_op(4, 9, K_EXP, u), tv, v);
+            let em = sl_ser_exp_rw(ser_op(4, 9, K_EXP, mkneg(u)), tv, v);
+            if (sc == 1) {
+                return mkmul(mknum(1, 2), mkadd(ep, mkneg(em)));
+            }
+            if (sc == 2) {
+                return mkmul(mknum(1, 2), mkadd(ep, em));
+            }
+            if (sl_se_linear_ok(u, v) == 1) {
+                let c = sl_se_linear_coef(u, v);
+                if (c > 0 && c == alg_op(64, 8, 8, c)) {
+                    let t2 = mkpow(tv, 2 * c);
+                    return mkmul(mkadd(mknum(1, 1), mkneg(t2)), mkpow(mkadd(mknum(1, 1), t2), -1));
+                }
+                if (c < 0 && c == alg_op(64, 8, 8, c)) {
+                    let t2n = mkpow(tv, 0 - 2 * c);
+                    return mkmul(mkadd(t2n, mknum(-1, 1)), mkpow(mkadd(mknum(1, 1), t2n), -1));
+                }
+            }
+            return mkmul(mkadd(ep, mkneg(em)), mkpow(mkadd(ep, em), -1));
+        }
+        return ser_op(4, 10, n, sl_ser_exp_rw(na(n), tv, v));
+    }
     return n;
 }
 
@@ -168,6 +198,20 @@ fn sl_lim_is_bounded_real(n, v) {
         return 1;
     }
     if (k == K_NUM || k == K_BIG || k == K_FLOAT || k == K_BIGFLOAT || k == K_PI || k == K_E || k == K_EULERGAMMA) { return 1; }
+    return 0;
+}
+
+fn sl_lim_has_fc(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_UNKNOWN && ser_op(3, 12, n, 0) == 1) { return 1; }
+    if (k == K_ADD || k == K_MUL || k == K_POWE || k == K_CMP || k == K_PSI) {
+        if (sl_lim_has_fc(na(n)) == 1) { return 1; }
+        return sl_lim_has_fc(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN || k == K_SGN) {
+        return sl_lim_has_fc(na(n));
+    }
     return 0;
 }
 
@@ -1397,6 +1441,10 @@ fn sl_lim_try_inv_sides(e, v, pt) {
                 ser_op(4, 5, 1, 0);
                 return rr;
             }
+            if (sl_lim_has_fc(e) == 1) {
+                ser_op(4, 5, 1, 0);
+                return sp_op(19, 1, 0, 0);
+            }
             ser_op(90, 2, 0, 0);
             return 0;
         }
@@ -1406,6 +1454,10 @@ fn sl_lim_try_inv_sides(e, v, pt) {
     if (df != 0 && sl_lim_zero(df) == 1) {
         ser_op(4, 5, 1, 0);
         return rr;
+    }
+    if (sl_lim_has_fc(e) == 1) {
+        ser_op(4, 5, 1, 0);
+        return sp_op(19, 1, 0, 0);
     }
     ser_op(90, 2, 0, 0);
     return 0;
@@ -1444,6 +1496,12 @@ fn sl_lim_expr_raw(e, v, pt) {
         let nm = mkmul(num, den_den);
         if (nm != 0) { num = nm; }
         den = den_num;
+    }
+    if (sl_lim_has_sgn(num) == 1 || sl_lim_has_sgn(den) == 1) {
+        let sv_fc = sl_lim_try_inv_sides(e, v, pt);
+        if (ser_op(4, 5, 4, 0) == 1) { return sv_fc; }
+        ser_op(90, 3, 0, 0);
+        return 0;
     }
     let sr = sl_lim_series_ratio(num, den, v, pt);
     if (ser_op(5, 5, 0, 0) == 1) {
