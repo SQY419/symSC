@@ -13,6 +13,7 @@ list pt_exp;
 
 var poly_count = 0;
 var poly_ok = true;
+var poly_big_overflow = false;
 list poly_mono_exp;
 
 var pdiv_ok = false;
@@ -26,17 +27,6 @@ list uc_d;
 var up_max_kron = 40000;
 var up_max_terms = 4000;
 
-var u_len = 0;
-var u_da = 0;
-var u_db = 0;
-var u_dr = 0;
-list u_an;
-list u_ad;
-list u_bn;
-list u_bd;
-list u_rn;
-list u_rd;
-
 proc poly_mv_reset {
     delete pv_name;
     pv_count = 0;
@@ -47,6 +37,7 @@ proc poly_mv_reset {
     pt_count = 0;
     poly_count = 0;
     poly_ok = true;
+    poly_big_overflow = false;
     delete poly_mono_exp;
 }
 
@@ -85,7 +76,7 @@ proc collect_vars_ast root {
     until sp == 0 {
         local x = poly_vars_stk[sp];
         sp--;
-        if nd_kind[x] == K.Var {
+        if nd_kind[x] == K.Var and not is_big(x) {
             pv_add nd_txt[x];
         } elif nd_kind[x] == K.Add or nd_kind[x] == K.Mul or nd_kind[x] == K.PowE or nd_kind[x] == K.Cmp {
             sp++;
@@ -146,13 +137,6 @@ func pv_index(name) {
         i++;
     }
     return 0;
-}
-
-func pexp(t, v) {
-    if pv_count == 0 {
-        return 0;
-    }
-    return pt_exp[($t - 1) * pv_count + $v];
 }
 
 proc poly_new {
@@ -353,29 +337,6 @@ func poly_is_zero(p) {
         t++;
     }
     return true;
-}
-
-func poly_is_one(p) {
-    local count = 0;
-    local t = 1;
-    local ok = true;
-    until t > pt_count {
-        if pt_poly[t] == $p and pt_n[t] != 0 {
-            count++;
-            if pt_n[t] != 1 or pt_d[t] != 1 {
-                ok = false;
-            }
-            local v = 1;
-            until v > pv_count {
-                if pt_exp[(t - 1) * pv_count + v] != 0 {
-                    ok = false;
-                }
-                v++;
-            }
-        }
-        t++;
-    }
-    return ok and count == 1;
 }
 
 func poly_max_deg(p) {
@@ -891,201 +852,6 @@ proc upoly_to_poly id, base {
     upoly_to_poly = out;
 }
 
-proc u_reset len {
-    delete u_an;
-    delete u_ad;
-    delete u_bn;
-    delete u_bd;
-    delete u_rn;
-    delete u_rd;
-    u_len = $len;
-    local i = 1;
-    until i > $len {
-        add 0 to u_an;
-        add 1 to u_ad;
-        add 0 to u_bn;
-        add 1 to u_bd;
-        add 0 to u_rn;
-        add 1 to u_rd;
-        i++;
-    }
-    u_da = -1;
-    u_db = -1;
-    u_dr = -1;
-}
-
-proc u_trim_r {
-    local d = u_len - 1;
-    until d < 0 or u_rn[d + 1] != 0 {
-        d--;
-    }
-    u_dr = d;
-}
-
-proc u_load_a p, base {
-    local t = 1;
-    until t > pt_count {
-        if pt_poly[t] == $p {
-            local code = 0;
-            local pw = 1;
-            local v = 1;
-            until v > pv_count {
-                code += pt_exp[(t - 1) * pv_count + v] * pw;
-                pw *= $base;
-                v++;
-            }
-            rat_add u_an[code + 1], u_ad[code + 1], pt_n[t], pt_d[t];
-            if rok == false {
-                poly_ok = false;
-            } else {
-                u_an[code + 1] = rn;
-                u_ad[code + 1] = rd;
-            }
-        }
-        t++;
-    }
-    local d = u_len - 1;
-    until d < 0 or u_an[d + 1] != 0 {
-        d--;
-    }
-    u_da = d;
-}
-
-proc u_load_b p, base {
-    local t = 1;
-    until t > pt_count {
-        if pt_poly[t] == $p {
-            local code = 0;
-            local pw = 1;
-            local v = 1;
-            until v > pv_count {
-                code += pt_exp[(t - 1) * pv_count + v] * pw;
-                pw *= $base;
-                v++;
-            }
-            rat_add u_bn[code + 1], u_bd[code + 1], pt_n[t], pt_d[t];
-            if rok == false {
-                poly_ok = false;
-            } else {
-                u_bn[code + 1] = rn;
-                u_bd[code + 1] = rd;
-            }
-        }
-        t++;
-    }
-    local d = u_len - 1;
-    until d < 0 or u_bn[d + 1] != 0 {
-        d--;
-    }
-    u_db = d;
-}
-
-proc u_rem {
-    local i = 1;
-    until i > u_len {
-        u_rn[i] = u_an[i];
-        u_rd[i] = u_ad[i];
-        i++;
-    }
-    u_dr = u_da;
-    if u_db < 0 {
-        poly_ok = false;
-    } else {
-        local lgn = u_bn[u_db + 1];
-        local lgd = u_bd[u_db + 1];
-        local steps = 0;
-        until u_dr < u_db or u_dr < 0 or steps > 400 or poly_ok == false {
-            local rn0 = u_rn[u_dr + 1];
-            local rd0 = u_rd[u_dr + 1];
-            rat_div rn0, rd0, lgn, lgd;
-            if rok == false {
-                poly_ok = false;
-            } else {
-                local fn = rn;
-                local fd = rd;
-                local shift = u_dr - u_db;
-                local j = 0;
-                until j > u_db {
-                    rat_mul fn, fd, u_bn[j + 1], u_bd[j + 1];
-                    if rok == false {
-                        poly_ok = false;
-                    } else {
-                        local k = j + shift;
-                        rat_add u_rn[k + 1], u_rd[k + 1], -rn, rd;
-                        if rok == false {
-                            poly_ok = false;
-                        } else {
-                            u_rn[k + 1] = rn;
-                            u_rd[k + 1] = rd;
-                        }
-                    }
-                    j++;
-                }
-                u_trim_r;
-                steps++;
-            }
-        }
-    }
-}
-
-proc u_copy_b_to_a {
-    local i = 1;
-    until i > u_len {
-        u_an[i] = u_bn[i];
-        u_ad[i] = u_bd[i];
-        i++;
-    }
-    u_da = u_db;
-}
-
-proc u_copy_r_to_b {
-    local i = 1;
-    until i > u_len {
-        u_bn[i] = u_rn[i];
-        u_bd[i] = u_rd[i];
-        i++;
-    }
-    u_db = u_dr;
-}
-
-proc u_normalize_a {
-    if u_da >= 0 {
-        local lgn = u_an[u_da + 1];
-        local lgd = u_ad[u_da + 1];
-        local i = 0;
-        until i > u_da or poly_ok == false {
-            rat_div u_an[i + 1], u_ad[i + 1], lgn, lgd;
-            if rok == false {
-                poly_ok = false;
-            } else {
-                u_an[i + 1] = rn;
-                u_ad[i + 1] = rd;
-            }
-            i++;
-        }
-    }
-}
-
-proc u_to_poly base {
-    poly_new;
-    local out = poly_new;
-    local i = 0;
-    until i > u_da {
-        if u_an[i + 1] != 0 {
-            local code = i;
-            local v = 1;
-            until v > pv_count {
-                poly_mono_exp[v] = code % $base;
-                code = floor(code / $base);
-                v++;
-            }
-            poly_add_mono out, u_an[i + 1], u_ad[i + 1];
-        }
-        i++;
-    }
-    u_to_poly = out;
-}
-
 func poly_max_code(p, base) {
     local mx = 0;
     local t = 1;
@@ -1220,32 +986,28 @@ proc poly_gcd_via_kron p, q {
                 poly_ok = false;
                 result = 0;
             } else {
-                u_reset maxcode + 1;
-                u_load_a p2, base;
-                u_load_b q2, base;
-                local gsteps = 0;
-                until u_db < 0 or gsteps > 200 or poly_ok == false {
-                    u_rem;
-                    u_copy_b_to_a;
-                    u_copy_r_to_b;
-                    gsteps++;
-                }
-                if gsteps > 200 { poly_ok = false; }
-                u_normalize_a;
-                if poly_ok and err == "" {
-                    u_to_poly base;
-                    local cand = u_to_poly;
-                    poly_monic cand;
-                    cand = poly_monic;
-                    if poly_ok and poly_divides_both(p2, q2, cand) {
-                        result = cand;
-                    } else {
-                        poly_strip_monomial cand;
-                        local stripped = poly_strip_monomial;
-                        poly_monic stripped;
-                        stripped = poly_monic;
-                        if poly_ok and stripped != 0 and poly_divides_both(p2, q2, stripped) {
-                            result = stripped;
+                upoly_from_poly p2, base;
+                local ua = upoly_from_poly;
+                upoly_from_poly q2, base;
+                local ub = upoly_from_poly;
+                if poly_ok and ua != 0 and ub != 0 {
+                    upoly_gcd ua, ub;
+                    local ug = upoly_gcd;
+                    if poly_ok and err == "" and ug != 0 {
+                        upoly_to_poly ug, base;
+                        local cand = upoly_to_poly;
+                        poly_monic cand;
+                        cand = poly_monic;
+                        if poly_ok and poly_divides_both(p2, q2, cand) {
+                            result = cand;
+                        } else {
+                            poly_strip_monomial cand;
+                            local stripped = poly_strip_monomial;
+                            poly_monic stripped;
+                            stripped = poly_monic;
+                            if poly_ok and stripped != 0 and poly_divides_both(p2, q2, stripped) {
+                                result = stripped;
+                            }
                         }
                     }
                 }
@@ -1291,25 +1053,6 @@ proc poly_gcd p, q {
             poly_gcd = 0;
         } else {
             poly_gcd = poly_gcd_via_kron;
-        }
-    }
-}
-
-proc poly_lcm p, q {
-    poly_gcd $p, $q;
-    local g = poly_gcd;
-    if g == 0 or poly_ok == false {
-        poly_lcm = 0;
-    } else {
-        poly_mul $p, $q;
-        local prod = poly_mul;
-        poly_div_exact prod, g;
-        if pdiv_ok == false {
-            set_err "多项式 lcm 除法失败";
-            poly_lcm = 0;
-        } else {
-            poly_monic poly_div_exact;
-            poly_lcm = poly_monic;
         }
     }
 }
@@ -1369,6 +1112,7 @@ proc poly_to_ast p {
 
 proc poly_from_ast root {
     poly_ok = true;
+    poly_big_overflow = false;
     delete poly_mono_exp;
     local z = 1;
     until z > pv_count {
@@ -1452,6 +1196,7 @@ proc poly_from_ast root {
                     poly_const (nd_txt[n] + 0), 1;
                     p = poly_const;
                 } else {
+                    poly_big_overflow = true;
                     poly_ok = false;
                 }
             } elif k == K.Var {
@@ -1470,6 +1215,9 @@ proc poly_from_ast root {
                 p = poly_mul;
             } elif k == K.Pow {
                 if nd_num[n] < 0 {
+                    if nd_kind[nd_a[n]] == K.Big and nd_den[n] == 1 {
+                        poly_big_overflow = true;
+                    }
                     poly_ok = false;
                 } else {
                     poly_pow poly_ast_val[nd_a[n]], nd_num[n];

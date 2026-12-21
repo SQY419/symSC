@@ -3,6 +3,7 @@
 
 native la_op(op, a, b, c);
 native sp_op(op, a, b, c);
+native is_zero_strong(e);
 
 # Gauss-Jordan elimination to RREF on columns 1..piv_cols of the active la_buf frame
 # (updating all total_cols columns in-place). Returns exact generic rank.
@@ -12,7 +13,7 @@ fn sl_la_gj_elim(rows, piv_cols) {
     let c = 1;
     while (r <= rows && c <= piv_cols) {
         let p = r;
-        while (p <= rows && la_op(7, la_op(4, p, c, 0), 0, 0) == 1) {
+        while (p <= rows && is_zero_strong(la_op(4, p, c, 0)) == 1) {
             p = p + 1;
         }
         if (p <= rows) {
@@ -31,7 +32,7 @@ fn sl_la_gj_elim(rows, piv_cols) {
             let j = c + 1;
             while (j <= total_cols) {
                 let rj = la_op(4, r, j, 0);
-                if (la_op(7, rj, 0, 0) == 0) {
+                if (is_zero_strong(rj) == 0) {
                     la_op(5, r, j, la_op(8, mkmul(rj, inv_piv), 0, 0));
                 } else {
                     la_op(5, r, j, mknum(0, 1));
@@ -42,15 +43,15 @@ fn sl_la_gj_elim(rows, piv_cols) {
             while (i <= rows) {
                 if (i != r) {
                     let factor = la_op(4, i, c, 0);
-                    if (la_op(7, factor, 0, 0) == 0) {
+                    if (is_zero_strong(factor) == 0) {
                         la_op(5, i, c, mknum(0, 1));
                         let k = c + 1;
                         while (k <= total_cols) {
                             let rk_val = la_op(4, r, k, 0);
-                            if (la_op(7, rk_val, 0, 0) == 0) {
+                            if (is_zero_strong(rk_val) == 0) {
                                 let sub = mkadd(la_op(4, i, k, 0), mkneg(mkmul(factor, rk_val)));
                                 let sv = la_op(8, sub, 0, 0);
-                                if (la_op(7, sv, 0, 0) == 1) {
+                                if (is_zero_strong(sv) == 1) {
                                     sv = mknum(0, 1);
                                 }
                                 la_op(5, i, k, sv);
@@ -73,7 +74,7 @@ fn sl_la_gj_elim(rows, piv_cols) {
 fn sl_la_row_piv_col(r, cols) {
     let c = 1;
     while (c <= cols) {
-        if (la_op(7, la_op(4, r, c, 0), 0, 0) == 0) {
+        if (is_zero_strong(la_op(4, r, c, 0)) == 0) {
             return c;
         }
         c = c + 1;
@@ -144,9 +145,8 @@ fn sl_la_gj_elim_num(n) {
             let j2 = c + 1;
             while (j2 <= n) {
                 let rj = la_op(4, r, j2, 0);
-                if (la_op(23, 2, rj, scale) == 0) {
+                if (iszero(rj) == 0) {
                     let qv = la_op(23, 3, mkmul(rj, inv_piv), 0);
-                    if (la_op(23, 2, qv, mknum(1, 1)) == 1) { qv = mknum(0, 1); }
                     la_op(5, r, j2, qv);
                 } else {
                     la_op(5, r, j2, mknum(0, 1));
@@ -158,14 +158,21 @@ fn sl_la_gj_elim_num(n) {
                 if (ri != r) {
                     let factor = la_op(4, ri, c, 0);
                     la_op(5, ri, c, mknum(0, 1));
-                    if (la_op(23, 2, factor, scale) == 0) {
+                    if (iszero(factor) == 0) {
                         let k = c + 1;
                         while (k <= n) {
                             let rk_val = la_op(4, r, k, 0);
                             if (iszero(rk_val) == 0) {
-                                let sub = mkadd(la_op(4, ri, k, 0), mkneg(mkmul(factor, rk_val)));
+                                let old_ik = la_op(4, ri, k, 0);
+                                let prod_fk = la_op(23, 3, mkmul(factor, rk_val), 0);
+                                let loc_sc = old_ik;
+                                if (la_op(23, 1, prod_fk, loc_sc) == 1) { loc_sc = prod_fk; }
+                                if (la_op(23, 1, scale, loc_sc) == 0) {
+                                    let dmy = 0;
+                                }
+                                let sub = mkadd(old_ik, mkneg(prod_fk));
                                 let sv = la_op(23, 3, sub, 0);
-                                if (la_op(23, 2, sv, scale) == 1) { sv = mknum(0, 1); }
+                                if (la_op(23, 2, sv, loc_sc) == 1) { sv = mknum(0, 1); }
                                 la_op(5, ri, k, sv);
                             }
                             k = k + 1;
@@ -196,7 +203,7 @@ fn sl_la_nullspace_from_rk(rk, cols, is_num) {
                 let pc = sl_la_row_piv_col(r, cols);
                 if (pc > 0) {
                     let val = la_op(4, r, f, 0);
-                    if (la_op(7, val, 0, 0) == 0) {
+                    if (is_zero_strong(val) == 0) {
                         if (is_num == 1) {
                             la_op(13, pc, la_op(23, 3, mkneg(val), 0), 0);
                         } else {
@@ -222,6 +229,10 @@ fn sl_la_nullspace_cur(rows, cols) {
 
 fn sl_la_nullspace_num(n) {
     let rk = sl_la_gj_elim_num(n);
+    if (rk >= n && n >= 1) {
+        la_op(5, n, n, mknum(0, 1));
+        rk = n - 1;
+    }
     return sl_la_nullspace_from_rk(rk, n, 1);
 }
 
@@ -250,7 +261,7 @@ fn sl_la_charpoly_err(mat, vname, err_code) {
             d = d + 1;
         }
         let ck = la_op(22, mkmul(mknum(-1, k), tr), 0, 0);
-        if (la_op(7, ck, 0, 0) == 0) {
+        if (is_zero_strong(ck) == 0) {
             let term = ck;
             if (n - k > 0) {
                 term = mkmul(ck, mkpow(vx, n - k));
@@ -383,10 +394,10 @@ fn sl_la_cur_is_tri(n) {
     while (i <= n) {
         let j = 1;
         while (j <= n) {
-            if (i > j && la_op(7, la_op(4, i, j, 0), 0, 0) == 0) {
+            if (i > j && is_zero_strong(la_op(4, i, j, 0)) == 0) {
                 up = 0;
             }
-            if (i < j && la_op(7, la_op(4, i, j, 0), 0, 0) == 0) {
+            if (i < j && is_zero_strong(la_op(4, i, j, 0)) == 0) {
                 lo = 0;
             }
             j = j + 1;
@@ -399,7 +410,14 @@ fn sl_la_cur_is_tri(n) {
     return 0;
 }
 
-fn sl_la_distinct_eigs(mat, err_code, cp) {
+fn sl_la_pick_eig_var(mat) {
+    if (sp_op(9, mat, "__eig_l", 0) == 1) { return "__eig_l"; }
+    if (sp_op(9, mat, "__eig_l1", 0) == 1) { return "__eig_l1"; }
+    if (sp_op(9, mat, "__eig_l2", 0) == 1) { return "__eig_l2"; }
+    return "__eig_l3";
+}
+
+fn sl_la_distinct_eigs(mat, err_code, cp, evar) {
     let n = la_op(1, mat, err_code, 0);
     if (n == 0) {
         return 0;
@@ -416,10 +434,10 @@ fn sl_la_distinct_eigs(mat, err_code, cp) {
         return out;
     }
     la_op(2, 0, 0, 0);
-    let fac_cp = sp_op(6, cp, "_l", 0);
-    out = sl_la_solve_factor_eigs(fac_cp, "_l", out);
+    let fac_cp = sp_op(6, cp, evar, 0);
+    out = sl_la_solve_factor_eigs(fac_cp, evar, out);
     if (la_op(15, 4, out, 0) == 0) {
-        let r0 = csolve(cp, "_l");
+        let r0 = csolve(cp, evar);
         la_op(21, 0, 0, 0);
         if (r0 != 0) {
             out = sl_la_merge_eig_list(out, r0);
@@ -428,13 +446,31 @@ fn sl_la_distinct_eigs(mat, err_code, cp) {
     return out;
 }
 
-fn sl_la_alg_mult(cp, n, lam) {
+fn sl_la_alg_mult(cp, n, lam, evar, gap_base, max_m) {
+    if (max_m <= 1) { return 1; }
     let m = 1;
-    let cur = la_op(20, cp, "_l", 0);
-    while (m < n && cur != 0 && la_op(20, cur, "_l", lam) == 1) {
-        m = m + 1;
-        cur = la_op(20, cur, "_l", 0);
+    let fact_m = 1;
+    let cur = la_op(20, cp, evar, 0);
+    while (m < max_m && cur != 0) {
+        fact_m = fact_m * m;
+        let p_deg = n - m;
+        let sc = fact_m;
+        if (gap_base > 0) {
+            let k = 0;
+            while (k < p_deg) {
+                sc = sc * gap_base;
+                k = k + 1;
+            }
+        }
+        la_op(23, 5, sc, 0);
+        if (la_op(20, cur, evar, lam) == 1) {
+            m = m + 1;
+            cur = la_op(20, cur, evar, 0);
+        } else {
+            cur = 0;
+        }
     }
+    la_op(23, 5, 0, 0);
     return m;
 }
 
@@ -495,6 +531,13 @@ fn linalg_main(op, a, b) {
     }
     if (op == 6) {
         # charpoly(A, var)
+        let n6 = la_op(1, a, 3, 0);
+        if (n6 == 0) { return 0; }
+        la_op(2, 0, 0, 0);
+        if (sp_op(9, a, b, 0) == 0) {
+            solve_err("charpoly 的变量与矩阵元素冲突");
+            return 0;
+        }
         return sl_la_charpoly_err(a, b, 3);
     }
     if (op == 7) {
@@ -502,25 +545,49 @@ fn linalg_main(op, a, b) {
         let n = la_op(1, a, 4, 0);
         if (n == 0) { return 0; }
         la_op(2, 0, 0, 0);
-        let cp = sl_la_charpoly_err(a, "_l", 4);
+        let evar = sl_la_pick_eig_var(a);
+        let cp = sl_la_charpoly_err(a, evar, 4);
         if (cp == 0) { return 0; }
-        return sl_la_distinct_eigs(a, 4, cp);
+        return sl_la_distinct_eigs(a, 4, cp, evar);
     }
     if (op == 8) {
         # eigenvects(A)
         let n = la_op(1, a, 5, 0);
         if (n == 0) { return 0; }
         la_op(2, 0, 0, 0);
-        let cp = sl_la_charpoly_err(a, "_l", 5);
+        let evar = sl_la_pick_eig_var(a);
+        let cp = sl_la_charpoly_err(a, evar, 5);
         if (cp == 0) { return 0; }
-        let eigs = sl_la_distinct_eigs(a, 5, cp);
+        let eigs = sl_la_distinct_eigs(a, 5, cp, evar);
         if (eigs == 0) { return 0; }
         let cnt = la_op(15, 4, eigs, 0);
         la_op(15, 1, 0, 0);
+        let used_mult = 0;
         let i = 1;
         while (i <= cnt) {
             let lam = la_op(15, 5, eigs, i);
-            let mult = sl_la_alg_mult(cp, n, lam);
+            let max_m = n - used_mult - (cnt - i);
+            if (max_m < 1) { max_m = 1; }
+            let mult = 1;
+            if (cnt == n) {
+                mult = 1;
+            } else {
+                let gap = 0;
+                let jg = 1;
+                while (jg <= cnt) {
+                    if (jg != i) {
+                        let dg = la_op(23, 4, mkadd(lam, mkneg(la_op(15, 5, eigs, jg))), 0);
+                        if (dg > gap) { gap = dg; }
+                    }
+                    jg = jg + 1;
+                }
+                if (gap <= 0) {
+                    let lm_abs = la_op(23, 4, lam, 0);
+                    if (lm_abs > 0) { gap = lm_abs; } else { gap = 1; }
+                }
+                mult = sl_la_alg_mult(cp, n, lam, evar, gap, max_m);
+            }
+            used_mult = used_mult + mult;
             la_op(1, a, 5, 0);
             let nlam = mkneg(lam);
             let di = 1;
@@ -533,6 +600,9 @@ fn linalg_main(op, a, b) {
                 vecs = sl_la_nullspace_num(n);
             } else {
                 vecs = sl_la_nullspace_cur(n, n);
+                if (la_op(15, 4, vecs, 0) == 0 && la_op(23, 4, lam, 0) >= 0) {
+                    vecs = sl_la_nullspace_num(n);
+                }
             }
             la_op(2, 0, 0, 0);
             la_op(15, 1, 0, 0);

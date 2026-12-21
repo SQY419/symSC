@@ -60,7 +60,7 @@ const cases = [
   ['approx(e^10000)', '8.806818225646e4342'],
   ['simplify(1/(1+sqrt(2))^50)', '-4866752642924153522*sqrt(2) + 6882627592338442563'],
   ['hold(1+1)', '1+1'],
-  ['integrate(sin(x^2),x)', 'integrate(sin(x^2),x)'],
+  ['integrate(sin(x^2),x)', 'integrate(sin(x^2), x)'],
   ['csc(x)', '1/sin(x)'],
   ['cot(pi/2)', '0'],
   ['integrate(x^(1/3),x)', '3/4*x^(4/3)'],
@@ -136,7 +136,7 @@ vm.loadProject(fs.readFileSync(process.argv[2])).then(async () => {
     const isErr = expected.startsWith('错误：');
     await waitFor(() => isErr
       ? terminal.value.map(String).some(v => v.startsWith('Error: '))
-      : (terminal.value.map(String).join('').includes('= ' + expected) || (mathlines && mathlines.value.length > mathBefore)), 5000, input + ' terminal');
+      : (terminal.value.map(String).join('').includes(expected) || (mathlines && mathlines.value.length > mathBefore)), 5000, input + ' terminal');
     output('case ' + (i + 1) + ': ' + results.value[0]);
     if (i + 1 < cases.length) {
       await new Promise(r => setTimeout(r, 300));

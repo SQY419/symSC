@@ -135,36 +135,6 @@ nowarp proc u_prim off, len {
     }
 }
 
-nowarp proc u_add a, alen, b, blen {
-    local n = $alen;
-    if $blen > n { n = $blen; }
-    p_new n;
-    local i = 0;
-    until i >= n {
-        local x = 0;
-        local y = 0;
-        if i < $alen { x = POOL[$a + i]; }
-        if i < $blen { y = POOL[$b + i]; }
-        POOL[RES + i] = x + y;
-        i++;
-    }
-}
-
-nowarp proc u_sub a, alen, b, blen {
-    local n = $alen;
-    if $blen > n { n = $blen; }
-    p_new n;
-    local i = 0;
-    until i >= n {
-        local x = 0;
-        local y = 0;
-        if i < $alen { x = POOL[$a + i]; }
-        if i < $blen { y = POOL[$b + i]; }
-        POOL[RES + i] = x - y;
-        i++;
-    }
-}
-
 nowarp proc u_scale a, alen, k {
     p_new $alen;
     local i = 0;
@@ -389,41 +359,6 @@ nowarp proc u_exact_div a, alen, b, blen {
     }
 }
 
-nowarp proc u_prem a, alen, b, blen {
-    local na = u_trim($a, $alen);
-    local nb = u_trim($b, $blen);
-    u_copy $a, na;
-    RRES = RES;
-    RRESLEN = na;
-    if nb == 0 {
-        DIVOK = 0;
-    } else {
-        local dr = na - 1;
-        until dr < nb - 1 {
-            GUARD++;
-            if GUARD > 200000 { mf_fail "因式分解规模超限"; dr = -1; }
-            if dr < 0 { dr = -1; } else {
-                local lc = POOL[$b + nb - 1];
-                local lr = POOL[RRES + dr];
-                local sh = dr - (nb - 1);
-                local j = 0;
-                # R = lc*R - lr*x^sh*B
-                until j > dr {
-                    POOL[RRES + j] = POOL[RRES + j] * lc;
-                    j++;
-                }
-                j = 0;
-                until j >= nb {
-                    POOL[RRES + sh + j] = POOL[RRES + sh + j] - lr * POOL[$b + j];
-                    j++;
-                }
-                dr = u_trim(RRES, dr + 1) - 1;
-            }
-        }
-        RRESLEN = u_trim(RRES, na);
-    }
-}
-
 func ipow(a, e) {
     local r = 1;
     local i = 0;
@@ -618,172 +553,50 @@ func inv_mod(a, p) {
     return modp(t, $p);
 }
 
-nowarp proc u_mod_rem a, alen, b, blen, p {
-    local na = u_trim($a, $alen);
-    local nb = u_trim($b, $blen);
-    u_copy $a, na;
-    local i = 0;
-    until i >= na {
-        POOL[RES + i] = modp(POOL[RES + i], $p);
-        i++;
-    }
-    RRES = RES;
-    RRESLEN = na;
-    if nb == 0 {
-        DIVOK = 0;
+var MF_A3 = 0;
+var MF_A4 = 0;
+var MF_A5 = 0;
+var MF_A6 = 0;
+var MF_A7 = 0;
+
+proc mf_vm sub, a, b {
+    if MF_ERR != "" { return 0; }
+    local se = err;
+    local dmy = vm_alg_run(58, $sub, $a, $b);
+    if MF_ERR != "" {
+        set_err MF_ERR;
+    } elif ("#" & err) == "#表达式过大" {
+        err = "";
+        mf_fail "因式分解规模超限";
     } else {
-        local dr = u_trim(RRES, na) - 1;
-        until dr < nb - 1 {
-            GUARD++;
-            if GUARD > 200000 { mf_fail "因式分解规模超限"; dr = -1; }
-            if dr < 0 { dr = -1; } else {
-                local lead = POOL[RRES + dr];
-                local invb = inv_mod(POOL[$b + nb - 1], $p);
-                local qq = modp(lead * invb, $p);
-                local sh = dr - (nb - 1);
-                local j = 0;
-                until j >= nb {
-                    POOL[RRES + sh + j] = modp(POOL[RRES + sh + j] - qq * POOL[$b + j], $p);
-                    j++;
-                }
-                dr = u_trim(RRES, dr + 1) - 1;
-            }
-        }
-        RRESLEN = u_trim(RRES, na);
+        err = se;
     }
 }
 
-nowarp proc u_mod_div a, alen, b, blen, p {
-    local na = u_trim($a, $alen);
-    local nb = u_trim($b, $blen);
-    u_copy $a, na;
-    local ro = RES;
-    local i = 0;
-    until i >= na {
-        POOL[ro + i] = modp(POOL[ro + i], $p);
-        i++;
-    }
-    local nq = na - nb + 1;
-    if nq < 0 { nq = 0; }
-    p_new nq;
-    QRES = RES;
-    QRESLEN = nq;
-    RRES = ro;
-    RRESLEN = na;
-    local dr = u_trim(RRES, na) - 1;
-    until dr < nb - 1 {
-        GUARD++;
-        if GUARD > 200000 { mf_fail "因式分解规模超限"; dr = -1; }
-        if dr < 0 { dr = -1; } else {
-            local lead = POOL[RRES + dr];
-            local invb = inv_mod(POOL[$b + nb - 1], $p);
-            local qq = modp(lead * invb, $p);
-            local sh = dr - (nb - 1);
-            POOL[QRES + sh] = qq;
-            local j = 0;
-            until j >= nb {
-                POOL[RRES + sh + j] = modp(POOL[RRES + sh + j] - qq * POOL[$b + j], $p);
-                j++;
-            }
-            dr = u_trim(RRES, dr + 1) - 1;
-        }
-    }
-    RRESLEN = u_trim(RRES, na);
+nowarp proc u_mod_rem a, alen, b, blen, p {
+    MF_A3 = $b; MF_A4 = $blen; MF_A5 = $p;
+    mf_vm 1, $a, $alen;
 }
 
 nowarp proc u_mod_mul a, alen, b, blen, m, mlen, p {
-    local n = $alen + $blen - 1;
-    if n <= 0 { n = 0; }
-    p_new n;
-    local base = RES;
-    local i = 0;
-    until i >= $alen {
-        local j = 0;
-        until j >= $blen {
-            local idx = base + i + j;
-            POOL[idx] = modp(POOL[idx] + POOL[$a + i] * POOL[$b + j], $p);
-            j++;
-        }
-        i++;
-    }
-    u_mod_rem base, n, $m, $mlen, $p;
-}
-
-nowarp proc u_mod_pow a, alen, e, m, mlen, p {
-    local bo = 0;
-    local bl = 0;
-    local ro = 0;
-    local rl = 0;
-    u_copy $a, $alen;
-    bo = RES;
-    bl = RESLEN;
-    p_new 1;
-    POOL[RES] = 1;
-    ro = RES;
-    rl = 1;
-    local ee = $e;
-    until ee <= 0 {
-        if ee % 2 == 1 {
-            u_mod_mul ro, rl, bo, bl, $m, $mlen, $p;
-            ro = RRES;
-            rl = RRESLEN;
-        }
-        ee = floor(ee / 2);
-        if ee > 0 {
-            u_mod_mul bo, bl, bo, bl, $m, $mlen, $p;
-            bo = RRES;
-            bl = RRESLEN;
-        }
-    }
-    u_copy ro, rl;
+    MF_A3 = $b; MF_A4 = $blen; MF_A5 = $m; MF_A6 = $mlen; MF_A7 = $p;
+    mf_vm 3, $a, $alen;
 }
 
 nowarp proc u_mod_gcd a, alen, b, blen, p {
-    u_copy $a, $alen;
-    local ao = RES;
-    local ii = 0;
-    until ii >= RESLEN { POOL[ao + ii] = modp(POOL[ao + ii], $p); ii++; }
-    local al = u_trim(ao, RESLEN);
-    u_copy $b, $blen;
-    local bo = RES;
-    ii = 0;
-    until ii >= RESLEN { POOL[bo + ii] = modp(POOL[bo + ii], $p); ii++; }
-    local bl = u_trim(bo, RESLEN);
-    until bl == 0 {
-        GUARD++;
-        if GUARD > 200000 { mf_fail "因式分解规模超限"; bl = 0; }
-        u_mod_rem ao, al, bo, bl, $p;
-        ao = bo;
-        al = bl;
-        bo = RRES;
-        bl = RRESLEN;
-    }
-    if al > 0 {
-        local lead = POOL[ao + al - 1];
-        local inv = inv_mod(lead, $p);
-        local i = 0;
-        until i >= al {
-            POOL[ao + i] = modp(POOL[ao + i] * inv, $p);
-            i++;
-        }
-    }
-    u_copy ao, al;
+    MF_A3 = $b; MF_A4 = $blen; MF_A5 = $p;
+    mf_vm 5, $a, $alen;
 }
-
 
 # ------------------------------------------------------------
 # Berlekamp factorization over F_p
 # ------------------------------------------------------------
 
-list QMAT = [];
 list MAT = [];
 list PCOL = [];
 list BASIS_OFF = [];
 list BASIS_LEN = [];
 var BR = 0;
-var XPOFF = 0;
-var XPLEN = 0;
-var SEED = 1;
 var GUARD = 0;
 var JOBGUARD = 0;
 var S1OFF = 0;
@@ -792,186 +605,13 @@ var S2OFF = 0;
 var S2LEN = 0;
 
 nowarp proc berlekamp_basis f, flen, p {
-    local n = u_trim($f, $flen) - 1;
-    BR = 0;
-    delete BASIS_OFF;
-    delete BASIS_LEN;
-    if n <= 0 { BR = 0; } else {
-        # xp = x^p mod f
-        p_new 2;
-        POOL[RES] = 0;
-        POOL[RES + 1] = 1;
-        u_mod_pow RES, 2, $p, $f, $flen, $p;
-        XPOFF = RES;
-        XPLEN = RESLEN;
-        # Q columns: x^(j*p) mod f
-        delete QMAT;
-        local i = 0;
-        until i >= n * n {
-            add 0 to QMAT;
-            i++;
-        }
-        p_new 1;
-        POOL[RES] = 1;
-        local cur = RES;
-        local curlen = 1;
-        local j = 0;
-        until j >= n {
-            i = 0;
-            until i >= n {
-                local v = 0;
-                if i < curlen { v = POOL[cur + i]; }
-                QMAT[i * n + j + 1] = modp(v, $p);
-                i++;
-            }
-            u_mod_mul cur, curlen, XPOFF, XPLEN, $f, $flen, $p;
-            cur = RRES;
-            curlen = RRESLEN;
-            j++;
-        }
-        # RREF of Q - I
-        delete MAT;
-        i = 0;
-        until i >= n * n {
-            add QMAT[i + 1] to MAT;
-            i++;
-        }
-        i = 0;
-        until i >= n { MAT[i * n + i + 1] = modp(MAT[i * n + i + 1] - 1, $p); i++; }
-        delete PCOL;
-        local rank = 0;
-        local col = 0;
-        until col >= n {
-            local pr = rank;
-            local found = 0;
-            until pr >= n {
-                if MAT[pr * n + col + 1] != 0 { found = 1; pr = n; } else { pr++; }
-            }
-            if found == 1 {
-                pr = rank;
-                until pr >= n {
-                    if MAT[pr * n + col + 1] != 0 { pr = n; } else { pr++; }
-                }
-                pr = rank;
-                # locate pivot row again (pr was overwritten); re-scan
-                local prow = rank;
-                until prow >= n {
-                    if MAT[prow * n + col + 1] != 0 { prow = n; } else { prow++; }
-                }
-                prow = n;
-                local rr = rank;
-                until rr >= n {
-                    if MAT[rr * n + col + 1] != 0 { prow = rr; rr = n; } else { rr++; }
-                }
-                if prow != rank {
-                    local c = 0;
-                    until c >= n {
-                        local tmp = MAT[rank * n + c + 1];
-                        MAT[rank * n + c + 1] = MAT[prow * n + c + 1];
-                        MAT[prow * n + c + 1] = tmp;
-                        c++;
-                    }
-                }
-                local inv = inv_mod(MAT[rank * n + col + 1], $p);
-                local c2 = 0;
-                until c2 >= n {
-                    MAT[rank * n + c2 + 1] = modp(MAT[rank * n + c2 + 1] * inv, $p);
-                    c2++;
-                }
-                local r2 = 0;
-                until r2 >= n {
-                    if r2 != rank {
-                        local factor = MAT[r2 * n + col + 1];
-                        if factor != 0 {
-                            c2 = 0;
-                            until c2 >= n {
-                                MAT[r2 * n + c2 + 1] = modp(MAT[r2 * n + c2 + 1] - factor * MAT[rank * n + c2 + 1], $p);
-                                c2++;
-                            }
-                        }
-                    }
-                    r2++;
-                }
-                add col to PCOL;
-                rank++;
-            }
-            col++;
-        }
-        BR = n - rank;
-        # nullspace basis vectors
-        col = 0;
-        until col >= n {
-            local ispiv = 0;
-            local q = 1;
-            until q > length(PCOL) {
-                if PCOL[q] == col { ispiv = 1; q = length(PCOL) + 1; } else { q++; }
-            }
-            if ispiv == 0 {
-                p_new n;
-                local vo = RES;
-                POOL[vo + col] = 1;
-                local r3 = 0;
-                until r3 >= rank {
-                    POOL[vo + PCOL[r3 + 1]] = modp(0 - MAT[r3 * n + col + 1], $p);
-                    r3++;
-                }
-                add vo to BASIS_OFF;
-                add n to BASIS_LEN;
-            }
-            col++;
-        }
-    }
+    MF_A3 = $p;
+    mf_vm 7, $f, $flen;
 }
 
 nowarp proc berlekamp_split f, flen, p {
-    local n = u_trim($f, $flen) - 1;
-    S1LEN = 0;
-    S2LEN = 0;
-    local attempt = 1;
-    until attempt > 40 {
-        SEED = attempt * 7919 + 17;
-        p_new n;
-        local ao = RES;
-        local k = 1;
-        until k > BR {
-            SEED = (SEED * 1103515245 + 12345) % 1000003;
-            local c = SEED % $p;
-            if attempt == 1 and k == 1 { c = 1; }
-            if c != 0 {
-                local i = 0;
-                until i >= n {
-                    POOL[ao + i] = modp(POOL[ao + i] + c * POOL[BASIS_OFF[k] + i], $p);
-                    i++;
-                }
-            }
-            k++;
-        }
-        local s = 0;
-        until s >= $p {
-            p_new n;
-            local aso = RES;
-            local i2 = 0;
-            until i2 >= n {
-                POOL[aso + i2] = POOL[ao + i2];
-                i2++;
-            }
-            POOL[aso] = modp(POOL[aso] - s, $p);
-            u_mod_gcd $f, $flen, aso, n, $p;
-            local gl = RESLEN;
-            if gl > 1 and gl < n + 1 {
-                S1OFF = RES;
-                S1LEN = gl;
-                u_mod_div $f, $flen, S1OFF, S1LEN, $p;
-                S2OFF = QRES;
-                S2LEN = QRESLEN;
-                attempt = 41;
-                s = $p;
-            } else {
-                s++;
-            }
-        }
-        attempt++;
-    }
+    MF_A3 = $p;
+    mf_vm 8, $f, $flen;
 }
 
 
@@ -1047,54 +687,8 @@ nowarp proc u_mul_p a, alen, b, blen, p {
 }
 
 nowarp proc u_mod_inv a, alen, b, blen, p {
-    u_copy $b, $blen;
-    local r0 = RES;
-    local r0l = RESLEN;
-    p_new 0;
-    local t0 = RES;
-    local t0l = 0;
-    u_mod_rem $a, $alen, $b, $blen, $p;
-    local r1 = RRES;
-    local r1l = RRESLEN;
-    p_new 1;
-    POOL[RES] = 1;
-    local t1 = RES;
-    local t1l = 1;
-    until r1l == 0 {
-        GUARD++;
-        if GUARD > 200000 { mf_fail "因式分解规模超限"; r1l = 0; }
-        u_mod_div r0, r0l, r1, r1l, $p;
-        local q = QRES;
-        local ql = QRESLEN;
-        local r2 = RRES;
-        local r2l = RRESLEN;
-        u_mul_p q, ql, t1, t1l, $p;
-        local qt = RES;
-        local qtl = RESLEN;
-        u_sub t0, t0l, qt, qtl;
-        local t2 = RES;
-        local t2l = RESLEN;
-        local ii = 0;
-        until ii >= t2l {
-            POOL[t2 + ii] = modp(POOL[t2 + ii], $p);
-            ii++;
-        }
-        t2l = u_trim(t2, t2l);
-        r0 = r1; r0l = r1l;
-        r1 = r2; r1l = r2l;
-        t0 = t1; t0l = t1l;
-        t1 = t2; t1l = t2l;
-    }
-    # r0 is a nonzero constant; normalise t0 by it
-    local lead = POOL[r0];
-    local inv = inv_mod(lead, $p);
-    local i2 = 0;
-    until i2 >= t0l {
-        POOL[t0 + i2] = modp(POOL[t0 + i2] * inv, $p);
-        i2++;
-    }
-    RES = t0;
-    RESLEN = u_trim(t0, t0l);
+    MF_A3 = $b; MF_A4 = $blen; MF_A5 = $p;
+    mf_vm 6, $a, $alen;
 }
 
 nowarp proc u_mul_mod_int a, alen, b, blen, m {
@@ -1773,54 +1367,8 @@ func dense_tdeg_at(idx, b, nv) {
     return s;
 }
 
-nowarp proc dense_find_lead off, len, b, nv {
-    LEADIDX = -1;
-    local best = -1;
-    local i = 0;
-    until i >= $len {
-        if POOL[$off + i] != 0 {
-            local td = dense_tdeg_at(i, $b, $nv);
-            if td > best { best = td; LEADIDX = i; }
-            elif td == best and (LEADIDX < 0 or i < LEADIDX) { LEADIDX = i; }
-        }
-        i++;
-    }
-}
-
 nowarp proc dense_normalize off, len {
-    local i = 0;
-    local g = 0;
-    until i >= $len {
-        local c = POOL[$off + i];
-        if c < 0 { c = 0 - c; }
-        until c == 0 {
-            local t = g % c;
-            g = c;
-            c = t;
-        }
-        i++;
-    }
-    if g == 0 {
-        DCONTENT = 0;
-    } else {
-        dense_find_lead $off, $len, PBASE, NV;
-        if POOL[$off + LEADIDX] < 0 { g = 0 - g; }
-        DCONTENT = g;
-        i = 0;
-        until i >= $len {
-            POOL[$off + i] = POOL[$off + i] / g;
-            i++;
-        }
-    }
-}
-
-nowarp proc dense_copy off, len {
-    p_new $len;
-    local i = 0;
-    until i >= $len {
-        POOL[RES + i] = POOL[$off + i];
-        i++;
-    }
+    mf_vm 10, $off, $len;
 }
 
 nowarp proc dense_is_const off, len, b, nv {
@@ -1833,98 +1381,7 @@ nowarp proc dense_is_const off, len, b, nv {
 }
 
 nowarp proc mv_div aoff, goff {
-    GUARD = 0;
-    p_new SIZE;
-    local R = RES;
-    p_new SIZE;
-    local Qp = RES;
-    local i = 0;
-    until i >= SIZE {
-        POOL[R + i] = POOL[$aoff + i];
-        i++;
-    }
-    dense_find_lead $goff, SIZE, PBASE, NV;
-    local glead = LEADIDX;
-    local gv = POOL[$goff + glead];
-    MDIVOK = 0;
-    local running = 1;
-    until running == 0 {
-        GUARD++;
-        if GUARD > 200000 { mf_fail "因式分解规模超限"; running = 0; }
-        dense_find_lead R, SIZE, PBASE, NV;
-        if LEADIDX < 0 {
-            running = 0;
-            MDIVOK = 1;
-        } else {
-            local ridx = LEADIDX;
-            local ok = 1;
-            local rd = ridx;
-            local gd = glead;
-            local shift = 0;
-            local p = 1;
-            local k = 0;
-            until k >= NV {
-                local rdig = rd % PBASE;
-                local gdig = gd % PBASE;
-                if rdig < gdig { ok = 0; k = NV; } else {
-                    shift += (rdig - gdig) * p;
-                    p = p * PBASE;
-                    rd = floor(rd / PBASE);
-                    gd = floor(gd / PBASE);
-                    k++;
-                }
-            }
-            if ok == 0 {
-                running = 0;
-                MDIVOK = 0;
-            } else {
-                local rc = POOL[R + ridx];
-                if rc % gv != 0 {
-                    running = 0;
-                    MDIVOK = 0;
-                } else {
-                    local qc = rc / gv;
-                    POOL[Qp + shift] = POOL[Qp + shift] + qc;
-                    local t = 0;
-                    until t >= SIZE or running == 0 {
-                        if POOL[$goff + t] != 0 {
-                            local dst = t + shift;
-                            if dst >= SIZE {
-                                MDIVOK = 0;
-                                running = 0;
-                            } else {
-                                local td = t;
-                                local sd = shift;
-                                local k2 = 0;
-                                local carry_ok = 1;
-                                until k2 >= NV {
-                                    local tdig = td % PBASE;
-                                    local sdig = sd % PBASE;
-                                    if tdig + sdig >= PBASE {
-                                        carry_ok = 0;
-                                        k2 = NV;
-                                    } else {
-                                        td = floor(td / PBASE);
-                                        sd = floor(sd / PBASE);
-                                        k2++;
-                                    }
-                                }
-                                if carry_ok == 0 {
-                                    MDIVOK = 0;
-                                    running = 0;
-                                } else {
-                                    POOL[R + dst] = POOL[R + dst] - qc * POOL[$goff + t];
-                                }
-                            }
-                        }
-                        t++;
-                    }
-                }
-            }
-        }
-    }
-    QOFF = Qp;
-    QLEN = SIZE;
+    mf_vm 11, $aoff, $goff;
 }
 
 nowarp proc dense_from_univ uoff, ulen {
@@ -2101,7 +1558,7 @@ nowarp proc mf_build_dense p {
     delete MF_MONO_EXP;
     delete KEEP;
     NV = pv_count;
-    if NV > 6 {
+    if NV > 16 {
         mf_fail "因式分解规模超限";
         return 0;
     }
@@ -2207,7 +1664,6 @@ nowarp proc mf_build_dense p {
         i++;
     }
     t = 1;
-    local maxcode = 0;
     until t > pt_count {
         if pt_poly[t] == $p and pt_n[t] != 0 {
             local code = 0;
@@ -2224,7 +1680,6 @@ nowarp proc mf_build_dense p {
                 pw = pw * b;
                 k++;
             }
-            if code > maxcode { maxcode = code; }
             local num = pt_n[t] * (L / pt_d[t]);
             if abs(num) > MAX_SAFE {
                 mf_fail "因式分解规模超限";
@@ -2238,12 +1693,6 @@ nowarp proc mf_build_dense p {
             }
         }
         t++;
-    }
-    # Kronecker images above this degree make the univariate engine both slow
-    # and numerically unsafe; fail before Berlekamp instead of hanging.
-    if maxcode > 100 {
-        mf_fail "因式分解规模超限";
-        return 0;
     }
 }
 
@@ -2432,7 +1881,10 @@ func mf_factor_inner(e, vname, has_var, saved_max_safe) {
     poly_from_ast $e;
     local p = poly_from_ast;
     if poly_ok == false {
-        if err == "" { set_err "因式分解只支持多项式"; }
+        if err == "" {
+            if poly_big_overflow { set_err "因式分解规模超限"; }
+            else { set_err "因式分解只支持多项式"; }
+        }
         return 0;
     }
     if err != "" {

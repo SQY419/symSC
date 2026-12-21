@@ -2,7 +2,6 @@
 
 list big_l1;
 list big_l2;
-list big_l3;
 var bs1 = 1;
 var bs2 = 1;
 var bi_q = "0";
@@ -48,24 +47,6 @@ proc bi_load2 s {
     }
 }
 
-proc bi_trim3 {
-    until length(big_l3) <= 1 or big_l3[length(big_l3)] != 0 {
-        local lidx = length(big_l3);
-        delete big_l3[lidx];
-    }
-}
-
-proc bi_save3 {
-    bi_trim3;
-    local s = "";
-    local i = length(big_l3);
-    until i < 1 {
-        s = s & big_l3[i];
-        i--;
-    }
-    bi_save3 = bi_norm(s);
-}
-
 proc bi_cmp_abs12 {
     if length(big_l1) > length(big_l2) { bi_cmp_abs12 = 1; }
     elif length(big_l1) < length(big_l2) { bi_cmp_abs12 = -1; }
@@ -81,109 +62,6 @@ proc bi_cmp_abs12 {
     }
 }
 
-proc bi_add_abs12 {
-    delete big_l3;
-    local carry = 0;
-    local i = 1;
-    until i > length(big_l1) and i > length(big_l2) and carry == 0 {
-        local x = 0;
-        local y = 0;
-        if i <= length(big_l1) { x = big_l1[i]; }
-        if i <= length(big_l2) { y = big_l2[i]; }
-        local z = x + y + carry;
-        add z % 10 to big_l3;
-        carry = floor(z / 10);
-        i++;
-    }
-    if length(big_l3) == 0 { add 0 to big_l3; }
-}
-
-proc bi_sub_abs12 {
-    delete big_l3;
-    local borrow = 0;
-    local i = 1;
-    until i > length(big_l1) {
-        local x = big_l1[i];
-        local y = 0;
-        if i <= length(big_l2) { y = big_l2[i]; }
-        local z = x - y - borrow;
-        if z < 0 { z += 10; borrow = 1; } else { borrow = 0; }
-        add z to big_l3;
-        i++;
-    }
-    if length(big_l3) == 0 { add 0 to big_l3; }
-}
-
-# |l2| - |l1| for the sign-mismatch case where the second operand is larger.
-proc bi_sub_abs21 {
-    delete big_l3;
-    local borrow = 0;
-    local i = 1;
-    until i > length(big_l2) {
-        local x = big_l2[i];
-        local y = 0;
-        if i <= length(big_l1) { y = big_l1[i]; }
-        local z = x - y - borrow;
-        if z < 0 { z += 10; borrow = 1; } else { borrow = 0; }
-        add z to big_l3;
-        i++;
-    }
-    if length(big_l3) == 0 { add 0 to big_l3; }
-}
-
-proc bi_mul_abs12 {
-    delete big_l3;
-    local i = 1;
-    until i > length(big_l1) + length(big_l2) {
-        add 0 to big_l3;
-        i++;
-    }
-    i = 1;
-    until i > length(big_l1) {
-        local j = 1;
-        until j > length(big_l2) {
-            local p = i + j - 1;
-            big_l3[p] = big_l3[p] + big_l1[i] * big_l2[j];
-            j++;
-        }
-        i++;
-    }
-    local carry = 0;
-    i = 1;
-    until i > length(big_l3) {
-        local z = big_l3[i] + carry;
-        big_l3[i] = z % 10;
-        carry = floor(z / 10);
-        i++;
-    }
-    until carry == 0 {
-        add carry % 10 to big_l3;
-        carry = floor(carry / 10);
-    }
-    if length(big_l3) == 0 { add 0 to big_l3; }
-}
-
-proc bi_add_dec a, b {
-    bi_load1 $a;
-    bi_load2 $b;
-    if bs1 == bs2 {
-        bi_add_abs12;
-        bi_save3;
-        if bs1 < 0 and bi_save3 != "0" { bi_add_dec = "-" & bi_save3; }
-        else { bi_add_dec = bi_save3; }
-    } else {
-        bi_cmp_abs12;
-        if bi_cmp_abs12 == 0 { bi_add_dec = "0"; }
-        elif bi_cmp_abs12 > 0 {
-            bi_sub_abs12; bi_save3;
-            if bs1 < 0 { bi_add_dec = "-" & bi_save3; } else { bi_add_dec = bi_save3; }
-        } else {
-            bi_sub_abs21; bi_save3;
-            if bs2 < 0 { bi_add_dec = "-" & bi_save3; } else { bi_add_dec = bi_save3; }
-        }
-    }
-}
-
 proc bi_neg_str a {
     local t = bi_norm($a);
     if t == "0" { bi_neg_str = "0"; }
@@ -191,23 +69,6 @@ proc bi_neg_str a {
     else { bi_neg_str = "-" & t; }
 }
 
-proc bi_sub_dec a, b {
-    bi_neg_str $b;
-    bi_add_dec $a, bi_neg_str;
-    bi_sub_dec = bi_add_dec;
-}
-
-proc bi_mul_dec a, b {
-    bi_load1 $a;
-    bi_load2 $b;
-    bi_mul_abs12;
-    bi_save3;
-    if (bs1 * bs2 < 0) and bi_save3 != "0" { bi_mul_dec = "-" & bi_save3; }
-    else { bi_mul_dec = bi_save3; }
-}
-
-list bd_rem;
-list bd_q;
 var bi_div_q = "0";
 var bi_div_r = "0";
 var stop_loop = false;
@@ -215,7 +76,6 @@ var done_div = false;
 var q_break = false;
 var q_loop_done = false;
 var break_until = false;
-var until_break = false;
 
 var bi_a = "0";
 var bi_b = "0";
@@ -570,43 +430,6 @@ proc bi_div_fast {
 proc bi_div_long {
     bi_div_fast;
 }
-
-# Kept for reference/fallback: digit-at-a-time long division.
-proc bi_div_long_slow {
-    local aa = bi_norm(bi_a);
-    local bb = bi_norm(bi_b);
-    if length(bb) > 0 and bb[1] == "-" { bb = substr(bb, 2, length(bb)); }
-    if length(aa) > 0 and aa[1] == "-" { aa = substr(aa, 2, length(aa)); }
-    if bb == "0" {
-        set_err "除数为零";
-        bi_div_q = "0";
-        bi_div_r = "0";
-        return 0;
-    }
-    local rem = "0";
-    local qs = "";
-    local i = 1;
-    until i > length(aa) {
-        if rem == "0" { rem = aa[i]; } else { rem = rem & aa[i]; }
-        local q = 0;
-        local going = true;
-        until going == false {
-            bi_cmp_abs_str rem, bb;
-            if bi_cmp_abs_str < 0 { going = false; }
-            else {
-                bi_sub_dec rem, bb;
-                rem = bi_sub_dec;
-                q++;
-            }
-        }
-        if not (qs == "" and q == 0) { qs = qs & q; }
-        i++;
-    }
-    if qs == "" { qs = "0"; }
-    bi_div_q = bi_norm(qs);
-    bi_div_r = bi_norm(rem);
-}
-
 
 proc bi_div_str a, b {
     bi_a = $a;

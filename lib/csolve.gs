@@ -371,19 +371,48 @@ func csolve_poly_node(e, v) {
 proc csolve_build_node etext, vtext {
     csolve_build_node = 0;
     solve_reset;
-    solve_parse_equations $etext;
+    local et0 = strip_outer_parens($etext);
+    local el0 = length(et0);
+    if el0 >= 2 and ((et0[1] == "{" and et0[el0] == "}") or (et0[1] == "[" and et0[el0] == "]")) and find_close(et0, 1) == el0 {
+        set_err "csolve 只支持单个方程";
+        return 0;
+    }
+    local bcnt = 0;
+    if trim($vtext) != "" {
+        solve_parse_var_list $vtext;
+        if err != "" { return 0; }
+        if solve_nvars != 1 {
+            set_err "solve 的变量无效";
+            return 0;
+        }
+        bound_push solve_vars[1];
+        bcnt = 1;
+        solve_parse_equations $etext;
+    } else {
+        solve_parse_equations $etext;
+        if err == "" and solve_mode == 1 {
+            solve_infer_one_var;
+            if err == "" and solve_nvars == 1 {
+                bound_push solve_vars[1];
+                bcnt = 1;
+                if as_find_raw(solve_vars[1]) > 0 {
+                    solve_parse_equations $etext;
+                }
+            }
+        }
+    }
     if err != "" {
         csolve_build_node = 0;
     } elif solve_mode != 1 {
         set_err "csolve 只支持单个方程";
-    } else {
-        if trim($vtext) != "" {
-            solve_parse_var_list $vtext;
-        } else {
-            solve_infer_one_var;
+    } elif solve_neq == 1 and solve_nvars == 1 {
+        local cr = csolve_poly_node(solve_eqs[1], solve_vars[1]);
+        if err == "" and cr != 0 {
+            cr = solve_filter_raw_dens(cr);
         }
-        if err == "" and solve_neq == 1 and solve_nvars == 1 {
-            csolve_build_node = csolve_poly_node(solve_eqs[1], solve_vars[1]);
-        }
+        csolve_build_node = cr;
+    }
+    repeat bcnt {
+        bound_pop;
     }
 }

@@ -16,6 +16,17 @@ list gb_p_len;
 list gb_p_alive;
 list gb_tm;
 list gb_tc;
+list gb_exp;
+list gb_mdeg;
+list gb_mhash;
+list gb_mtmp;
+list gb_raw_m;
+list gb_raw_n;
+list gb_raw_d;
+var gb_cur_n = "1";
+var gb_cur_d = "1";
+var gb_lcm_d = "1";
+var gb_cur_pe = 1;
 
 # Working polynomials: W (current), R (remainder), U (merge scratch)
 list gb_wm;
@@ -48,6 +59,10 @@ proc gb_reset {
     delete gb_p_alive;
     delete gb_tm;
     delete gb_tc;
+    delete gb_exp;
+    delete gb_mdeg;
+    delete gb_mhash;
+    delete gb_mtmp;
     delete gb_wm;
     delete gb_wc;
     delete gb_rm;
@@ -144,97 +159,167 @@ func gb_idiv_pos(a, g) {
     return q;
 }
 
-# ---- Packed 4-variable monomials (base 100 per exponent) --------------------
+# ---- Flat fixed-stride monomial pool (16+ variables, 65535+ degrees) ---------
 
-func gb_m_pack(e1, e2, e3, e4) {
-    return (($e1 * 100 + $e2) * 100 + $e3) * 100 + $e4;
+func gb_m_intern() {
+    local deg = 0;
+    local h = 0;
+    local v = 1;
+    until v > gb_nvars {
+        local ev = gb_mtmp[v];
+        if ev > 100000 {
+            gb_trip;
+            return 1;
+        }
+        deg += ev;
+        h = (h * 131 + ev) % 1000000007;
+        v++;
+    }
+    local nm = length(gb_mdeg);
+    local id = 1;
+    until id > nm {
+        if gb_mdeg[id] == deg and gb_mhash[id] == h {
+            local base = (id - 1) * gb_nvars;
+            local eq = 1;
+            v = 1;
+            until v > gb_nvars or eq == 0 {
+                if gb_exp[base + v] != gb_mtmp[v] { eq = 0; }
+                v++;
+            }
+            if eq == 1 { return id; }
+        }
+        id++;
+    }
+    v = 1;
+    until v > gb_nvars {
+        add gb_mtmp[v] to gb_exp;
+        v++;
+    }
+    add deg to gb_mdeg;
+    add h to gb_mhash;
+    return nm + 1;
 }
 
 func gb_m_cmp(m1, m2) {
     if $m1 == $m2 { return 0; }
+    local b1 = ($m1 - 1) * gb_nvars;
+    local b2 = ($m2 - 1) * gb_nvars;
     if gb_order == 1 {
-        if $m1 > $m2 { return 1; }
-        return -1;
+        local v = 1;
+        until v > gb_nvars {
+            local e1 = gb_exp[b1 + v];
+            local e2 = gb_exp[b2 + v];
+            if e1 != e2 {
+                if e1 > e2 { return 1; }
+                return -1;
+            }
+            v++;
+        }
+        return 0;
     }
-    local a4 = $m1 % 100;
-    local t1 = floor($m1 / 100);
-    local a3 = t1 % 100;
-    t1 = floor(t1 / 100);
-    local a2 = t1 % 100;
-    local a1 = floor(t1 / 100);
-    local b4 = $m2 % 100;
-    local t2 = floor($m2 / 100);
-    local b3 = t2 % 100;
-    t2 = floor(t2 / 100);
-    local b2 = t2 % 100;
-    local b1 = floor(t2 / 100);
-    local da = a1 + a2 + a3 + a4;
-    local db = b1 + b2 + b3 + b4;
+    local da = gb_mdeg[$m1];
+    local db = gb_mdeg[$m2];
     if da != db {
         if da > db { return 1; }
         return -1;
     }
     if gb_order == 3 {
-        if $m1 > $m2 { return 1; }
-        return -1;
+        local v = 1;
+        until v > gb_nvars {
+            local e1 = gb_exp[b1 + v];
+            local e2 = gb_exp[b2 + v];
+            if e1 != e2 {
+                if e1 > e2 { return 1; }
+                return -1;
+            }
+            v++;
+        }
+        return 0;
     }
     # grevlex: compare from last variable reversed
-    if a4 != b4 { if a4 < b4 { return 1; } return -1; }
-    if a3 != b3 { if a3 < b3 { return 1; } return -1; }
-    if a2 != b2 { if a2 < b2 { return 1; } return -1; }
-    if a1 < b1 { return 1; }
-    return -1;
+    local v = gb_nvars;
+    until v < 1 {
+        local e1 = gb_exp[b1 + v];
+        local e2 = gb_exp[b2 + v];
+        if e1 != e2 {
+            if e1 < e2 { return 1; }
+            return -1;
+        }
+        v--;
+    }
+    return 0;
 }
 
 func gb_m_div(a, b) {
-    if $b == 0 { return 1; }
-    local a4 = $a % 100; local b4 = $b % 100;
-    if a4 < b4 { return 0; }
-    local t1 = floor($a / 100); local t2 = floor($b / 100);
-    if (t1 % 100) < (t2 % 100) { return 0; }
-    t1 = floor(t1 / 100); t2 = floor(t2 / 100);
-    if (t1 % 100) < (t2 % 100) { return 0; }
-    if floor(t1 / 100) < floor(t2 / 100) { return 0; }
+    if gb_mdeg[$b] == 0 { return 1; }
+    if gb_mdeg[$a] < gb_mdeg[$b] { return 0; }
+    local ba = ($a - 1) * gb_nvars;
+    local bb = ($b - 1) * gb_nvars;
+    local v = 1;
+    until v > gb_nvars {
+        if gb_exp[ba + v] < gb_exp[bb + v] { return 0; }
+        v++;
+    }
     return 1;
 }
 
 func gb_m_coprime(a, b) {
-    if $a == 0 or $b == 0 { return 1; }
-    if ($a % 100) > 0 and ($b % 100) > 0 { return 0; }
-    local t1 = floor($a / 100); local t2 = floor($b / 100);
-    if (t1 % 100) > 0 and (t2 % 100) > 0 { return 0; }
-    t1 = floor(t1 / 100); t2 = floor(t2 / 100);
-    if (t1 % 100) > 0 and (t2 % 100) > 0 { return 0; }
-    if floor(t1 / 100) > 0 and floor(t2 / 100) > 0 { return 0; }
+    if gb_mdeg[$a] == 0 or gb_mdeg[$b] == 0 { return 1; }
+    local ba = ($a - 1) * gb_nvars;
+    local bb = ($b - 1) * gb_nvars;
+    local v = 1;
+    until v > gb_nvars {
+        if gb_exp[ba + v] > 0 and gb_exp[bb + v] > 0 { return 0; }
+        v++;
+    }
     return 1;
 }
 
 func gb_m_lcm(a, b) {
-    local a4 = $a % 100; local b4 = $b % 100;
-    local m4 = a4; if b4 > m4 { m4 = b4; }
-    local t1 = floor($a / 100); local t2 = floor($b / 100);
-    local a3 = t1 % 100; local b3 = t2 % 100;
-    local m3 = a3; if b3 > m3 { m3 = b3; }
-    t1 = floor(t1 / 100); t2 = floor(t2 / 100);
-    local a2 = t1 % 100; local b2 = t2 % 100;
-    local m2 = a2; if b2 > m2 { m2 = b2; }
-    local a1 = floor(t1 / 100); local b1 = floor(t2 / 100);
-    local m1 = a1; if b1 > m1 { m1 = b1; }
-    return gb_m_pack(m1, m2, m3, m4);
+    delete gb_mtmp;
+    local ba = ($a - 1) * gb_nvars;
+    local bb = ($b - 1) * gb_nvars;
+    local v = 1;
+    until v > gb_nvars {
+        local ea = gb_exp[ba + v];
+        local eb = gb_exp[bb + v];
+        if eb > ea { ea = eb; }
+        add ea to gb_mtmp;
+        v++;
+    }
+    return gb_m_intern();
 }
 
 func gb_m_add_safe(a, b) {
-    local a4 = ($a % 100) + ($b % 100);
-    local t1 = floor($a / 100); local t2 = floor($b / 100);
-    local a3 = (t1 % 100) + (t2 % 100);
-    t1 = floor(t1 / 100); t2 = floor(t2 / 100);
-    local a2 = (t1 % 100) + (t2 % 100);
-    local a1 = floor(t1 / 100) + floor(t2 / 100);
-    if a1 >= 100 or a2 >= 100 or a3 >= 100 or a4 >= 100 {
-        gb_trip;
-        return 0;
+    if gb_mdeg[$b] == 0 { return $a; }
+    if gb_mdeg[$a] == 0 { return $b; }
+    delete gb_mtmp;
+    local ba = ($a - 1) * gb_nvars;
+    local bb = ($b - 1) * gb_nvars;
+    local v = 1;
+    until v > gb_nvars {
+        local s = gb_exp[ba + v] + gb_exp[bb + v];
+        if s > 100000 {
+            gb_trip;
+            return 1;
+        }
+        add s to gb_mtmp;
+        v++;
     }
-    return $a + $b;
+    return gb_m_intern();
+}
+
+func gb_m_sub(a, b) {
+    if gb_mdeg[$b] == 0 { return $a; }
+    delete gb_mtmp;
+    local ba = ($a - 1) * gb_nvars;
+    local bb = ($b - 1) * gb_nvars;
+    local v = 1;
+    until v > gb_nvars {
+        add (gb_exp[ba + v] - gb_exp[bb + v]) to gb_mtmp;
+        v++;
+    }
+    return gb_m_intern();
 }
 
 func gb_lm(pid) {
@@ -443,7 +528,7 @@ proc gb_reduce_w skip_id {
             local g = gb_igcd(c1, c2);
             local m1 = gb_idiv_pos(c2, g);
             local m2 = gb_idiv_pos(c1, g);
-            local shift = lm_w - gb_tm[gb_p_start[best]];
+            local shift = gb_m_sub(lm_w, gb_tm[gb_p_start[best]]);
             gb_w_sub_scaled m1, m2, shift, best;
             if gb_err_flag != 0 { return 0; }
             # Scale accumulated remainder R by m1 to stay fraction-free
@@ -485,8 +570,8 @@ func gb_spoly_reduce(p1, p2) {
     local l1 = gb_tm[gb_p_start[$p1]];
     local l2 = gb_tm[gb_p_start[$p2]];
     local lcm_m = gb_m_lcm(l1, l2);
-    local sh1 = lcm_m - l1;
-    local sh2 = lcm_m - l2;
+    local sh1 = gb_m_sub(lcm_m, l1);
+    local sh2 = gb_m_sub(lcm_m, l2);
     local c1 = gb_tc[gb_p_start[$p1]];
     local c2 = gb_tc[gb_p_start[$p2]];
     local g = gb_igcd(c1, c2);
@@ -511,7 +596,7 @@ func gb_spoly_reduce(p1, p2) {
     gb_reduce_w 0;
     if gb_err_flag != 0 { return -1; }
     if length(gb_wm) == 0 { return 0; }
-    if length(gb_wm) == 1 and gb_wm[1] == 0 {
+    if length(gb_wm) == 1 and gb_mdeg[gb_wm[1]] == 0 {
         local _ = gb_push_w();
         return 2;
     }
@@ -531,7 +616,104 @@ func gb_spoly_reduce(p1, p2) {
 
 # ---- Convert AST polynomial into primitive basis entry ----------------------
 
+func gb_find_var(nm) {
+    local unm = norm_ident($nm);
+    local vi = 1;
+    until vi > gb_nvars {
+        if ("#" & gb_vars[vi]) == ("#" & unm) { return vi; }
+        vi++;
+    }
+    return 0;
+}
+
+func gb_finish_load_w() {
+    if length(gb_wm) == 0 { return 0; }
+    # Sort descending by gb_m_cmp (insertion sort, <= 64 terms)
+    local i = 2;
+    until i > length(gb_wm) {
+        local km = gb_wm[i];
+        local kc = gb_wc[i];
+        local j = i - 1;
+        until j < 1 or gb_m_cmp(gb_wm[j], km) >= 0 {
+            gb_wm[j + 1] = gb_wm[j];
+            gb_wc[j + 1] = gb_wc[j];
+            j--;
+        }
+        gb_wm[j + 1] = km;
+        gb_wc[j + 1] = kc;
+        i++;
+    }
+    gb_w_prim;
+    if gb_err_flag != 0 { return -2; }
+    if length(gb_wm) == 1 and gb_mdeg[gb_wm[1]] == 0 {
+        local _ = gb_push_w();
+        return 2;
+    }
+    local _ = gb_push_w();
+    return 1;
+}
+
+func gb_load_ast_big(node) {
+    err = "";
+    local enode = $node;
+    expand_expr enode;
+    if err != "" {
+        if ("#" & err) == "#展开项过多" or ("#" & err) == "#表达式过大" or ("#" & err) == "#指数过大" {
+            err = "";
+            gb_trip;
+            return -2;
+        }
+        err = "";
+        return -1;
+    }
+    if expand_expr != 0 { enode = expand_expr; }
+    delete gb_raw_m;
+    delete gb_raw_n;
+    delete gb_raw_d;
+    gb_lcm_d = "1";
+    local st = vm_alg_run(56, enode, 0, 0);
+    if st <= 0 { return st; }
+    if length(gb_raw_m) == 0 { return 0; }
+    delete gb_wm;
+    delete gb_wc;
+    local ri = 1;
+    until ri > length(gb_raw_m) {
+        local mult = gb_idiv_pos(gb_lcm_d, gb_raw_d[ri]);
+        local c = gb_imul(gb_raw_n[ri], mult);
+        if gb_err_flag != 0 { return -2; }
+        local rm = gb_raw_m[ri];
+        local pos = 0;
+        local wi = 1;
+        until wi > length(gb_wm) or pos > 0 {
+            if gb_wm[wi] == rm { pos = wi; } else { wi++; }
+        }
+        if pos > 0 {
+            bi_add_str gb_wc[pos], c;
+            local sc = bi_norm(bi_add_str);
+            if gb_chk_digits(sc) == 0 { return -2; }
+            gb_wc[pos] = sc;
+        } else {
+            add rm to gb_wm;
+            add c to gb_wc;
+        }
+        ri++;
+    }
+    local wi2 = length(gb_wm);
+    until wi2 < 1 {
+        if gb_wc[wi2] == "0" {
+            delete gb_wm[wi2];
+            delete gb_wc[wi2];
+        }
+        wi2--;
+    }
+    if length(gb_wm) > 64 { gb_trip; return -2; }
+    return gb_finish_load_w();
+}
+
 func gb_load_ast_poly(node) {
+    if arena_has_big {
+        return gb_load_ast_big($node);
+    }
     poly_reset;
     err = "";
     local vi = 1;
@@ -541,7 +723,9 @@ func gb_load_ast_poly(node) {
     }
     poly_from_ast $node;
     if poly_ok == false or err != "" {
+        local was_big = poly_big_overflow;
         err = "";
+        if was_big { return gb_load_ast_big($node); }
         return -1;
     }
     if pv_count > gb_nvars {
@@ -571,17 +755,15 @@ func gb_load_ast_poly(node) {
     t = 1;
     until t > pt_count {
         if pt_poly[t] == pid and pt_n[t] != 0 {
-            local e1 = 0; local e2 = 0; local e3 = 0; local e4 = 0;
+            delete gb_mtmp;
             local base = (t - 1) * pv_count;
-            if gb_nvars >= 1 { e1 = pt_exp[base + 1]; }
-            if gb_nvars >= 2 { e2 = pt_exp[base + 2]; }
-            if gb_nvars >= 3 { e3 = pt_exp[base + 3]; }
-            if gb_nvars >= 4 { e4 = pt_exp[base + 4]; }
-            if e1 >= 100 or e2 >= 100 or e3 >= 100 or e4 >= 100 {
-                gb_trip;
-                return -2;
+            local v = 1;
+            until v > gb_nvars {
+                add pt_exp[base + v] to gb_mtmp;
+                v++;
             }
-            local m = gb_m_pack(e1, e2, e3, e4);
+            local m = gb_m_intern();
+            if gb_err_flag != 0 { return -2; }
             local mult = gb_idiv_pos(lcm_d, pt_d[t] & "");
             local c = gb_imul(pt_n[t] & "", mult);
             if gb_err_flag != 0 { return -2; }
@@ -592,30 +774,7 @@ func gb_load_ast_poly(node) {
         }
         t++;
     }
-    if length(gb_wm) == 0 { return 0; }
-    # Sort descending by gb_m_cmp (insertion sort, <= 64 terms)
-    local i = 2;
-    until i > length(gb_wm) {
-        local km = gb_wm[i];
-        local kc = gb_wc[i];
-        local j = i - 1;
-        until j < 1 or gb_m_cmp(gb_wm[j], km) >= 0 {
-            gb_wm[j + 1] = gb_wm[j];
-            gb_wc[j + 1] = gb_wc[j];
-            j--;
-        }
-        gb_wm[j + 1] = km;
-        gb_wc[j + 1] = kc;
-        i++;
-    }
-    gb_w_prim;
-    if gb_err_flag != 0 { return -2; }
-    if length(gb_wm) == 1 and gb_wm[1] == 0 {
-        local _ = gb_push_w();
-        return 2;
-    }
-    local _ = gb_push_w();
-    return 1;
+    return gb_finish_load_w();
 }
 
 # ---- Build monic rational K.List AST from alive basis -----------------------
@@ -708,6 +867,64 @@ func gb_op(op, a, b) {
         local lc = gb_tc[$b];
         local g = gb_igcd(c_str, lc);
         return gb_coeff_ast(gb_idiv_pos(c_str, g), gb_idiv_pos(lc, g));
+    }
+    if $op == 20 { return gb_exp[(gb_tm[$a] - 1) * gb_nvars + $b]; }
+    if $op == 21 { return gb_mdeg[$a]; }
+    if $op == 22 {
+        if $a == 1 {
+            delete gb_mtmp;
+            local v22 = 1;
+            until v22 > gb_nvars { add 0 to gb_mtmp; v22++; }
+            gb_cur_n = "1";
+            gb_cur_d = "1";
+            gb_cur_pe = 1;
+            return 1;
+        }
+        if $a == 2 {
+            local vi22 = gb_find_var(nd_txt[$b]);
+            if vi22 == 0 { return -1; }
+            gb_mtmp[vi22] = gb_mtmp[vi22] + gb_cur_pe;
+            return 1;
+        }
+        if $a == 3 {
+            if nd_kind[$b] == K.Num {
+                gb_cur_n = gb_imul(gb_cur_n, nd_num[$b] & "");
+                gb_cur_d = gb_imul(gb_cur_d, nd_den[$b] & "");
+            } elif nd_kind[$b] == K.Big {
+                if gb_cur_pe > 0 {
+                    bi_pow_str nd_txt[$b], gb_cur_pe;
+                    gb_cur_n = gb_imul(gb_cur_n, bi_norm(bi_pow_str));
+                } else {
+                    bi_pow_str nd_txt[$b], 0 - gb_cur_pe;
+                    gb_cur_d = gb_imul(gb_cur_d, bi_norm(bi_pow_str));
+                }
+            }
+            if gb_err_flag != 0 or err != "" { err = ""; gb_trip; return -2; }
+            return 1;
+        }
+        if $a == 4 {
+            if gb_cur_n != "0" {
+                if length(gb_raw_m) >= 128 { gb_trip; return -2; }
+                local mid22 = gb_m_intern();
+                if gb_err_flag != 0 { return -2; }
+                local gg22 = gb_igcd(gb_cur_n, gb_cur_d);
+                if gg22 != "1" and gg22 != "0" {
+                    gb_cur_n = gb_idiv_pos(gb_cur_n, gg22);
+                    gb_cur_d = gb_idiv_pos(gb_cur_d, gg22);
+                }
+                add mid22 to gb_raw_m;
+                add gb_cur_n to gb_raw_n;
+                add gb_cur_d to gb_raw_d;
+                if gb_cur_d != "1" {
+                    bi_lcm_str gb_lcm_d, gb_cur_d;
+                    gb_lcm_d = bi_norm(bi_lcm_str);
+                    if gb_chk_digits(gb_lcm_d) == 0 { return -2; }
+                }
+            }
+            return 1;
+        }
+        gb_cur_pe = $b;
+        return 1;
     }
     return 0;
 }

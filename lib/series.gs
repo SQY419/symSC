@@ -12,11 +12,14 @@ func series_find_eq(s) {
 # A substitution can leave an undefined value behind (0/0 at a removable
 # singularity folds to undef).  Treat that like an evaluation failure so the
 # caller falls back to the quotient-series path instead of expanding undef.
+var ser_allow_cx = false;
+
 func ser_invalid(r) {
     if $r == 0 { return true; }
     local k = nd_kind[$r];
     if k == K.UN or k == K.Inf { return true; }
     if k == K.Unknown and not is_known_specfunc(nd_txt[$r]) { return true; }
+    if not ser_allow_cx and (cx_has_i($r) or cx_needs($r)) { return true; }
     return false;
 }
 
@@ -129,9 +132,15 @@ func series_coeff(c, fact) {
 
 func series_diff(e, v) {
     diff_expr $e, $v;
-    if err != "" { return 0; }
+    if err != "" {
+        if ("#" & err) != "#表达式过大" and ("#" & err) != "#计算步数超限" { err = ""; }
+        return 0;
+    }
     rules_simplify diff_expr;
-    if err != "" { return 0; }
+    if err != "" {
+        if ("#" & err) != "#表达式过大" and ("#" & err) != "#计算步数超限" { err = ""; }
+        return 0;
+    }
     local d = rules_simplify;
     if ser_invalid(d) { return 0; }
     return d;
@@ -509,7 +518,16 @@ func ser_op(op, a, b, c) {
             if is_known_specfunc(nd_txt[$b]) { return 10; }
             return 0;
         }
-        else { if norm_ident(nd_txt[$b]) == "sgn" { return 1; } return 0; }
+        elif $a == 12 {
+            local nm12 = norm_ident(nd_txt[$b]);
+            if nm12 == "floor" or nm12 == "ceil" { return 1; }
+            return 0;
+        }
+        else {
+            local nm10 = norm_ident(nd_txt[$b]);
+            if nm10 == "sgn" or nm10 == "floor" or nm10 == "ceil" { return 1; }
+            return 0;
+        }
     } elif $op == 4 {
         if $a == 1 {
             err = ""; limit_eval $b, $c, ser_cur_pt;

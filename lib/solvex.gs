@@ -302,7 +302,17 @@ func sx_op(op, a, b, c) {
             sx_ev_ok = 1; return eval_expr;
         } elif $a == 2 { return sx_ev_ok; }
         elif $a == 3 { return floor($b); }
-        else { return ceil($b); }
+        elif $a == 4 { return ceil($b); }
+        elif $a == 5 { sx_eval_f $b, $c, sx_vname; sx_ev_ok = sx_fok; return sx_fval; }
+        elif $a == 6 {
+            local di3 = 1;
+            until di3 > sx_num_n {
+                if abs(sx_num_roots[di3] - $b) < 0.000001 { return 0; }
+                di3++;
+            }
+            if sx_num_n < 32 { sx_num_n++; add $b to sx_num_roots; }
+            return 1;
+        } else { return sx_num_n; }
     } elif $op == 4 {
         if $a == 1 { sx_vname = $b; return 1; }
         elif $a == 2 { return sx_eval_at($b, $c, sx_vname); }
@@ -397,11 +407,18 @@ func sx_eval_at(cand, expr, vname) {
         return -1;
     }
     local rv = eval_expr;
+    local sc = abs(cv);
+    if sc < 1 { sc = 1; }
+    if nd_kind[$expr] == K.Add {
+        err = ""; eval_expr nd_a[$expr];
+        if err == "" and is_finite_num(eval_expr) and abs(eval_expr) > sc { sc = abs(eval_expr); }
+        err = "";
+    }
     env_clear;
     if not is_finite_num(rv) {
         return -1;
     }
-    if abs(rv) <= 1e-8 {
+    if abs(rv) <= 1e-8 * sc {
         return 1;
     }
     return 0;
@@ -470,7 +487,47 @@ func sx_probe_param(ast, is_den) {
         until j > np {
             local off = (j - 1) * 0.13;
             if (s + j) % 2 == 1 { off = 0 - off; }
-            env_set sx_pvars[j], base + off;
+            local sv = base + off;
+            if as_cnt > 0 {
+                local pidx = as_find_var(sx_pvars[j]);
+                if pidx > 0 {
+                    local ls = 2 * pidx - 1;
+                    local hs = ls + 1;
+                    local h_lo = (as_bh[ls] == 1 and as_bfok[ls] == 1);
+                    local h_hi = (as_bh[hs] == 1 and as_bfok[hs] == 1);
+                    if as_dom[pidx] >= 1 {
+                        local iv = s + j;
+                        if as_dom[pidx] == 2 { iv = 2 * iv; }
+                        elif as_dom[pidx] == 3 { iv = 2 * iv + 1; }
+                        if h_lo and iv <= as_bfv[ls] {
+                            iv = floor(as_bfv[ls]) + 2 * s;
+                            if as_dom[pidx] == 2 and (iv % 2) != 0 { iv++; }
+                            elif as_dom[pidx] == 3 and (iv % 2) == 0 { iv++; }
+                        }
+                        if h_hi and iv >= as_bfv[hs] {
+                            iv = ceil(as_bfv[hs]) - 2 * s;
+                            if as_dom[pidx] == 2 and (iv % 2) != 0 { iv--; }
+                            elif as_dom[pidx] == 3 and (iv % 2) == 0 { iv--; }
+                        }
+                        sv = iv;
+                    } elif h_lo and h_hi {
+                        if as_bfv[ls] == as_bfv[hs] {
+                            sv = as_bfv[ls];
+                        } else {
+                            local frac = (s * 0.107 + j * 0.031);
+                            frac = frac - floor(frac);
+                            if frac < 0.05 { frac = 0.13; }
+                            elif frac > 0.95 { frac = 0.87; }
+                            sv = as_bfv[ls] + (as_bfv[hs] - as_bfv[ls]) * frac;
+                        }
+                    } elif h_lo {
+                        sv = as_bfv[ls] + abs(sv) + 0.37;
+                    } elif h_hi {
+                        sv = as_bfv[hs] - abs(sv) - 0.37;
+                    }
+                }
+            }
+            env_set sx_pvars[j], sv;
             j++;
         }
         err = "";
@@ -535,83 +592,9 @@ proc sx_eval_f x, expr, vname {
     env_clear;
 }
 
-proc sx_num_add x {
-    local dup = 0;
-    local i = 1;
-    until i > sx_num_n {
-        if abs(sx_num_roots[i] - $x) < 0.000001 {
-            dup = 1;
-        }
-        i++;
-    }
-    if dup == 0 and sx_num_n < 32 {
-        sx_num_n++;
-        add $x to sx_num_roots;
-    }
-}
-
-func sx_bisect(a, b, fa, expr, vname) {
-    local lo = $a;
-    local hi = $b;
-    local flo = $fa;
-    local root = 0;
-    local i = 0;
-    until i >= 50 or root != 0 {
-        local m = (lo + hi) / 2;
-        sx_eval_f m, $expr, $vname;
-        if sx_fok == 0 {
-            i = 60;
-        } else {
-            local fm = sx_fval;
-            if abs(fm) <= 1e-12 or (hi - lo) <= 1e-12 {
-                root = m;
-            } elif (flo < 0 and fm > 0) or (flo > 0 and fm < 0) {
-                hi = m;
-            } else {
-                lo = m;
-                flo = fm;
-            }
-        }
-        i++;
-    }
-    if root == 0 {
-        root = (lo + hi) / 2;
-    }
-    return root;
-}
-
-proc sx_numeric_scan a, b, step, expr, vname {
-    local prev_ok = 0;
-    local px = 0;
-    local pf = 0;
-    local x = $a;
-    until x > $b {
-        sx_eval_f x, $expr, $vname;
-        if sx_fok == 1 {
-            local f = sx_fval;
-            if abs(f) <= 1e-9 {
-                sx_num_add x;
-            }
-            if prev_ok == 1 {
-                if (pf < 0 and f > 0) or (pf > 0 and f < 0) {
-                    local r = sx_bisect(px, x, pf, $expr, $vname);
-                    sx_num_add r;
-                }
-            }
-            prev_ok = 1;
-            px = x;
-            pf = f;
-        } else {
-            prev_ok = 0;
-        }
-        x = x + $step;
-    }
-}
-
 # Numeric fallback for a single equation with only the target variable as a
 # free symbol.  Returns 0 = not applicable, 1 = applicable but no real root
-# found, 2 = roots are in sx_num_roots.  Periodic equations are left to the
-# symbolic trig work (M2) instead of returning an arbitrary finite window.
+# found, 2 = roots are in sx_num_roots.
 func solve_unsupported() {
     return 0;
 }
@@ -639,19 +622,14 @@ func solve_numeric(e, vname) {
         err = "";
         return 0;
     }
-    if sx_find_kind($e, K.Sin) != 0 or sx_find_kind($e, K.Cos) != 0 or sx_find_kind($e, K.Tan) != 0 {
+    if sx_find_kind($e, K.Sin) != 0 or sx_find_kind($e, K.Cos) != 0 or sx_find_kind($e, K.Tan) != 0 or vm_laplace(15, $e, 6, 0) != 0 {
         err = "";
         return 0;
     }
-    sx_numeric_scan -20, 20, 0.25, $e, vn;
-    sx_numeric_scan -100, -20, 1, $e, vn;
-    sx_numeric_scan 20, 100, 1, $e, vn;
-    if sx_num_n > 0 {
-        err = "";
-        return 2;
-    }
+    sx_vname = vn;
+    local rnum = vm_ineq(49, $e, 0);
     err = "";
-        return 1;
+    return rnum;
 }
 
 func solve_numeric_list() {
@@ -664,13 +642,6 @@ func solve_numeric_list() {
     }
     ctb_end;
     return ctb_out;
-}
-
-# True when the expression contains sin/cos/tan.  The 2x2 numeric fallback
-# declines periodic systems, matching the single-equation numeric policy.
-func sys_has_trig(e) {
-    if $e == 0 { return 0; }
-    return vm_laplace(15, $e, 3, 0);
 }
 
 func sys_has_float(e) {

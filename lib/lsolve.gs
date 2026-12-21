@@ -40,10 +40,20 @@ func lsolve_load(mat) {
         }
         local j = 1;
         until j > solve_cols {
-            add ct_elems[nd_num[row] + j - 1] to solve_mat;
+            local cell = ct_elems[nd_num[row] + j - 1];
+            if not is_scalar_node(cell) {
+                set_err "lsolve 输入必须是矩阵";
+                return 0;
+            }
+            add cell to solve_mat;
             j++;
         }
-        add ct_elems[nd_num[row] + m - 1] to solve_rhs;
+        local rcell = ct_elems[nd_num[row] + m - 1];
+        if not is_scalar_node(rcell) {
+            set_err "lsolve 输入必须是矩阵";
+            return 0;
+        }
+        add rcell to solve_rhs;
         i++;
     }
 

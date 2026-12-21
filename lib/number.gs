@@ -46,19 +46,24 @@ func mod_is_nonint_atom(id) {
     if $id == 0 { return false; }
     local k = nd_kind[$id];
     if k == K.Num { return nd_den[$id] != 1; }
-    if k == K.Float or k == K.BigFloat or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.I or k == K.Inf or k == K.UN or k == K.Bool or k == K.Nil {
+    if k == K.Float or k == K.BigFloat or k == K.Pi or k == K.E or k == K.EulerGamma or k == K.RootOf or k == K.I or k == K.Inf or k == K.UN or k == K.Bool or k == K.Nil {
         return true;
     }
-    return is_container($id);
+    if is_container($id) { return true; }
+    if is_int_node($id) { return false; }
+    if cx_has_i($id) or cx_needs($id) or cx_is_const_real($id) {
+        return true;
+    }
+    return false;
 }
 
 func mod_nodes(a, b) {
     if is_zero($b) {
-        err = "模数为零";
+        set_err "模数为零";
         return 0;
     }
     if mod_is_nonint_atom($a) or mod_is_nonint_atom($b) {
-        err = "mod 需要整数参数";
+        set_err "mod 需要整数参数";
         return 0;
     }
     if nd_sig[$a] == nd_sig[$b] or is_zero($a) {
@@ -67,12 +72,14 @@ func mod_nodes(a, b) {
     }
     local av = nt_dec($a);
     if av == "" {
-        err = "mod 需要整数参数";
+        err = "";
+        set_err "mod 需要整数参数";
         return 0;
     }
     local bv = nt_dec($b);
     if bv == "" {
-        err = "mod 需要整数参数";
+        err = "";
+        set_err "mod 需要整数参数";
         return 0;
     }
     local r = nt_mod(av, bv);
@@ -309,6 +316,10 @@ func nt_odd(a) {
 }
 
 func nt_modmul(a, b, m) {
+    local mstr = $m & "";
+    if length(mstr) > 0 and mstr[1] == "-" {
+        return ro_op(0 - ($m + 0), $a, $b);
+    }
     local mm = bi_norm($m);
     if mm == "0" {
         set_err "模数为零";
@@ -365,26 +376,6 @@ func nt_modadd(a, b, m) {
     }
     bi_add_str nt_mod($a, mm), nt_mod($b, mm);
     local s = bi_add_str;
-    return nt_mod(s, mm);
-}
-
-func nt_modsub(a, b, m) {
-    local mm = bi_norm($m);
-    if length(mm) <= 15 {
-        local mv = mm + 0;
-        if mv > 0 and mv <= 4000000000000000 {
-            local x = nt_small_value(nt_mod($a, mm));
-            local okx = nt_small_ok;
-            local y = nt_small_value(nt_mod($b, mm));
-            if okx and nt_small_ok {
-                local r = (x - y) % mv;
-                if r < 0 { r = r + mv; }
-                return r & "";
-            }
-        }
-    }
-    bi_sub_str nt_mod($a, mm), nt_mod($b, mm);
-    local s = bi_sub_str;
     return nt_mod(s, mm);
 }
 
@@ -642,4 +633,368 @@ func nt_rho_fast(n_str, tries) {
         attempt++;
     }
     return "1";
+}
+
+# ---- Stack-allocated exact rational polynomial pool & rootOf bridge ----
+
+list ro_pn;
+list ro_pd;
+list ro_pbase;
+list ro_plen;
+list ro_arg_stk;
+list ro_bld_terms;
+
+func ro_pnew_pool(sz) {
+    local b = length(ro_pn) + 1;
+    local k = 1;
+    until k > $sz {
+        add "0" to ro_pn;
+        add "1" to ro_pd;
+        k++;
+    }
+    add b to ro_pbase;
+    add $sz to ro_plen;
+    return length(ro_pbase);
+}
+
+func ro_release_pool(mark) {
+    if $mark < length(ro_pbase) {
+        local cut = ro_pbase[$mark + 1];
+        until length(ro_pn) < cut {
+            delete ro_pn[length(ro_pn)];
+            delete ro_pd[length(ro_pd)];
+        }
+        until length(ro_pbase) <= $mark {
+            delete ro_pbase[length(ro_pbase)];
+            delete ro_plen[length(ro_plen)];
+        }
+    }
+    return 1;
+}
+
+func ro_build_poly_in_alpha(pid, alpha_node) {
+    delete ro_bld_terms;
+    local base = ro_pbase[$pid];
+    local d = ro_plen[$pid] - 1;
+    local j = d;
+    until j < 0 or err != "" {
+        local ns = ro_pn[base + j];
+        local ds = ro_pd[base + j];
+        if ("#" & ns) != "#0" {
+            local t = ro_make_alpha_term(ns, ds, $alpha_node, j);
+            if t != 0 { add t to ro_bld_terms; }
+        }
+        j--;
+    }
+    if err != "" { return 0; }
+    if length(ro_bld_terms) == 0 {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    if length(ro_bld_terms) == 1 {
+        return ro_bld_terms[1];
+    }
+    local acc = ro_bld_terms[1];
+    local sig = "A[" & nd_sig[acc];
+    local i = 2;
+    until i > length(ro_bld_terms) {
+        acc = new_node(K.Add, acc, ro_bld_terms[i], 0, 1, "");
+        sig &= ";" & nd_sig[ro_bld_terms[i]];
+        i++;
+    }
+    sig &= "]";
+    if acc != 0 {
+        nd_sig[acc] = sig;
+        nd_deg[acc] = 0;
+    }
+    return acc;
+}
+
+func ro_ufactor_run(pid) {
+    local base = ro_pbase[$pid];
+    local ulen = ro_plen[$pid];
+    local i = 0;
+    until i >= ulen {
+        if not is_safe_int_str(ro_pn[base + i]) { return 0; }
+        i++;
+    }
+    MF_ERR = "";
+    delete POOL;
+    delete COEF;
+    p_new ulen;
+    local uoff = RES;
+    i = 0;
+    until i >= ulen {
+        POOL[uoff + i] = ro_pn[base + i] + 0;
+        i++;
+    }
+    ufactor uoff, ulen;
+    if MF_ERR != "" or err != "" {
+        MF_ERR = "";
+        delete POOL;
+        return 0;
+    }
+    local nf = length(UF_OFF);
+    if nf <= 0 {
+        delete POOL;
+        return 0;
+    }
+    local mpid = ro_pnew_pool(nf);
+    local mbase = ro_pbase[mpid];
+    local fi = 1;
+    until fi > nf {
+        local fo = UF_OFF[fi];
+        local fl = u_trim(fo, UF_LEN[fi]);
+        local mult = UF_MULT[fi];
+        ro_pn[mbase + fi - 1] = mult & "";
+        local fpid = ro_pnew_pool(fl);
+        local fbase = ro_pbase[fpid];
+        local sflip = 1;
+        if POOL[fo + fl - 1] < 0 { sflip = -1; }
+        local j = 0;
+        until j >= fl {
+            ro_pn[fbase + j] = (POOL[fo + j] * sflip) & "";
+            j++;
+        }
+        fi++;
+    }
+    delete POOL;
+    return nf;
+}
+
+func ro_op(sub, a, b) {
+    if $sub == 1 { return length(ro_pbase); }
+    if $sub == 2 { return ro_release_pool($a); }
+    if $sub == 3 { return ro_pnew_pool($a); }
+    if $sub == 4 { return ro_plen[$a]; }
+    if $sub == 5 { return ro_pn[ro_pbase[$a] + $b]; }
+    if $sub == 6 { return ro_pd[ro_pbase[$a] + $b]; }
+    if $sub == 7 {
+        add ($a & "") to ro_arg_stk;
+        add ($b & "") to ro_arg_stk;
+        return 1;
+    }
+    if $sub == 8 {
+        local vd = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        local vn = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        rs_norm vn, vd;
+        ro_pn[ro_pbase[$a] + $b] = rs_n;
+        ro_pd[ro_pbase[$a] + $b] = rs_d;
+        return 1;
+    }
+    if $sub == 9 {
+        local base9 = ro_pbase[$a];
+        local l9 = ro_plen[$a];
+        until l9 <= 1 or ("#" & ro_pn[base9 + l9 - 1]) != "#0" {
+            l9--;
+        }
+        ro_plen[$a] = l9;
+        if l9 == 1 and ("#" & ro_pn[base9]) == "#0" { return -1; }
+        return l9 - 1;
+    }
+    if $sub == 10 {
+        cmp_rat_extract $a;
+        if not cmp_rok { return 0; }
+        rs_norm cmp_rn, cmp_rd;
+        add rs_n to ro_arg_stk;
+        add rs_d to ro_arg_stk;
+        return 1;
+    }
+    if $sub == 11 {
+        local top = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        return top;
+    }
+    if $sub == 12 {
+        return mk_rootof_raw($a, floor($b / 1000), $b % 1000);
+    }
+    if $sub == 13 {
+        local base13 = ro_pbase[$a];
+        local len13 = ro_plen[$a];
+        ctb_begin K.Vec;
+        local i13 = 0;
+        until i13 >= len13 or err != "" {
+            local cn13 = nt_node(ro_pn[base13 + i13]);
+            if cn13 != 0 { ctb_add cn13; }
+            i13++;
+        }
+        if err != "" { ctb_depth--; return 0; }
+        ctb_end;
+        return ctb_out;
+    }
+    if $sub == 14 {
+        local cnt14 = nd_den[$a];
+        local off14 = nd_num[$a];
+        local pid14 = ro_pnew_pool(cnt14);
+        local base14 = ro_pbase[pid14];
+        local i14 = 0;
+        until i14 >= cnt14 {
+            local el14 = ct_elems[off14 + i14];
+            if nd_kind[el14] == K.Big { ro_pn[base14 + i14] = bi_norm(nd_txt[el14]); }
+            else { ro_pn[base14 + i14] = nd_num[el14] & ""; }
+            ro_pd[base14 + i14] = "1";
+            i14++;
+        }
+        return pid14;
+    }
+    if $sub == 15 { return ro_build_poly_in_alpha($a, $b); }
+    if $sub == 16 { return ro_ufactor_run($a); }
+    if $sub == 17 {
+        if $a == 1 { set_err "rootOf 参数无效"; }
+        elif $a == 2 { set_err "rootOf 需要系数向量和根序号"; }
+        return 0;
+    }
+    if $sub == 18 { frac_node $a, $b; return frac_node; }
+    if $sub == 19 { bi_root_str $a, 2; return bi_root_str; }
+    if $sub == 21 { return ps_cmul($a, $b); }
+    if $sub == 22 { return ps_cadd($a, $b); }
+    if $sub == 23 {
+        local se23 = err; err = "";
+        local s23 = solve_simp($a);
+        if err == "" and s23 != 0 { err = se23; return s23; }
+        err = se23; return $a;
+    }
+    if $sub == 24 { return node_count; }
+    if $sub == 25 { specfunc_make $a, $b; return specfunc_make; }
+    if $sub == 26 { psi_make $a, $b; return psi_make; }
+    if $sub == 27 { if ("#" & nd_sig[$a]) == ("#" & nd_sig[$b]) { return 1; } return 0; }
+    if $sub == 28 {
+        if $a == 1 { if is_known_specfunc($b) { return 1; } return 0; }
+        if $a == 2 { if has_deferred_vec($b) { return 1; } return 0; }
+        if $a == 3 { return materialize_scaled_vec($b); }
+        if $a == 4 { if vec_is_rect_matrix($b) { return 1; } return 0; }
+        if $a == 5 { if vec_has_nested_vec($b) { return 1; } return 0; }
+        if $a == 6 { if is_matrix($b) { return 1; } return 0; }
+        if $a == 7 { return det_big($b, nd_den[$b]); }
+        if $a == 8 { return det_num_all($b, nd_den[$b]); }
+        if $a == 9 { if is_big($b) { return 1; } return 0; }
+        if $a == 10 {
+            local t28 = bi_norm(nd_txt[$b]);
+            if length(t28) == 0 or ("#" & t28) == "#0" or t28[1] == "-" { return 0; }
+            return 1;
+        }
+        if $a == 11 {
+            local t28b = bi_norm(nd_txt[$b]);
+            if length(t28b) == 0 { return 4; }
+            if ("#" & t28b) == "#0" { return 0; }
+            if t28b[1] == "-" { return -1; }
+            return 1;
+        }
+        if $a == 12 {
+            local t28c = bi_norm(nd_txt[$b]);
+            if length(t28c) == 0 or ("#" & t28c) == "#0" or ("#" & t28c) == "#1" or ("#" & t28c) == "#-1" { return 0; }
+            if t28c[1] == "-" { return -1; }
+            return 1;
+        }
+        return 0;
+    }
+    if $sub == 29 {
+        if $a == 1 { bf_parts $b, 1; return 1; }
+        if $a == 2 { bf_parts $b, 2; return 1; }
+        if $a == 3 {
+            if $b == 1 { return bf_m1; }
+            if $b == 2 { return bf_e1; }
+            if $b == 3 { return bf_es1; }
+            if $b == 4 { return bf_m2; }
+            if $b == 5 { return bf_e2; }
+            return bf_es2;
+        }
+        if $a == 4 { return pow10_dec($b); }
+        return 0;
+    }
+    if $sub == 30 {
+        mk_bigfloat (fmt_dec($a) & "e" & big_exp_str($b));
+        return mk_bigfloat;
+    }
+    if $sub == 31 {
+        if $a == 1 {
+            local rv31 = ro_eval_real_float($b);
+            if err != "" or cx_bad_num(rv31) { err = ""; add 0 to ro_arg_stk; return 0; }
+            add 1 to ro_arg_stk;
+            return rv31;
+        }
+        if $a == 2 {
+            ap_bf_eval $b;
+            if err != "" { err = ""; return 0; }
+            return ap_bf_eval;
+        }
+        if $a == 3 {
+            if cx_bad_num($b) { return 1; }
+            return 0;
+        }
+        if $a >= 100 and $a <= 200 {
+            eval_func ($a - 100), $b;
+            if err != "" { err = ""; add 0 to ro_arg_stk; return 0; }
+            add 1 to ro_arg_stk;
+            return eval_func;
+        }
+        return 0;
+    }
+    if $sub == 32 {
+        local m32 = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        if m32 == 1 {
+            pow_value $a, $b;
+            if err != "" { err = ""; add 0 to ro_arg_stk; return 0; }
+            add 1 to ro_arg_stk;
+            return pow_value;
+        }
+        pow_real_value $a, $b;
+        if err != "" { err = ""; add 0 to ro_arg_stk; return 0; }
+        add 1 to ro_arg_stk;
+        return pow_real_value;
+    }
+    if $sub == 33 {
+        if $a == 0 { return as_cnt; }
+        if $a == 1 { return as_linear_sign($b); }
+        if $a == 2 { return as_int_parity($b); }
+        if $a == 3 { return as_cmp_one_sign($b); }
+        if $a == 4 { if as_in_open_unit($b) { return 1; } return 0; }
+        if $a == 5 { if as_int_nonneg($b) { return 1; } return 0; }
+        if $a == 6 { return as_var_sign($b); }
+        if $a == 7 { return ro_cmp_int($b, 1); }
+        if $a == 8 { return ro_cmp_int($b, -1); }
+        return 0;
+    }
+    if $sub == 34 {
+        add $a to ro_arg_stk;
+        add $b to ro_arg_stk;
+        return 1;
+    }
+    if $sub == 35 {
+        local v35b = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        local v35a = ro_arg_stk[length(ro_arg_stk)];
+        delete ro_arg_stk[length(ro_arg_stk)];
+        ro_pn[ro_pbase[$a] + $b] = v35a;
+        ro_pd[ro_pbase[$a] + $b] = v35b;
+        return 1;
+    }
+    if $sub == 36 {
+        add $a to ro_arg_stk;
+        return 1;
+    }
+    if $sub == 37 {
+        if MAX_VM_STEPS < $a { MAX_VM_STEPS = $a; }
+        return MAX_VM_STEPS;
+    }
+    if $sub == 20 {
+        local s20 = bi_norm($a);
+        if ("#" & s20) == "#0" { return 0; }
+        local neg20 = 1;
+        if s20[1] == "-" {
+            neg20 = -1;
+            s20 = substr(s20, 2, length(s20));
+        }
+        local dlen20 = length(s20);
+        if $b == 1 { return dlen20 - 1; }
+        local take20 = dlen20;
+        if take20 > 16 { take20 = 16; }
+        local head20 = substr(s20, 1, 1);
+        if take20 > 1 { head20 = head20 & "." & substr(s20, 2, take20); }
+        return neg20 * (head20 + 0);
+    }
+    return 0;
 }
