@@ -35,10 +35,6 @@ proc bind_add_struct name, node, is_struct {
     bind_count = length(bind_name);
 }
 
-proc bind_add name, node {
-    bind_add_struct $name, $node, 0;
-}
-
 func bind_is_struct_name(name) {
     local nm = norm_ident($name);
     local i = 1;

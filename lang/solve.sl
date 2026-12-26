@@ -89,9 +89,11 @@ native cs_op(op, a, b, c);
 native sx_op(op, a, b, c);
 native ntxt(a);
 native same(a, b);
-native eval_sgn(a);
 native alg_op(op, a, b, c);
 native sp_op(op, a, b, c);
+native as_op(op, a, b, c);
+native la_op(op, a, b, c);
+native nt_modmul(a, b, m);
 
 fn empty_list() {
     list_begin();
@@ -102,7 +104,7 @@ fn sl_real_sgn(x) {
     if (iszero(x)) { return 0; }
     let s = sign(x);
     if (s != 4) { return s; }
-    let es = eval_sgn(x);
+    let es = sl_eval_sgn(x);
     if (es == 1 || es == -1) { return es; }
     if (es == 0 && is_zero_strong(x)) { return 0; }
     return 4;
@@ -333,7 +335,48 @@ fn solve_poly_high(d) {
             }
         }
     }
+    if (d >= 3) {
+        let ro_res = sl_solve_poly_high_rootof(d);
+        if (ro_res != 0) { return ro_res; }
+    }
     return solve_unsupported();
+}
+
+fn sl_solve_poly_high_rootof(d) {
+    let i = 0;
+    while (i <= d) {
+        let ci = poly_coef(i);
+        if (ci == 0 || nt_modmul(ci, 0, -10) == 0) {
+            return 0;
+        }
+        nt_modmul(0, 0, -11);
+        nt_modmul(0, 0, -11);
+        i = i + 1;
+    }
+    alg_op(8, 1, K_VEC, 0);
+    i = 0;
+    while (i <= d) {
+        alg_op(8, 2, poly_coef(i), 0);
+        i = i + 1;
+    }
+    let vcoef = alg_op(8, 3, 0, 0);
+    if (vcoef == 0) { return 0; }
+    list_begin();
+    let k = 1;
+    while (k <= d) {
+        let rk = sl_ro_make(vcoef, mknum(k, 1));
+        if (rk == 0) {
+            alg_op(8, 5, 0, 0);
+            return 0;
+        }
+        if (cs_op(3, 1, rk, 0) == 1) {
+            k = d + 1;
+        } else {
+            list_add(rk);
+            k = k + 1;
+        }
+    }
+    return solve_sort(list_end());
 }
 
 fn factor_roots(f, v) {
@@ -385,10 +428,17 @@ fn solve_poly(e, v) {
     if (fp == 1) {
         let nf = solve_factor_count();
         if (nf > 0) {
+            list_begin();
+            let fi = 1;
+            while (fi <= nf) {
+                list_add(solve_factor(fi));
+                fi = fi + 1;
+            }
+            let flist = list_end();
             let roots = empty_list();
             let i = 1;
             while (i <= nf) {
-                let r = factor_roots(solve_factor(i), v);
+                let r = factor_roots(sys_list_at(flist, i), v);
                 if (r == 0) {
                     return 0;
                 }
@@ -491,16 +541,173 @@ fn solve_residual(e, v, depth) {
     return solve_unsupported();
 }
 
+fn sl_flatten_1d_vecs(res) {
+    let n = sys_nl_op(7, res, 0, 0);
+    list_begin();
+    let i = 1;
+    while (i <= n) {
+        let vi = sys_list_at(res, i);
+        if (nk(vi) == K_LIST) {
+            list_add(sys_list_at(vi, 1));
+        } else {
+            list_add(vi);
+        }
+        i = i + 1;
+    }
+    return solve_sort(list_end());
+}
+
+fn sl_find_step_node(n, v) {
+    if (n == 0 || sl_sx_count_var(n, v) == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_UNKNOWN) {
+        let nm = ntxt(n);
+        if (nm == "floor" || nm == "ceil") { return n; }
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE || k == K_PSI) {
+        let r = sl_find_step_node(na(n), v);
+        if (r != 0) { return r; }
+        return sl_find_step_node(nb(n), v);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sl_find_step_node(na(n), v);
+    }
+    return 0;
+}
+
+fn sl_solve_step_eq(e, v) {
+    let fn_nd = sl_find_step_node(e, v);
+    if (fn_nd == 0) { return 0; }
+    let er = sl_sx_replace(e, fn_nd, mkvar("_su"));
+    if (er == 0 || sl_sx_count_var(er, v) != 0) { return 0; }
+    let er2 = sx_op(1, 12, er, 0);
+    if (er2 != 0) { er = er2; }
+    if (sl_sx_linear_u(er, "_su") != 1) { return 0; }
+    let ca = sx_op(1, 6, 1, 0);
+    let cb = sx_op(1, 6, 2, 0);
+    if (ca == 0 || iszero(ca) || sl_sx_count_var(ca, v) != 0 || sl_sx_count_var(cb, v) != 0) { return 0; }
+    let c = solve_simp(mkmul(mkneg(cb), mkpow(ca, -1)));
+    if (c == 0 || as_op(18, 22, c, 0) == 0) { return 0; }
+    if (as_op(18, 12, c, 0) == 0) {
+        return empty_list();
+    }
+    let u = na(fn_nd);
+    let nm = ntxt(fn_nd);
+    let cnd = 0;
+    if (nm == "floor") {
+        let c1 = as_op(11, c, u, 3);
+        let c2 = as_op(11, u, mkadd(c, mknum(1, 1)), 0);
+        cnd = as_op(11, c1, c2, 6);
+    } else {
+        let c1 = as_op(11, mkadd(c, mknum(-1, 1)), u, 0);
+        let c2 = as_op(11, u, c, 3);
+        cnd = as_op(11, c1, c2, 6);
+    }
+    let f_iv = sl_iq_solve_node(cnd, v, 0);
+    if (f_iv == 0) {
+        la_op(21, 0, 0, 0);
+        return 0;
+    }
+    let cnt = as_op(1, 3, f_iv, 0);
+    list_begin();
+    let k = 1;
+    while (k <= cnt) {
+        list_add(sl_iq_seg_ast(v, as_op(2, f_iv, k, 1), as_op(2, f_iv, k, 2), as_op(2, f_iv, k, 3), as_op(2, f_iv, k, 4), as_op(2, f_iv, k, 5), as_op(2, f_iv, k, 6)));
+        k = k + 1;
+    }
+    let out = list_end();
+    as_op(1, 2, 0, 0);
+    return out;
+}
+
+fn sl_poly_real_csolve(e, v) {
+    if (cs_op(3, 1, e, 0) == 1) { return 0; }
+    let deg = sp_op(5, e, v, -1);
+    if (deg < 3 || deg > 16) { return 0; }
+    let cr = csolve(e, v);
+    la_op(21, 0, 0, 0);
+    if (cr == 0 || nk(cr) != K_LIST) { return 0; }
+    let n = sys_nl_op(7, cr, 0, 0);
+    list_begin();
+    let i = 1;
+    while (i <= n) {
+        let ri = sys_list_at(cr, i);
+        if (ri != 0 && cs_op(3, 1, ri, 0) == 0) {
+            list_add(ri);
+        }
+        i = i + 1;
+    }
+    return solve_sort(list_end());
+}
+
+fn sl_pick_poly_or_num_roots(e, v, r_num) {
+    let r_cs = sl_poly_real_csolve(e, v);
+    if (r_cs == 0) { return r_num; }
+    if (r_num == 0) { return r_cs; }
+    let cnt_num = sys_nl_op(7, r_num, 0, 0);
+    let cnt_cs = sys_nl_op(7, r_cs, 0, 0);
+    if (cnt_cs > cnt_num) { return r_cs; }
+    let i = 1;
+    while (i <= cnt_cs) {
+        let fv = sx_op(3, 1, sys_list_at(r_cs, i), 0);
+        if (sx_op(3, 2, 0, 0) == 1 && sl_sx_abs(fv) > 99) {
+            return r_cs;
+        }
+        i = i + 1;
+    }
+    return r_num;
+}
+
 fn solve_one() {
     let e = solve_eq(1);
     let v = solve_var(1);
+    if (cs_op(3, 1, e, 0) == 1) {
+        if (sl_cx_pair(e) == 1) {
+            let re_e = solve_simp(alg_op(61, 1, 0, 0));
+            let im_e = solve_simp(alg_op(61, 2, 0, 0));
+            if (re_e != 0 && im_e != 0 && cs_op(3, 1, re_e, 0) == 0 && cs_op(3, 1, im_e, 0) == 0) {
+                let zr = is_zero_strong(re_e);
+                let zi = is_zero_strong(im_e);
+                if (zr == 1 && zi == 1) {
+                    return solve_err("solve 方程有无穷多解");
+                }
+                if (zr == 1) {
+                    e = im_e;
+                } else {
+                    if (zi == 1) {
+                        e = re_e;
+                    } else {
+                        list_begin();
+                        list_add(re_e);
+                        list_add(im_e);
+                        let ceqs = list_end();
+                        list_begin();
+                        list_add(mkvar(v));
+                        let cvars = list_end();
+                        let cres = solve_nl_sys(ceqs, cvars, 0);
+                        if (cres != 0) {
+                            return sl_flatten_1d_vecs(cres);
+                        }
+                        return solve_err("solve 暂不支持该方程");
+                    }
+                }
+            }
+        }
+    }
     solve_begin(e);
     let roots = solve_residual(e, v, 0);
     let used_num = 0;
     if (roots == 0) {
+        if (laplace_main(15, e, 6, 0) == 1) {
+            let st_res = sl_solve_step_eq(e, v);
+            if (st_res != 0) { return st_res; }
+        }
         let ns = solve_numeric(e, v);
-        if (ns == 2) {
-            roots = solve_numeric_list();
+        let r_num = 0;
+        if (ns == 2) { r_num = solve_numeric_list(); }
+        else { if (ns == 1) { r_num = empty_list(); } }
+        roots = sl_pick_poly_or_num_roots(e, v, r_num);
+        if (roots != 0 && sys_nl_op(7, roots, 0, 0) > 0) {
             used_num = 1;
         } else {
             return solve_err("solve 暂不支持该方程");
@@ -531,29 +738,39 @@ fn solve_system() {
         }
         if (p <= n) {
             if (p != r) {
-                let j = c;
-                while (j <= m) {
-                    let tmp = sys_get(r, j);
-                    sys_set(r, j, sys_get(p, j));
-                    sys_set(p, j, tmp);
-                    j = j + 1;
+                let js = c;
+                while (js <= m) {
+                    let tmp = sys_get(r, js);
+                    sys_set(r, js, sys_get(p, js));
+                    sys_set(p, js, tmp);
+                    js = js + 1;
                 }
                 let tr = sys_rhs(r);
                 sys_set_rhs(r, sys_rhs(p));
                 sys_set_rhs(p, tr);
             }
-            let i = r + 1;
-            while (i <= n) {
-                if (!is_zero_strong(sys_get(i, c))) {
-                    let f = divq(sys_get(i, c), sys_get(r, c));
-                    let j = c;
-                    while (j <= m) {
-                        sys_set(i, j, solve_simp(mkadd(sys_get(i, j), mkneg(mkmul(f, sys_get(r, j))))));
-                        j = j + 1;
+            let pivot = sys_get(r, c);
+            sys_set(r, c, mknum(1, 1));
+            let j = c + 1;
+            while (j <= m) {
+                sys_set(r, j, solve_simp(divq(sys_get(r, j), pivot)));
+                j = j + 1;
+            }
+            sys_set_rhs(r, solve_simp(divq(sys_rhs(r), pivot)));
+            sys_nl_op(20, 15, r, c);
+            let ri = 1;
+            while (ri <= n) {
+                if (ri != r && !is_zero_strong(sys_get(ri, c))) {
+                    let f = sys_get(ri, c);
+                    sys_set(ri, c, mknum(0, 1));
+                    let jc = c + 1;
+                    while (jc <= m) {
+                        sys_set(ri, jc, solve_simp(mkadd(sys_get(ri, jc), mkneg(mkmul(f, sys_get(r, jc))))));
+                        jc = jc + 1;
                     }
-                    sys_set_rhs(i, solve_simp(mkadd(sys_rhs(i), mkneg(mkmul(f, sys_rhs(r))))));
+                    sys_set_rhs(ri, solve_simp(mkadd(sys_rhs(ri), mkneg(mkmul(f, sys_rhs(r))))));
                 }
-                i = i + 1;
+                ri = ri + 1;
             }
             r = r + 1;
         }
@@ -580,22 +797,17 @@ fn solve_system() {
         return solve_err("solve 方程组有无穷多解");
     }
 
-    i = m;
-    while (i >= 1) {
-        let sum = sys_rhs(i);
-        let j = i + 1;
-        while (j <= m) {
-            sum = mkadd(sum, mkneg(mkmul(sys_get(i, j), sys_x_get(j))));
-            j = j + 1;
-        }
-        sys_x_set(i, solve_simp(divq(sum, sys_get(i, i))));
-        i = i - 1;
+    i = 1;
+    while (i <= rank) {
+        let pc = sys_nl_op(20, 16, i, 0);
+        sys_x_set(pc, solve_simp(sys_rhs(i)));
+        i = i + 1;
     }
 
     list_begin();
     i = 1;
     while (i <= m) {
-        list_add(solve_simp(sys_x_get(i)));
+        list_add(sys_x_get(i));
         i = i + 1;
     }
     return list_end();
@@ -842,8 +1054,11 @@ fn solve_univariate(e, v) {
     let used_num = 0;
     if (roots == 0) {
         let ns = solve_numeric(e, v);
-        if (ns == 2) {
-            roots = solve_numeric_list();
+        let r_num = 0;
+        if (ns == 2) { r_num = solve_numeric_list(); }
+        else { if (ns == 1) { r_num = empty_list(); } }
+        roots = sl_pick_poly_or_num_roots(e, v, r_num);
+        if (roots != 0 && sys_nl_op(7, roots, 0, 0) > 0) {
             used_num = 1;
         } else {
             return 0;
@@ -1247,8 +1462,11 @@ fn sys_layer2_sylvester(e1, e2, v1, v2) {
         return 0;
     }
     let res = sys_nl_op(4, e1, e2, v2);
-    if (res == 0 || iszero(res) || is_zero_strong(res)) {
+    if (res == 0) {
         return 0;
+    }
+    if (iszero(res) || is_zero_strong(res)) {
+        return -1;
     }
     let r1s = solve_univariate(res, v1);
     if (r1s == 0) {
@@ -1338,27 +1556,40 @@ fn sys_filter_2d(cands, eqs, vars) {
     return out;
 }
 
-# Recursive hybrid layered solver for 1..4 variables (returns list of vectors, or 0 on unsupported)
+# Recursive hybrid layered solver for multivariate systems (returns list of vectors, or 0 on unsupported)
 fn solve_nl_sys(eqs, vars, depth) {
-    if (depth > 5) { return 0; }
+    if (depth > 16) { return 0; }
     let ne = sys_nl_op(7, eqs, 0, 0);
     let nv = sys_nl_op(7, vars, 0, 0);
     if (nv == 0 || ne == 0) { return 0; }
     if (nv == 1) {
         let v1 = sys_nl_op(9, sys_list_at(vars, 1), 0, 0);
-        # Pick first equation actually containing v1
         let ei = 1;
-        let target = 0;
-        while (ei <= ne && target == 0) {
+        let best_e = 0;
+        let best_deg = 999999;
+        let fb_e = 0;
+        while (ei <= ne) {
             let ce = sys_list_at(eqs, ei);
-            if (sys_nl_op(6, ce, v1, 0) == 1) { target = ce; }
-            else {
+            if (sys_nl_op(6, ce, v1, 0) == 1) {
+                if (fb_e == 0) { fb_e = ce; }
+                let dg = sp_op(5, ce, v1, -1);
+                if (dg >= 1 && dg < best_deg) {
+                    best_deg = dg;
+                    best_e = ce;
+                }
+            } else {
                 if (sys_zero_expr(ce) == 0) { return empty_list(); }
             }
             ei = ei + 1;
         }
+        let target = best_e;
+        if (target == 0) { target = fb_e; }
         if (target == 0) { return 0; }
         let roots = solve_univariate(target, v1);
+        if (roots == 0 && fb_e != 0 && fb_e != target) {
+            roots = solve_univariate(fb_e, v1);
+            target = fb_e;
+        }
         if (roots == 0) { return 0; }
         let out1 = empty_list();
         let ri = 1;
@@ -1469,6 +1700,7 @@ fn solve_nl_sys(eqs, vars, depth) {
             let has_p = sys_nl_op(8, eqs, vars, 0);
             if (has_p == 1) {
                 let syl_p = sys_layer2_sylvester(e1, e2, v1, v2);
+                if (syl_p == -1) { return 0; }
                 if (syl_p != 0) {
                     return sys_filter_2d(syl_p, eqs, vars);
                 }
@@ -1518,6 +1750,39 @@ fn solve_nl_sys(eqs, vars, depth) {
                     return out_g;
                 }
                 let syl_np = sys_layer2_sylvester(e1, e2, v1, v2);
+                if (syl_np == -1) {
+                    let probe = empty_list();
+                    let sk = -2;
+                    while (sk <= 2 && sys_nl_op(7, probe, 0, 0) < 2) {
+                        let xval = mknum(sk, 1);
+                        let sub1 = solve_simp(sys_subst(e1, v1, xval));
+                        let sub2 = solve_simp(sys_subst(e2, v1, xval));
+                        let pk = sub1;
+                        if (pk == 0 || iszero(pk) || is_zero_strong(pk) || sys_nl_op(6, pk, v2, 0) == 0) { pk = sub2; }
+                        if (pk != 0 && sys_nl_op(6, pk, v2, 0) == 1) {
+                            let ry = solve_univariate(pk, v2);
+                            la_op(21, 0, 0, 0);
+                            if (ry != 0) {
+                                let yi = 1;
+                                let yv = sys_list_at(ry, yi);
+                                while (yv != 0) {
+                                    list_begin(); list_add(xval); list_add(yv);
+                                    let pv2 = list_end();
+                                    if (sys_verify_vec(eqs, vars, pv2) == 1) {
+                                        probe = sys_add_vec(probe, pv2);
+                                    }
+                                    yi = yi + 1;
+                                    yv = sys_list_at(ry, yi);
+                                }
+                            }
+                        }
+                        sk = sk + 1;
+                    }
+                    if (sys_nl_op(7, probe, 0, 0) >= 2) {
+                        return solve_err("solve 方程组有无穷多解");
+                    }
+                    return 0;
+                }
                 if (syl_np != 0) {
                     let f_np = sys_filter_2d(syl_np, eqs, vars);
                     if (sys_nl_op(7, f_np, 0, 0) > 0) {
@@ -1528,9 +1793,9 @@ fn solve_nl_sys(eqs, vars, depth) {
         }
     }
 
-    # Layer 3: parameter-free 2..3 var total degree <= 4 lex Gröbner triangular back-subst
+    # Layer 3: parameter-free 2..8 var total degree <= 4 lex Gröbner triangular back-subst
     # (2x2 systems are already exhaustively handled by Layer 2 Sylvester + Layer 4 Newton)
-    if ((nv == 3 || ne > 2) && nv >= 2 && nv <= 3 && sys_nl_op(8, eqs, vars, 0) == 0) {
+    if ((nv >= 3 || ne > 2) && nv >= 2 && nv <= 8 && sys_nl_op(8, eqs, vars, 0) == 0) {
         let gb_st = sys_nl_op(5, eqs, vars, 0);
         if (gb_st == 2) {
             return empty_list();
@@ -1623,6 +1888,9 @@ fn solve_system_2x2() {
     let res = solve_nl_sys(eqs, vars, 0);
     if (res == 0) {
         return solve_err("solve 暂不支持该方程组");
+    }
+    if (nv == 1) {
+        return sl_flatten_1d_vecs(res);
     }
     return sys_pairs_result(res);
 }
@@ -1766,21 +2034,62 @@ fn sl_cs_solve_prepared(d) {
     return 0;
 }
 
+fn sl_cs_poly_rootof(d) {
+    if (d < 3) { return 0; }
+    let i = 0;
+    while (i <= d) {
+        let ci = cs_op(1, 1, i, 0);
+        if (ci == 0 || nt_modmul(ci, 0, -10) == 0) {
+            return 0;
+        }
+        nt_modmul(0, 0, -11);
+        nt_modmul(0, 0, -11);
+        i = i + 1;
+    }
+    alg_op(8, 1, K_VEC, 0);
+    i = 0;
+    while (i <= d) {
+        alg_op(8, 2, cs_op(1, 1, i, 0), 0);
+        i = i + 1;
+    }
+    let vcoef = alg_op(8, 3, 0, 0);
+    if (vcoef == 0) { return 0; }
+    cs_op(2, 1, 0, 0);
+    let k = 1;
+    while (k <= d) {
+        let rk = sl_ro_make(vcoef, mknum(k, 1));
+        if (rk == 0) { return 0; }
+        cs_op(2, 2, rk, 0);
+        k = k + 1;
+    }
+    return cs_op(2, 3, 0, 0);
+}
+
 fn sl_cs_try_factor(e, v) {
     let nf = cs_op(4, 3, e, v);
     if (nf <= 1) { return 0; }
+    list_begin();
+    let pfi = 1;
+    while (pfi <= nf) {
+        list_add(solve_factor(pfi));
+        pfi = pfi + 1;
+    }
+    let flist = list_end();
     cs_op(2, 1, 0, 0);
     cs_op(2, 4, 0, 0);
     let fi = 1;
     while (fi <= nf) {
-        let f = solve_factor(fi);
+        let f = sys_list_at(flist, fi);
         let dp1 = cs_op(1, 2, f, v);
         if (dp1 == 0) { return 0; }
         let d = dp1 - 1;
         if (d >= 1) {
             let sub = sl_cs_solve_prepared(d);
             if (sub == 0) {
-                if (d >= 3 && d <= 8) {
+                if (d >= 3) {
+                    sub = sl_cs_poly_rootof(d);
+                }
+                if (sub == 0 && d >= 3 && d <= 16) {
                     sub = sl_cs_numeric_roots(d);
                 }
                 if (sub == 0) { return 0; }
@@ -1944,6 +2253,8 @@ fn csolve(e, v) {
             } else {
                 d = d2;
             }
+            let er1 = sl_cs_poly_rootof(d);
+            if (er1 != 0) { return er1; }
             let nr = sl_cs_numeric_roots(d);
             if (nr != 0) { return nr; }
         }
@@ -1955,6 +2266,8 @@ fn csolve(e, v) {
                 return sl_cs_solve_prepared(d);
             }
         }
+        let er2 = sl_cs_poly_rootof(d);
+        if (er2 != 0) { return er2; }
         let nr2 = sl_cs_numeric_roots(d);
         if (nr2 != 0) { return nr2; }
     }
@@ -2381,7 +2694,14 @@ fn sl_sx_trig_append(u, val, v) {
     let kind = nk(u);
     let arg = na(u);
     let cv = sx_op(3, 1, val, 0);
-    if (sx_op(3, 2, 0, 0) == 0) { return 2; }
+    if (sx_op(3, 2, 0, 0) == 0) {
+        if (kind == K_SIN || kind == K_COS) {
+            if (sl_real_sgn(solve_simp(mkadd(val, mknum(-1, 1)))) == 1 || sl_real_sgn(solve_simp(mkadd(val, mknum(1, 1)))) == -1) {
+                return 0;
+            }
+        }
+        return 2;
+    }
     if ((kind == K_SIN || kind == K_COS) && sl_sx_abs(cv) > 1 + 1/10000000000) { return 0; }
     let b1 = 0;
     let b2 = 0;
@@ -2476,29 +2796,62 @@ fn sl_sx_trig_append(u, val, v) {
         }
         return 1;
     }
-    if (sl_sx_push_period_branches(arg, nb1, tnode, has_b2) == 0) { return 2; }
+    if (sl_sx_push_period_branches(arg, nb1, tnode, has_b2, v) == 0) { return 2; }
     if (has_b2 == 1) {
-        if (sl_sx_push_period_branches(arg, nb2, tnode, 1) == 0) { return 2; }
+        if (sl_sx_push_period_branches(arg, nb2, tnode, 1, v) == 0) { return 2; }
     }
     return 1;
 }
 
-fn sl_sx_push_period_branches(arg, nb, tnode, has_b2) {
+fn sl_sx_quad_shift_branch(arg, nb, tnode, max_hi, min_lo, v) {
+    if (sp_op(5, arg, v, -1) != 2) { return 0; }
+    let qa = sx_op(3, 1, sp_op(5, arg, v, 2), 0);
+    if (sx_op(3, 2, 0, 0) == 0 || qa == 0) { return 0; }
+    let qb = sx_op(3, 1, sp_op(5, arg, v, 1), 0);
+    if (sx_op(3, 2, 0, 0) == 0) { return 0; }
+    let qc = sx_op(3, 1, sp_op(5, arg, v, 0), 0);
+    if (sx_op(3, 2, 0, 0) == 0) { return 0; }
+    let nbf = sx_op(3, 1, nb, 0);
+    if (sx_op(3, 2, 0, 0) == 0) { return 0; }
+    let tvf = sx_op(3, 1, tnode, 0);
+    if (sx_op(3, 2, 0, 0) == 0 || tvf <= 0) { return 0; }
+    let m0 = qc - (qb * qb) / (4 * qa);
+    let k0 = 0;
+    if (qa > 0 && max_hi < m0 - 1 / 100000000000) {
+        k0 = sx_op(3, 4, (m0 - nbf - 1 / 100000000000) / tvf, 0);
+    }
+    if (qa < 0 && min_lo > m0 + 1 / 100000000000) {
+        k0 = sx_op(3, 3, (m0 - nbf + 1 / 100000000000) / tvf, 0);
+    }
+    if (k0 == 0 || sl_sx_abs(k0) > 1000000) { return 0; }
+    let sh = solve_simp(mkadd(nb, mkmul(mknum(k0, 1), tnode)));
+    if (sh == 0) { sh = mkadd(nb, mkmul(mknum(k0, 1), tnode)); }
+    return sl_sx_sub(arg, sh);
+}
+
+fn sl_sx_push_period_branches(arg, nb, tnode, has_b2, v) {
     let tgt = sl_sx_pick_period_target(arg, nb, tnode);
     let pbr = sl_sx_sub(arg, tgt);
     if (pbr == 0) { return 0; }
     sx_op(2, 2, pbr, 0);
+    let max_hi = sx_op(3, 1, tgt, 0);
+    let ok_hi = sx_op(3, 2, 0, 0);
+    let min_lo = max_hi;
     let sa = sign(arg);
     if (iszero(nb) == 1 && has_b2 == 0) {
         if (sa == 2 || sa == 4) {
             let p_hi = sl_sx_sub(arg, tnode);
             if (p_hi == 0) { return 0; }
             sx_op(2, 2, p_hi, 0);
+            let fh = sx_op(3, 1, tnode, 0);
+            if (ok_hi == 1 && sx_op(3, 2, 0, 0) == 1 && fh > max_hi) { max_hi = fh; }
         }
         if (sa == 3 || sa == 4) {
             let p_lo = sl_sx_sub(arg, mkneg(tnode));
             if (p_lo == 0) { return 0; }
             sx_op(2, 2, p_lo, 0);
+            let fl = 0 - sx_op(3, 1, tnode, 0);
+            if (ok_hi == 1 && sx_op(3, 2, 0, 0) == 1 && fl < min_lo) { min_lo = fl; }
         }
     } else {
         if (sa == 4 && iszero(nb) == 0) {
@@ -2507,7 +2860,13 @@ fn sl_sx_push_period_branches(arg, nb, tnode, has_b2) {
             let p_neg = sl_sx_sub(arg, m1);
             if (p_neg == 0) { return 0; }
             sx_op(2, 2, p_neg, 0);
+            let fm = sx_op(3, 1, m1, 0);
+            if (ok_hi == 1 && sx_op(3, 2, 0, 0) == 1 && fm < min_lo) { min_lo = fm; }
         }
+    }
+    if (ok_hi == 1) {
+        let qsh = sl_sx_quad_shift_branch(arg, nb, tnode, max_hi, min_lo, v);
+        if (qsh != 0) { sx_op(2, 2, qsh, 0); }
     }
     return 1;
 }
@@ -2558,6 +2917,8 @@ fn sl_sx_invert_append(u, val, v) {
         return sl_sx_trig_append(u, val, v);
     }
     if (k == K_ASIN) {
+        let pih = sl_sx_pi_mul(1, 2);
+        if (sl_real_sgn(solve_simp(mkadd(val, mkneg(pih)))) == 1 || sl_real_sgn(solve_simp(mkadd(val, pih))) == -1) { return 0; }
         let cv = sx_op(3, 1, val, 0);
         if (sx_op(3, 2, 0, 0) == 1) {
             if (sl_sx_abs(cv) > 1570796326794897 / 1000000000000000 + 1/10000000000) { return 0; }
@@ -2573,6 +2934,8 @@ fn sl_sx_invert_append(u, val, v) {
         return 1;
     }
     if (k == K_ACOS) {
+        let pi1 = sl_sx_pi_mul(1, 1);
+        if (sl_real_sgn(val) == -1 || sl_real_sgn(solve_simp(mkadd(val, mkneg(pi1)))) == 1) { return 0; }
         let cv = sx_op(3, 1, val, 0);
         if (sx_op(3, 2, 0, 0) == 1) {
             if (cv < 0 - 1/10000000000 || cv > 3141592653589793 / 1000000000000000 + 1/10000000000) { return 0; }
@@ -2588,10 +2951,13 @@ fn sl_sx_invert_append(u, val, v) {
         return 1;
     }
     if (k == K_ATAN) {
-        let cv = sx_op(3, 1, val, 0);
-        if (sx_op(3, 2, 0, 0) == 1) {
-            if (sl_sx_abs(cv) >= 1570796326794897 / 1000000000000000 - 1/100000000000) { return 0; }
-        }
+        let pih2 = sl_sx_pi_mul(1, 2);
+        let dhi = solve_simp(mkadd(val, mkneg(pih2)));
+        let dlo = solve_simp(mkadd(val, pih2));
+        if (is_zero_strong(dhi) == 1 || is_zero_strong(dlo) == 1) { return 0; }
+        let shi = sl_real_sgn(dhi);
+        let slo = sl_real_sgn(dlo);
+        if (shi == 1 || shi == 0 || slo == -1 || slo == 0) { return 0; }
         let inv = sx_op(1, 1, K_TAN, val);
         if (inv == 0) { return 0; }
         let sinv = solve_simp(inv);
@@ -2631,9 +2997,12 @@ fn sl_sx_invert_append(u, val, v) {
             return 1;
         }
         if (nm == "tanh") {
-            if (isone(val) || iszero(mkadd(val, mknum(1, 1)))) { return 0; }
-            let cv = sx_op(3, 1, val, 0);
-            if (sx_op(3, 2, 0, 0) == 1 && sl_sx_abs(cv) >= 1 - 1/1000000000000) { return 0; }
+            let dt1 = solve_simp(mkadd(mknum(1, 1), mkneg(val)));
+            let dt2 = solve_simp(mkadd(val, mknum(1, 1)));
+            if (is_zero_strong(dt1) == 1 || is_zero_strong(dt2) == 1) { return 0; }
+            let st1 = sl_real_sgn(dt1);
+            let st2 = sl_real_sgn(dt2);
+            if (st1 == -1 || st1 == 0 || st2 == -1 || st2 == 0) { return 0; }
             let inv = sp_op(1, 6, val, 0);
             if (inv == 0 || nk(inv) == K_UN) { return 0; }
             let r = sl_sx_sub(na(u), inv);
@@ -2797,7 +3166,7 @@ fn sl_sx_try_subst(r, v, mode) {
 fn sl_sx_has_hard(n, abs_big) {
     if (n == 0) { return 0; }
     let k = nk(n);
-    if ((k >= K_SIN && k <= K_ATAN) || k == K_E || k == K_PI || k == K_EULERGAMMA || k == K_POWE || k == K_SGN || k == K_UNKNOWN || k == K_APPROX) { return 1; }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_E || k == K_PI || k == K_EULERGAMMA || k == K_POWE || k == K_SGN || k == K_UNKNOWN || k == K_PSI || k == K_APPROX) { return 1; }
     if (abs_big == 1 && (k == K_BIG || k == K_BIGFLOAT || k == K_FLOAT)) { return 1; }
     if (k == K_ADD || k == K_MUL) {
         if (sl_sx_has_hard(na(n), abs_big) == 1) { return 1; }
@@ -2834,6 +3203,9 @@ fn sl_sx_abs_walk(n, v, abs_big) {
     }
     if (k == K_UNKNOWN) {
         return sp_op(13, n, sl_sx_abs_walk(na(n), v, abs_big), 0);
+    }
+    if (k == K_PSI) {
+        return sp_op(13, n, sl_sx_abs_walk(na(n), v, abs_big), sl_sx_abs_walk(nb(n), v, abs_big));
     }
     return n;
 }
@@ -3149,11 +3521,22 @@ fn sl_sx_verify_one(cand, orig, vname) {
     let rv = sx_op(4, 7, r, 0);
     let st2 = sx_op(3, 2, 0, 0);
     if (st2 == 1) {
+        let rsc = 1;
+        let cvf = sx_op(4, 7, cand, 0);
+        if (sx_op(3, 2, 0, 0) == 1 && sl_sx_abs(cvf) > rsc) { rsc = sl_sx_abs(cvf); }
+        if (nk(orig) == K_ADD) {
+            sx_op(4, 5, vname, cand);
+            let oa = sx_op(4, 6, na(orig), 0);
+            if (oa != 0) {
+                let oav = sx_op(4, 7, oa, 0);
+                if (sx_op(3, 2, 0, 0) == 1 && sl_sx_abs(oav) > rsc) { rsc = sl_sx_abs(oav); }
+            }
+        }
         if (has_flt == 1) {
-            if (sl_sx_abs(rv) <= 1 / 100000000) { return 1; }
+            if (sl_sx_abs(rv) <= (1 / 100000000) * rsc) { return 1; }
             return 0;
         }
-        if (sl_sx_abs(rv) <= 1 / 100000000000) { return 1; }
+        if (sl_sx_abs(rv) <= (1 / 100000000000) * rsc) { return 1; }
         return 0;
     }
     if (st2 == 2) {
@@ -3497,16 +3880,16 @@ fn sl_cs_refine_newton(deg, k) {
     let zr = cs_op(7, 3, 3, k);
     let zi = cs_op(7, 4, 3, k);
     let it = 0;
-    while (it < 6) {
+    while (it < 16) {
         let pr = sl_nz_eval_r(deg, zr, zi, 1, 0);
         let pi = sl_nz_eval_i(deg, zr, zi, 1, 0);
         let pm = cs_op(7, 8, 1, pr * pr + pi * pi);
-        if (pm == 0) { it = 6; }
+        if (pm == 0) { it = 16; }
         else {
             let ddr = sl_nz_eval_r(deg, zr, zi, 1, 1);
             let ddi = sl_nz_eval_i(deg, zr, zi, 1, 1);
             let dm = ddr * ddr + ddi * ddi;
-            if (dm == 0) { it = 6; }
+            if (dm == 0) { it = 16; }
             else {
                 let nr = zr - (pr * ddr + pi * ddi) / dm;
                 let ni = zi - (pi * ddr - pr * ddi) / dm;
@@ -3514,7 +3897,7 @@ fn sl_cs_refine_newton(deg, k) {
                 let npi = sl_nz_eval_i(deg, nr, ni, 1, 0);
                 let npm = cs_op(7, 8, 1, npr * npr + npi * npi);
                 if (cs_op(7, 8, 5, npm) == 1 && npm < pm) { zr = nr; zi = ni; }
-                else { it = 6; }
+                else { it = 16; }
             }
         }
         it = it + 1;
@@ -3638,7 +4021,7 @@ fn sl_cs_try_shift_cluster(deg, c0_val) {
 }
 
 fn sl_cs_numeric_roots(deg) {
-    if (deg < 3 || deg > 8) { return 0; }
+    if (deg < 3 || deg > 16) { return 0; }
     cs_op(7, 1, 1, 0);
     cs_op(7, 7, 4, 0);
     let k = 0;
@@ -3716,34 +4099,19 @@ fn sl_cs_numeric_roots(deg) {
         let itol = (1 / 100000000000) * zsc;
         if (has_im == 1) { itol = (1 / 1000000000000) * zsc; }
         if (sl_sx_abs(zi) < itol) { zi = 0; }
+        if (zi != 0) {
+            let isc2 = sl_sx_abs(zi);
+            if (isc2 < 1) { isc2 = 1; }
+            if (sl_sx_abs(zr) < (1 / 1000000000000) * isc2) { zr = 0; }
+        }
         if (c0_zero == 1 && sl_sx_abs(zr) < 1 / 1000000000000) { zr = 0; }
         cs_op(7, 2, 3, k);
         cs_op(7, 5, zr, zi);
         k = k + 1;
     }
-    let i = 2;
-    while (i <= deg) {
-        let xr = cs_op(7, 3, 3, i);
-        let xi = cs_op(7, 4, 3, i);
-        let j = i - 1;
-        let moving = 1;
-        while (j >= 1 && moving == 1) {
-            let jr = cs_op(7, 3, 3, j);
-            let ji = cs_op(7, 4, 3, j);
-            if (jr < xr || (jr == xr && ji <= xi)) { moving = 0; }
-            else {
-                cs_op(7, 2, 3, j + 1);
-                cs_op(7, 5, jr, ji);
-                j = j - 1;
-            }
-        }
-        cs_op(7, 2, 3, j + 1);
-        cs_op(7, 5, xr, xi);
-        i = i + 1;
-    }
     if (has_im == 0) {
         let a = 1;
-        while (a < deg) {
+        while (a <= deg) {
             let ai = cs_op(7, 4, 3, a);
             if (ai < 0) {
                 let ar = cs_op(7, 3, 3, a);
@@ -3777,6 +4145,37 @@ fn sl_cs_numeric_roots(deg) {
             }
             a = a + 1;
         }
+    }
+    let i = 2;
+    while (i <= deg) {
+        let xr = cs_op(7, 3, 3, i);
+        let xi = cs_op(7, 4, 3, i);
+        let j = i - 1;
+        let moving = 1;
+        while (j >= 1 && moving == 1) {
+            let jr = cs_op(7, 3, 3, j);
+            let ji = cs_op(7, 4, 3, j);
+            let x_before = 0;
+            if (xi == 0 && ji != 0) { x_before = 1; }
+            else {
+                if (xi == 0 && ji == 0) {
+                    if (xr < jr) { x_before = 1; }
+                } else {
+                    if (xi != 0 && ji != 0) {
+                        x_before = sl_ro_a2_cx_before(xr, xi, jr, ji);
+                    }
+                }
+            }
+            if (x_before == 0) { moving = 0; }
+            else {
+                cs_op(7, 2, 3, j + 1);
+                cs_op(7, 5, jr, ji);
+                j = j - 1;
+            }
+        }
+        cs_op(7, 2, 3, j + 1);
+        cs_op(7, 5, xr, xi);
+        i = i + 1;
     }
     cs_op(2, 1, 0, 0);
     k = 1;

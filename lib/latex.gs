@@ -268,9 +268,6 @@ proc ltx_take_operand s, i {
         }
     }
     lf_right = ltx_substr($s, st, p - 1);
-    if length(lf_right) >= 6 and ltx_substr(lf_right, 1, 5) == "sqrt(" and lf_right[length(lf_right)] == ")" {
-        lf_right = "\\sqrt{" & ltx_substr(lf_right, 6, length(lf_right) - 1) & "}";
-    }
     lf_next = p;
 }
 
@@ -948,9 +945,23 @@ func ltx_restore_var_i(s) {
     return out;
 }
 
-# integrate(f) / sum(f, x, a, b) / prod(...) become the typeset symbols.
-func latex_bigops(s) {
-    if not ("integrate(" in $s or "积分(" in $s or "sum(" in $s or "prod(" in $s) { return $s; }
+func latex_has_bigop(s) {
+    if not ("integrate(" in $s or "积分(" in $s or "sum(" in $s or "prod(" in $s) { return false; }
+    local n = length($s);
+    local i = 1;
+    until i > n {
+        if ltx_word_start($s, i) {
+            if ltx_match($s, i, "integrate(") or ltx_match($s, i, "积分(") or ltx_match($s, i, "sum(") or ltx_match($s, i, "prod(") {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
+# integrate(f) / sum(f, x, a, b) / prod(...) become the typeset symbols (innermost first).
+func latex_bigops_pass(s) {
     local out = "";
     local n = length($s);
     local i = 1;
@@ -984,65 +995,84 @@ func latex_bigops(s) {
                 i = n + 1;
             } else {
                 local inner = ltx_substr($s, po + 1, close - 1);
-                bo_split inner;
-                if hit == "sum" or hit == "prod" {
-                    if hit == "sum" { out &= "\\sum"; } else { out &= "\\prod"; }
-                    if length(bo_args) >= 4 {
-                        local bv = ltx_trim(bo_args[2]);
-                        local body4 = ltx_trim(bo_args[1]);
-                        if ("#" & bv) == "#i" {
-                            bv = "SYMSCBVIX";
-                            body4 = ltx_protect_var_i(body4);
-                        } else {
-                            bv = latex_prefrac(bv);
-                        }
-                        out &= "_{" & bv & "=" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[4]))) & "}";
-                        out &= latex_prefrac(body4);
-                    } elif length(bo_args) == 3 {
-                        # printed form: sum(body, i=start, stop)
-                        local bv3 = bo_lo_var(ltx_trim(bo_args[2]));
-                        local body3 = ltx_trim(bo_args[1]);
-                        if ("#" & bv3) == "#i" {
-                            bv3 = "SYMSCBVIX";
-                            body3 = ltx_protect_var_i(body3);
-                        } else {
-                            bv3 = latex_prefrac(bv3);
-                        }
-                        out &= "_{" & bv3 & "=" & latex_big_lim(latex_prefrac(bo_lo_from(ltx_trim(bo_args[2])))) & "}^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}";
-                        out &= latex_prefrac(body3);
-                    } else {
-                        local body0 = latex_prefrac(ltx_trim(bo_args[1]));
-                        out &= ltx_delim(body0) & body0;
-                    }
+                if latex_has_bigop(inner) {
+                    out &= ltx_substr($s, i, po);
+                    i = po + 1;
                 } else {
-                    # integrate(f, v, a, b): put b upper-right and a lower-right
-                    # on the integral sign, textbook display style.
-                    out &= "\\int";
-                    if length(bo_args) >= 4 and ltx_trim(bo_args[3]) != "" and ltx_trim(bo_args[4]) != "" {
-                        out &= "_{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}";
-                        out &= "^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[4]))) & "}";
+                    bo_split inner;
+                    if hit == "sum" or hit == "prod" {
+                        if hit == "sum" { out &= "\\sum"; } else { out &= "\\prod"; }
+                        if length(bo_args) >= 4 {
+                            local bv = ltx_trim(bo_args[2]);
+                            local body4 = ltx_trim(bo_args[1]);
+                            if ("#" & bv) == "#i" {
+                                bv = "SYMSCBVIX";
+                                body4 = ltx_protect_var_i(body4);
+                            } else {
+                                bv = latex_prefrac(bv);
+                            }
+                            out &= "_{" & bv & "=" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[4]))) & "}";
+                            out &= latex_prefrac(body4);
+                        } elif length(bo_args) == 3 {
+                            # printed form: sum(body, i=start, stop)
+                            local bv3 = bo_lo_var(ltx_trim(bo_args[2]));
+                            local body3 = ltx_trim(bo_args[1]);
+                            if ("#" & bv3) == "#i" {
+                                bv3 = "SYMSCBVIX";
+                                body3 = ltx_protect_var_i(body3);
+                            } else {
+                                bv3 = latex_prefrac(bv3);
+                            }
+                            out &= "_{" & bv3 & "=" & latex_big_lim(latex_prefrac(bo_lo_from(ltx_trim(bo_args[2])))) & "}^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}";
+                            out &= latex_prefrac(body3);
+                        } else {
+                            local body0 = latex_prefrac(ltx_trim(bo_args[1]));
+                            out &= ltx_delim(body0) & body0;
+                        }
+                    } else {
+                        # integrate(f, v, a, b): put b upper-right and a lower-right
+                        # on the integral sign, textbook display style.
+                        out &= "\\int";
+                        if length(bo_args) >= 4 and length(ltx_trim(bo_args[3])) > 0 and length(ltx_trim(bo_args[4])) > 0 {
+                            out &= "_{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[3]))) & "}";
+                            out &= "^{" & latex_big_lim(latex_prefrac(ltx_trim(bo_args[4]))) & "}";
+                        }
+                        local ibv = "x";
+                        if length(bo_args) >= 2 and length(ltx_trim(bo_args[2])) > 0 { ibv = ltx_trim(bo_args[2]); }
+                        local ibody_raw = ltx_trim(bo_args[1]);
+                        if ("#" & ibv) == "#i" {
+                            ibv = "SYMSCBVIX";
+                            ibody_raw = ltx_protect_var_i(ibody_raw);
+                        }
+                        local ibody = latex_prefrac(ibody_raw);
+                        out &= ltx_delim(ibody) & ibody;
+                        out &= "\\,d" & ibv;
                     }
-                    local ibv = "x";
-                    if length(bo_args) >= 2 and length(ltx_trim(bo_args[2])) > 0 { ibv = ltx_trim(bo_args[2]); }
-                    local ibody_raw = ltx_trim(bo_args[1]);
-                    if ("#" & ibv) == "#i" { ibody_raw = ltx_protect_var_i(ibody_raw); }
-                    local ibody = latex_prefrac(ibody_raw);
-                    out &= ltx_delim(ibody) & ibody;
-                    out &= "\\,d" & ibv;
+                    i = close + 1;
                 }
-                i = close + 1;
             }
         }
     }
     return out;
 }
 
-
+func latex_bigops(s) {
+    if not latex_has_bigop($s) { return $s; }
+    local cur = $s;
+    local pass = 0;
+    until pass >= 16 or not latex_has_bigop(cur) {
+        local nxt = latex_bigops_pass(cur);
+        if ("#" & nxt) == ("#" & cur) { return cur; }
+        cur = nxt;
+        pass += 1;
+    }
+    return cur;
+}
 
 # Convert a fragment that was already cut out of the expression (the inside of
-# an absolute value, ...): the normal pipeline minus the token scan.
+# an absolute value, ...): braces/underscores were already escaped at entry.
 func latex_inner(s) {
-    local t = latex_prefrac_multi(latex_bigops(latex_underscores(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s))))));
+    local t = latex_prefrac_multi(latex_bigops(latex_infty_tokens(latex_pi_tokens($s))));
     t = latex_sqrt_calls(t);
     t = latex_mul_calls(t);
     t = latex_exp_frac(t);
@@ -1207,6 +1237,7 @@ func latex_pi_tokens(s) {
 list lmx_parts;
 list lmx_is_mat;
 var lmx_tex = 0;
+var ltx_is_result = 0;
 
 proc latex_result s {
     if not ("[" in $s) {
@@ -1408,8 +1439,80 @@ func ltx_find_esc_brace_close(s, p) {
     return 0;
 }
 
+# Rewrite special Greek functions (gamma/Psi/zeta/euler_gamma), rootOf and
+# scientific-notation literals (e.g. 9.85e433 -> 9.85 \times 10^{433}).
+func latex_spec_tokens(s) {
+    local out = "";
+    local i = 1;
+    local n = length($s);
+    until i > n {
+        local ch = $s[i];
+        local ws = (i == 1) or not ($s[i - 1] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_\\");
+        if ws and ch == "e" and ltx_match($s, i, "euler_gamma") and (i + 11 > n or not ($s[i + 11] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) {
+            out &= "\\gamma";
+            i += 11;
+        } elif ws and ch == "g" and ltx_match($s, i, "gamma(") {
+            out &= "\\Gamma(";
+            i += 6;
+        } elif ws and ch == "z" and ltx_match($s, i, "zeta(") {
+            out &= "\\zeta(";
+            i += 5;
+        } elif ws and ch == "r" and ltx_match($s, i, "rootOf(") {
+            out &= "\\operatorname{rootOf}(";
+            i += 7;
+        } elif ws and ch == "p" and ltx_match($s, i, "Psi(") {
+            local q = ltx_find_close($s, i + 3, "(", ")");
+            if q > 0 {
+                local inner = ltx_substr($s, i + 4, q - 1);
+                local cp = 0;
+                local d = 0;
+                local k = 1;
+                local ilen = length(inner);
+                until k > ilen or cp > 0 {
+                    local ic = inner[k];
+                    if ic == "(" or ic == "[" or ic == "{" { d += 1; }
+                    elif ic == ")" or ic == "]" or ic == "}" { d -= 1; }
+                    elif ic == "," and d == 0 { cp = k; }
+                    k += 1;
+                }
+                if cp > 0 {
+                    local a1 = ltx_trim(ltx_substr(inner, 1, cp - 1));
+                    local a2 = ltx_trim(ltx_substr(inner, cp + 1, ilen));
+                    out &= "\\Psi^{(" & a2 & ")}(" & a1 & ")";
+                } else {
+                    out &= "\\Psi(" & inner & ")";
+                }
+                i = q + 1;
+            } else {
+                out &= "\\Psi(";
+                i += 4;
+            }
+        } elif ltx_is_result == 1 and (ch == "e" or ch == "E") and i > 1 and ($s[i - 1] in "0123456789") {
+            local ej = i + 1;
+            local esgn = "";
+            if ej <= n and ($s[ej] == "+" or $s[ej] == "-") {
+                if $s[ej] == "-" { esgn = "-"; }
+                ej += 1;
+            }
+            local est = ej;
+            until ej > n or not ($s[ej] in "0123456789") { ej += 1; }
+            if ej > est and (ej > n or not ($s[ej] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")) {
+                out &= "\\times 10^{" & esgn & ltx_substr($s, est, ej - 1) & "}";
+                i = ej;
+            } else {
+                out &= ch;
+                i += 1;
+            }
+        } else {
+            out &= ch;
+            i += 1;
+        }
+    }
+    return out;
+}
+
 proc latex_text_side s {
-    local root_txt = latex_prefrac_multi(latex_bigops(latex_underscores(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s))))));
+    local root_txt = latex_prefrac_multi(latex_bigops(latex_underscores(latex_spec_tokens(latex_escape_braces(latex_infty_tokens(latex_pi_tokens($s)))))));
     delete ltx_closers;
     delete ltx_stk_txt;
     delete ltx_stk_i;
@@ -1457,9 +1560,12 @@ proc latex_text_side s {
                     ltx_stk_out[sp] &= c;
                     ltx_stk_i[sp] = i + 1;
                 }
-            } elif c == "a" and sp < 40 and ltx_match(txt, i, "abs(") and ltx_word_start(txt, i) and not ("\\sqrt{" in ltx_stk_open) {
+            } elif c == "a" and sp < 40 and ltx_match(txt, i, "abs(") and ltx_word_start(txt, i) {
                 local q = ltx_find_close(txt, i + 3, "(", ")");
                 if q > 0 {
+                    if "\\sqrt{" in ltx_stk_open and length(ltx_stk_out[sp]) >= 5 and ltx_match(ltx_stk_out[sp], length(ltx_stk_out[sp]) - 4, "\\cdot") {
+                        ltx_stk_out[sp] &= " ";
+                    }
                     local inner = ltx_substr(txt, i + 4, q - 1);
                     ltx_stk_i[sp] = q + 1;
                     add latex_prefrac_multi(inner) to ltx_stk_txt;
@@ -1532,13 +1638,19 @@ proc latex_text_side s {
                 ltx_out = ltx_stk_out[sp];
                 ltx_split_left;
                 ltx_take_operand txt, i + 1;
-                if ltx_match(lf_right, 1, "sqrt(") and length(lf_right) >= 6 and lf_right[length(lf_right)] == ")" {
-                    lf_right = "\\sqrt{" & latex_prefrac_multi(ltx_substr(lf_right, 6, length(lf_right) - 1)) & "}";
-                }
                 lf_left = latex_strip_parens(lf_left);
                 lf_right = latex_strip_parens(lf_right);
-                ltx_stk_out[sp] = lf_prefix & "\\frac{" & lf_left & "}{" & lf_right & "}";
                 ltx_stk_i[sp] = lf_next;
+                if sp < 40 {
+                    ltx_stk_out[sp] = lf_prefix;
+                    add latex_prefrac_multi(lf_right) to ltx_stk_txt;
+                    add 1 to ltx_stk_i;
+                    add "" to ltx_stk_out;
+                    add ("\\frac{" & lf_left & "}{") to ltx_stk_open;
+                    add "}" to ltx_stk_close;
+                } else {
+                    ltx_stk_out[sp] = lf_prefix & "\\frac{" & lf_left & "}{" & lf_right & "}";
+                }
             } elif c == "*" {
                 ltx_stk_out[sp] &= "\\cdot";
                 ltx_stk_i[sp] = i + 1;

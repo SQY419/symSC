@@ -353,8 +353,8 @@ async function createSession(filePath) {
     expectErr('T5.26 fractional factorial error', '(1/2)!', '阶乘参数必须是非负整数', 'Factorial requires a non-negative integer');
 
     eq('T5.27 gamma exact integers & half-integers', '[gamma(6), gamma(1/2), gamma(5/2), gamma(-1/2)]', '[120, sqrt(pi), 3/4*sqrt(pi), -2*sqrt(pi)]');
-    expectErr('T5.28 gamma(0) pole error', 'gamma(0)', 'gamma 的定义域错误', 'gamma domain error');
-    expectErr('T5.29 gamma(-3) pole error', 'gamma(-3)', 'gamma 的定义域错误', 'gamma domain error');
+    eq('T5.28 gamma(0) pole -> undef', 'gamma(0)', 'undef');
+    eq('T5.29 gamma(-3) pole -> undef', 'gamma(-3)', 'undef');
     const g13 = Number(s.ask('approx(gamma(1/3))').res);
     check('T5.30 approx(gamma(1/3)) Lanczos precision', Number.isFinite(g13) && Math.abs(g13 - 2.6789385347077476) < 1e-10, String(g13));
     const g200 = s.ask('approx(gamma(200))');
@@ -577,11 +577,11 @@ async function createSession(filePath) {
     eq('CR.MATH02.4 1-arg solve(x/x > 0) infers x and excludes 0', 'solve(x/x > 0)', '{x < 0, x > 0}');
     eq('CR.MATH02.5 negative power solve(x^(-1)*x > 0, x) excludes 0', 'solve(x^(-1)*x > 0, x)', '{x < 0, x > 0}');
 
-    // MATH-03: Forward/inverse Laplace target variable collision isolation
-    eq('CR.MATH03.1 laplace(t*cos(s*t), t, s) == 0', 'laplace(t * cos(s*t), t, s)', '0');
-    eq('CR.MATH03.2 laplace(cos(s*t), t, s) == 1/(2*s)', 'laplace(cos(s*t), t, s)', '1/(2*s)');
-    eq('CR.MATH03.3 laplace(e^(s*t), t, s) == undef', 'laplace(e^(s*t), t, s)', 'undef');
-    eq('CR.MATH03.4 ilaplace(1/(s - t), s, t) == e^(t^2)', 'ilaplace(1/(s - t), s, t)', 'e^(t^2)');
+    // MATH-03: Forward/inverse Laplace target variable collision error (S2-03)
+    expectErr('CR.MATH03.1 laplace(t*cos(s*t), t, s) target var collision error', 'laplace(t * cos(s*t), t, s)', 'laplace 的变量无效', 'Invalid laplace variable');
+    expectErr('CR.MATH03.2 laplace(cos(s*t), t, s) target var collision error', 'laplace(cos(s*t), t, s)', 'laplace 的变量无效', 'Invalid laplace variable');
+    expectErr('CR.MATH03.3 laplace(e^(s*t), t, s) target var collision error', 'laplace(e^(s*t), t, s)', 'laplace 的变量无效', 'Invalid laplace variable');
+    expectErr('CR.MATH03.4 ilaplace(1/(s - t), s, t) target var collision error', 'ilaplace(1/(s - t), s, t)', 'ilaplace 的变量无效', 'Invalid ilaplace variable');
 
     // MATH-04: Numeric tolerance partial-pivoting nullspace for 3x3+ irreducible eigenvects
     function verifyNumericEigenvects(tag, matStr, expectedCount) {

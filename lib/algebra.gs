@@ -74,14 +74,48 @@ var alg_br_d = 1;
 var alg_br_ns = "1";
 var alg_br_ds = "1";
 var alg_br_big = false;
-list cd_stk_a;
-list cd_stk_b;
 
 func is_safe_int_str(s) {
     local n = length($s);
     if n == 0 { return false; }
     if $s[1] == "-" { return n <= 16; }
     return n <= 15;
+}
+
+func bi_mod_small(s, dv) {
+    if $dv <= 1 { return 0; }
+    local i = 1;
+    local n = length($s);
+    if n > 0 and $s[1] == "-" { i = 2; }
+    local rem = 0;
+    until i > n {
+        rem = (rem * 10 + ($s[i] + 0)) % $dv;
+        i++;
+    }
+    return rem;
+}
+
+func bi_gcd_fast(a, b) {
+    local aa = bi_norm($a);
+    local bb = bi_norm($b);
+    if length(aa) > 0 and aa[1] == "-" { aa = substr(aa, 2, length(aa)); }
+    if length(bb) > 0 and bb[1] == "-" { bb = substr(bb, 2, length(bb)); }
+    if aa == "0" { return bb; }
+    if bb == "0" { return aa; }
+    if aa == "1" or bb == "1" { return "1"; }
+    if length(aa) <= 14 and length(bb) <= 14 {
+        return "" & gcd_i(aa + 0, bb + 0);
+    }
+    if length(bb) <= 14 {
+        local bv = bb + 0;
+        return "" & gcd_i(bv, bi_mod_small(aa, bv));
+    }
+    if length(aa) <= 14 {
+        local av = aa + 0;
+        return "" & gcd_i(av, bi_mod_small(bb, av));
+    }
+    bi_gcd_str aa, bb;
+    return bi_gcd_str;
 }
 
 proc rs_norm n, d {
@@ -137,8 +171,7 @@ proc rs_norm n, d {
                 rs_n = int_str(nv);
                 rs_d = int_str(dv);
             } else {
-                bi_gcd_str nn, dd;
-                local g = bi_gcd_str;
+                local g = bi_gcd_fast(nn, dd);
                 if ("[" & g) != "[0" and ("[" & g) != "[1" {
                     nn = frac_div_str(nn, g);
                     dd = frac_div_str(dd, g);
@@ -167,8 +200,7 @@ proc rs_add an, ad, bn, bd {
             rs_d = int_str(rd);
         } elif prev_err == "" and (err == "数值乘法溢出" or err == "数值加法溢出" or err == "数值超出安全整数范围") {
             err = "";
-            bi_gcd_str $ad, $bd;
-            local g = bi_gcd_str;
+            local g = bi_gcd_fast($ad, $bd);
             local ad1 = $ad;
             local bd1 = $bd;
             if ("[" & g) != "[0" and ("[" & g) != "[1" {
@@ -193,8 +225,7 @@ proc rs_add an, ad, bn, bd {
         rs_n = bi_add_str;
         rs_d = "1";
     } else {
-        bi_gcd_str $ad, $bd;
-        local g = bi_gcd_str;
+        local g = bi_gcd_fast($ad, $bd);
         local ad1 = $ad;
         local bd1 = $bd;
         if ("[" & g) != "[0" and ("[" & g) != "[1" {
@@ -229,10 +260,8 @@ proc rs_mul an, ad, bn, bd {
             rs_d = int_str(rd);
         } elif prev_err == "" and (err == "数值乘法溢出" or err == "数值超出安全整数范围") {
             err = "";
-            bi_gcd_str $an, $bd;
-            local g1 = bi_gcd_str;
-            bi_gcd_str $bn, $ad;
-            local g2 = bi_gcd_str;
+            local g1 = bi_gcd_fast($an, $bd);
+            local g2 = bi_gcd_fast($bn, $ad);
             local a1 = $an;
             local b2 = $bd;
             if ("[" & g1) != "[0" and ("[" & g1) != "[1" {
@@ -255,10 +284,8 @@ proc rs_mul an, ad, bn, bd {
             rs_d = "1";
         }
     } else {
-        bi_gcd_str $an, $bd;
-        local g1 = bi_gcd_str;
-        bi_gcd_str $bn, $ad;
-        local g2 = bi_gcd_str;
+        local g1 = bi_gcd_fast($an, $bd);
+        local g2 = bi_gcd_fast($bn, $ad);
         local a1 = $an;
         local b2 = $bd;
         if ("[" & g1) != "[0" and ("[" & g1) != "[1" {
@@ -374,11 +401,11 @@ proc num_pow_node n, d, e {
     } elif $n == -1 and $d == 1 {
         if $e % 2 == 0 { mk_num 1, 1; } else { mk_num -1, 1; }
         num_pow_node = mk_num;
-    } elif abs($e) > 100000 {
+    } elif abs($e) > MAX_SYM_POW {
         set_err "指数过大";
         num_pow_node = 0;
     } else {
-        local can_fast = abs($e) <= MAX_EXP;
+        local can_fast = abs($e) <= 64;
         if can_fast {
             local prev_err = err;
             rat_pow $n, $d, $e;
@@ -433,7 +460,7 @@ proc add_factor base, exp {
             }
         }
         if found > 0 {
-            if abs($exp) > MAX_EXP or abs(fac_exp[found]) > MAX_EXP or ($exp > 0 and fac_exp[found] > MAX_EXP - $exp) or ($exp < 0 and fac_exp[found] < -MAX_EXP - $exp) {
+            if abs($exp) > MAX_SYM_POW or abs(fac_exp[found]) > MAX_SYM_POW or ($exp > 0 and fac_exp[found] > MAX_SYM_POW - $exp) or ($exp < 0 and fac_exp[found] < -MAX_SYM_POW - $exp) {
                 set_err "指数过大";
             } else {
                 fac_exp[found] = fac_exp[found] + $exp;
@@ -490,21 +517,23 @@ proc pow_node base, e {
             }
             pow_node = id;
         }
-    } elif (nd_kind[$base] == K.E or nd_kind[$base] == K.Pi) and abs($e) <= 100000 {
+    } elif (nd_kind[$base] == K.E or nd_kind[$base] == K.Pi or nd_kind[$base] == K.EulerGamma) and abs($e) <= MAX_SYM_POW {
         local id = new_node(K.Pow, $base, 0, $e, 1, "");
         if id != 0 {
             nd_sig[id] = "P(" & nd_sig[$base] & "," & int_str($e) & ")";
             nd_deg[id] = 0;
         }
         pow_node = id;
+    } elif nd_kind[$base] == K.RootOf and abs($e) <= MAX_SYM_POW {
+        pow_node = ro_pow_eval($base, $e);
     } elif nd_kind[$base] == K.Num {
         num_pow_node nd_num[$base], nd_den[$base], $e;
         pow_node = num_pow_node;
-    } elif abs($e) > MAX_EXP {
+    } elif abs($e) > MAX_SYM_POW {
         set_err "指数过大";
         pow_node = 0;
     } elif nd_kind[$base] == K.Big {
-        if $e >= 1 and $e <= MAX_EXP {
+        if $e >= 1 and $e <= MAX_SYM_POW {
             bi_pow_str nd_txt[$base], $e;
             if err == "" {
                 mk_big bi_pow_str;
@@ -537,6 +566,9 @@ proc pow_node base, e {
                 pow_node = 0;
             }
         }
+    } elif nd_kind[$base] == K.BigFloat {
+        mk_bf_pow $base, $e;
+        pow_node = mk_bf_pow;
     } elif nd_kind[$base] == K.Float {
         local fv = float_pow_value(nd_num[$base], $e);
         if err == "" {
@@ -549,7 +581,7 @@ proc pow_node base, e {
         local ee = $e;
         until nd_kind[b] != K.Pow {
             local ne = ee * nd_num[b];
-            if abs(ne) > MAX_EXP {
+            if abs(ne) > MAX_SYM_POW {
                 set_err "指数过大";
                 ee = 0;
                 b = 0;
@@ -569,7 +601,7 @@ proc pow_node base, e {
             num_pow_node nd_num[b], nd_den[b], ee;
             pow_node = num_pow_node;
         } elif nd_kind[b] == K.Big {
-            if ee >= 1 and ee <= MAX_EXP {
+            if ee >= 1 and ee <= MAX_SYM_POW {
                 bi_pow_str nd_txt[b], ee;
                 if err == "" { mk_big bi_pow_str; pow_node = mk_big; } else { pow_node = 0; }
             } elif ee == -1 {
@@ -594,6 +626,9 @@ proc pow_node base, e {
                     pow_node = 0;
                 }
             }
+        } elif nd_kind[b] == K.BigFloat {
+            mk_bf_pow b, ee;
+            pow_node = mk_bf_pow;
         } elif nd_kind[b] == K.Float {
             local fv = float_pow_value(nd_num[b], ee);
             if err == "" {
@@ -601,6 +636,8 @@ proc pow_node base, e {
             } else {
                 pow_node = 0;
             }
+        } elif nd_kind[b] == K.RootOf {
+            pow_node = ro_pow_eval(b, ee);
         } else {
             local id = new_node(K.Pow, b, 0, ee, 1, "");
             nd_sig[id] = "P(" & nd_sig[b] & "," & int_str(ee) & ")";
@@ -753,6 +790,7 @@ proc build_product cn, cd {
         }
         delete fac_node;
         local deg = 0;
+        local ro_red = false;
         local i = 1;
         until i > fac_count or err != "" {
             if fac_exp[i] == 0 {
@@ -786,6 +824,34 @@ proc build_product cn, cd {
                         out_ds = rs_d;
                     }
                     i++;
+                } elif nd_kind[fac_base[i]] == K.RootOf and nd_kind[f] != K.Pow and nd_kind[f] != K.RootOf {
+                    ro_red = true;
+                    if nd_kind[f] == K.Mul and nd_kind[nd_a[f]] == K.Num {
+                        local fcf = nd_a[f];
+                        if out_big == false {
+                            local prev_err2 = err;
+                            rat_mul out_n, out_d, nd_num[fcf], nd_den[fcf];
+                            if rok {
+                                out_n = rn;
+                                out_d = rd;
+                            } elif prev_err2 == "" and (err == "数值乘法溢出" or err == "数值超出安全整数范围") {
+                                err = "";
+                                out_big = true;
+                                out_ns = int_str(out_n);
+                                out_ds = int_str(out_d);
+                                rs_mul out_ns, out_ds, int_str(nd_num[fcf]), int_str(nd_den[fcf]);
+                                out_ns = rs_n;
+                                out_ds = rs_d;
+                            }
+                        } else {
+                            rs_mul out_ns, out_ds, int_str(nd_num[fcf]), int_str(nd_den[fcf]);
+                            out_ns = rs_n;
+                            out_ds = rs_d;
+                        }
+                        f = nd_b[f];
+                    }
+                    add f to fac_node;
+                    i++;
                 } else {
                     add f to fac_node;
                     if fac_exp[i] > 0 {
@@ -798,7 +864,28 @@ proc build_product cn, cd {
         if err != "" or (out_big == false and out_n == 0) or (out_big and ("[" & out_ns) == "[0") {
             if err != "" { build_product = 0; }
             else { mk_num 0, 1; build_product = mk_num; }
+        } elif ro_red and length(fac_node) == 1 and nd_kind[fac_node[1]] == K.Add {
+            if out_big {
+                build_product = ro_scale_sum(out_ns, out_ds, fac_node[1]);
+            } elif out_n != 1 or out_d != 1 {
+                build_product = ro_scale_sum(int_str(out_n), int_str(out_d), fac_node[1]);
+            } else {
+                build_product = fac_node[1];
+            }
         } else {
+            if ro_red and out_big == false and length(fac_node) > 1 {
+                local rsi = 2;
+                until rsi > length(fac_node) {
+                    local rsf = fac_node[rsi];
+                    local rsj = rsi;
+                    until rsj <= 1 or nd_sig[fac_node[rsj - 1]] <= nd_sig[rsf] {
+                        fac_node[rsj] = fac_node[rsj - 1];
+                        rsj--;
+                    }
+                    fac_node[rsj] = rsf;
+                    rsi++;
+                }
+            }
             local cur = 0;
             local coef_id = 0;
             local comps = 0;
@@ -811,17 +898,21 @@ proc build_product cn, cd {
                     out_d = out_ds + 0;
                     out_big = false;
                 } else {
-                    if ("[" & out_ns) == "[-1" {
-                        mk_num -1, 1;
-                        coef_id = mk_num;
-                    } elif is_safe_int_str(out_ns) and ("[" & out_ns) != "[1" {
-                        mk_num out_ns + 0, 1;
-                        coef_id = mk_num;
-                    } elif ("[" & out_ns) != "[1" {
-                        mk_big out_ns;
+                    if is_safe_int_str(out_ds) {
+                        local cn_v = 1;
+                        local cd_v = out_ds + 0;
+                        if out_ns[1] == "-" and (length(fac_node) > 0 or cd_v > 1) {
+                            cn_v = -1;
+                            mk_big substr(out_ns, 2, length(out_ns));
+                        } else {
+                            mk_big out_ns;
+                        }
                         add mk_big to fac_node;
-                    }
-                    if ("[" & out_ds) != "[1" {
+                        if cn_v != 1 or cd_v != 1 {
+                            mk_num cn_v, cd_v;
+                            coef_id = mk_num;
+                        }
+                    } else {
                         mk_big out_ds;
                         local bd = mk_big;
                         local pid = new_node(K.Pow, bd, 0, -1, 1, "");
@@ -829,6 +920,21 @@ proc build_product cn, cd {
                             nd_sig[pid] = "P(" & nd_sig[bd] & ",-1)";
                             nd_deg[pid] = 0;
                             add pid to fac_node;
+                        }
+                        if is_safe_int_str(out_ns) {
+                            if ("[" & out_ns) != "[1" {
+                                mk_num out_ns + 0, 1;
+                                coef_id = mk_num;
+                            }
+                        } else {
+                            if out_ns[1] == "-" {
+                                mk_num -1, 1;
+                                coef_id = mk_num;
+                                mk_big substr(out_ns, 2, length(out_ns));
+                            } else {
+                                mk_big out_ns;
+                            }
+                            add mk_big to fac_node;
                         }
                     }
                     local si = 2;
@@ -898,9 +1004,6 @@ var bf_m2 = 0;
 var bf_e2 = 0;
 var bf_es1 = "0";
 var bf_es2 = "0";
-var bf_m = 0;
-var bf_e = 0;
-var bf_es = "0";
 
 func bf_numeric(x) {
     local k = nd_kind[$x];
@@ -976,103 +1079,19 @@ proc bf_parts x, which {
     }
 }
 
-proc bf_norm {
-    if bf_m == "NaN" or bf_m == "Infinity" or bf_m == "-Infinity" or (bf_m != 0 and abs(bf_m) / 2 == abs(bf_m)) {
-        set_err "数值不是有限数";
-        bf_m = 0;
-        bf_e = 0;
-        bf_es = "0";
-    } elif bf_m == 0 {
-        bf_e = 0;
-        bf_es = "0";
-    } else {
-        local de = 0;
-        until abs(bf_m) < 10 { bf_m = bf_m / 10; de++; }
-        until abs(bf_m) >= 1 { bf_m = bf_m * 10; de--; }
-        if de != 0 {
-            bf_e += de;
-            bi_add_str bf_es, int_str(de);
-            bf_es = bi_norm(bi_add_str);
-        }
-    }
-}
-
 proc mk_bf_mul a, b {
-    bf_parts $a, 1;
-    bf_parts $b, 2;
-    bf_m = bf_m1 * bf_m2;
-    bf_e = bf_e1 + bf_e2;
-    bi_add_str bf_es1, bf_es2;
-    bf_es = bi_norm(bi_add_str);
-    bf_norm;
-    if err != "" {
-        mk_bf_mul = 0;
-    } elif bf_m == 0 {
-        mk_num 0, 1;
-        mk_bf_mul = mk_num;
-    } else {
-        mk_bigfloat (fmt_dec(bf_m) & "e" & big_exp_str(bf_es));
-        mk_bf_mul = mk_bigfloat;
-    }
+    if err != "" { mk_bf_mul = 0; }
+    else { mk_bf_mul = vm_alg_run(71, 1, $a, $b); }
 }
 
 proc mk_bf_add a, b {
-    bf_parts $a, 1;
-    bf_parts $b, 2;
-    bf_m = bf_m1; bf_e = bf_e1; bf_es = bf_es1; bf_norm;
-    bf_m1 = bf_m; bf_e1 = bf_e; bf_es1 = bf_es;
-    if err == "" {
-        bf_m = bf_m2; bf_e = bf_e2; bf_es = bf_es2; bf_norm;
-        bf_m2 = bf_m; bf_e2 = bf_e; bf_es2 = bf_es;
-    }
-    if err != "" {
-        mk_bf_add = 0;
-    } elif bf_m1 == 0 and bf_m2 == 0 {
-        mk_num 0, 1;
-        mk_bf_add = mk_num;
-    } elif bf_m1 == 0 {
-        mk_bigfloat (fmt_dec(bf_m2) & "e" & big_exp_str(bf_es2));
-        mk_bf_add = mk_bigfloat;
-    } elif bf_m2 == 0 {
-        mk_bigfloat (fmt_dec(bf_m1) & "e" & big_exp_str(bf_es1));
-        mk_bf_add = mk_bigfloat;
-    } else {
-        local ce = cmp_bi_signed(bf_es1, bf_es2);
-        local e_max = bf_es1;
-        if ce < 0 { e_max = bf_es2; }
-        bi_sub_str bf_es1, bf_es2;
-        local diff_s = bi_norm(bi_sub_str);
-        local abs_d = diff_s;
-        if length(abs_d) > 0 and abs_d[1] == "-" { abs_d = substr(abs_d, 2, length(abs_d)); }
-        if length(abs_d) > 2 or (abs_d + 0) > 22 {
-            if ce >= 0 {
-                mk_bigfloat (fmt_dec(bf_m1) & "e" & big_exp_str(bf_es1));
-            } else {
-                mk_bigfloat (fmt_dec(bf_m2) & "e" & big_exp_str(bf_es2));
-            }
-            mk_bf_add = mk_bigfloat;
-        } else {
-            local d = diff_s + 0;
-            local t1 = bf_m1;
-            local t2 = bf_m2;
-            if d < 0 { t1 = t1 / pow10_dec(0 - d); }
-            elif d > 0 { t2 = t2 / pow10_dec(d); }
-            local m = t1 + t2;
-            bf_m = m;
-            bf_e = e_max + 0;
-            bf_es = e_max;
-            bf_norm;
-            if err != "" {
-                mk_bf_add = 0;
-            } elif bf_m == 0 {
-                mk_num 0, 1;
-                mk_bf_add = mk_num;
-            } else {
-                mk_bigfloat (fmt_dec(bf_m) & "e" & big_exp_str(bf_es));
-                mk_bf_add = mk_bigfloat;
-            }
-        }
-    }
+    if err != "" { mk_bf_add = 0; }
+    else { mk_bf_add = vm_alg_run(71, 2, $a, $b); }
+}
+
+proc mk_bf_pow base, e {
+    if err != "" { mk_bf_pow = 0; }
+    else { mk_bf_pow = vm_alg_run(71, 3, $base, $e); }
 }
 
 proc mk_mul_inf inf_n, other {
@@ -1115,19 +1134,90 @@ proc mk_mul_inf inf_n, other {
     }
 }
 
+proc mk_deferred_vec_mul a, b {
+    local id = new_node(K.Mul, $a, $b, 0, 1, "");
+    if id != 0 {
+        nd_sig[id] = "M(" & nd_sig[$a] & "," & nd_sig[$b] & ")";
+        nd_deg[id] = nd_deg[$a] + nd_deg[$b];
+    }
+    mk_deferred_vec_mul = id;
+}
+
 proc mk_mul a, b {
     local aa = num_coerce($a);
     local bb = num_coerce($b);
-    if is_container(aa) or is_container(bb) {
+    if has_deferred_vec(aa) or has_deferred_vec(bb) {
+        if (is_container(aa) or has_deferred_vec(aa)) and (is_container(bb) or has_deferred_vec(bb)) {
+            local ma = aa;
+            local mb = bb;
+            if has_deferred_vec(ma) { ma = materialize_scaled_vec(ma); }
+            if has_deferred_vec(mb) { mb = materialize_scaled_vec(mb); }
+            if err != "" or ma == 0 or mb == 0 {
+                mk_mul = 0;
+            } elif is_container(ma) and is_container(mb) {
+                cont_mul ma, mb;
+                mk_mul = cont_mul;
+            } else {
+                mk_mul ma, mb;
+            }
+        } elif has_deferred_vec(aa) and is_scalar_node(bb) {
+            if is_one(bb) {
+                mk_mul = aa;
+            } elif is_zero(bb) {
+                local ma0 = materialize_scaled_vec(aa);
+                if err == "" and is_container(ma0) { cont_scale bb, ma0; mk_mul = cont_scale; }
+                else { mk_mul = 0; }
+            } else {
+                mk_deferred_vec_mul aa, bb;
+                mk_mul = mk_deferred_vec_mul;
+            }
+        } elif has_deferred_vec(bb) and is_scalar_node(aa) {
+            if is_one(aa) {
+                mk_mul = bb;
+            } elif is_zero(aa) {
+                local mb0 = materialize_scaled_vec(bb);
+                if err == "" and is_container(mb0) { cont_scale aa, mb0; mk_mul = cont_scale; }
+                else { mk_mul = 0; }
+            } else {
+                mk_deferred_vec_mul aa, bb;
+                mk_mul = mk_deferred_vec_mul;
+            }
+        } else {
+            set_err "容器乘法不支持";
+            mk_mul = 0;
+        }
+    } elif is_container(aa) or is_container(bb) {
         if is_container(aa) and is_container(bb) {
             cont_mul aa, bb;
             mk_mul = cont_mul;
         } elif is_container(aa) and is_scalar_node(bb) {
-            cont_scale bb, aa;
-            mk_mul = cont_scale;
+            if not force_vec_scale and nd_kind[aa] == K.Vec {
+                pc_has_var bb;
+                if pc_has_var {
+                    mk_deferred_vec_mul aa, bb;
+                    mk_mul = mk_deferred_vec_mul;
+                } else {
+                    cont_scale bb, aa;
+                    mk_mul = cont_scale;
+                }
+            } else {
+                cont_scale bb, aa;
+                mk_mul = cont_scale;
+            }
         } elif is_container(bb) and is_scalar_node(aa) {
-            cont_scale aa, bb;
-            mk_mul = cont_scale;
+            if not force_vec_scale and nd_kind[bb] == K.Vec {
+                pc_has_var aa;
+                if pc_has_var {
+                    mk_deferred_vec_mul aa, bb;
+                    mk_mul = mk_deferred_vec_mul;
+                } else {
+                    cont_scale aa, bb;
+                    mk_mul = cont_scale;
+                }
+            } else {
+                cont_scale aa, bb;
+                mk_mul = cont_scale;
+            }
         } else {
             set_err "容器乘法不支持";
             mk_mul = 0;
@@ -1244,11 +1334,14 @@ proc mk_mul a, b {
                 if nd_kind[bb] == K.Num {
                     num_pow_node nd_num[bb], nd_den[bb], ee;
                     if err == "" { alg_br_mul_node num_pow_node; }
+                } elif nd_kind[bb] == K.BigFloat {
+                    mk_bf_pow bb, ee;
+                    if err == "" { add_factor mk_bf_pow, 1; }
                 } elif nd_kind[bb] == K.Big {
-                    if ee >= 1 and ee <= MAX_EXP {
+                    if ee >= 1 and ee <= MAX_SYM_POW {
                         bi_pow_str nd_txt[bb], ee;
                         if err == "" { alg_br_mul_str bi_pow_str, "1"; }
-                    } elif ee < 0 and abs(ee) <= MAX_EXP {
+                    } elif ee < 0 and abs(ee) <= MAX_SYM_POW {
                         bi_pow_str nd_txt[bb], 0 - ee;
                         if err == "" { alg_br_mul_str "1", bi_pow_str; }
                     } else {
@@ -1276,17 +1369,28 @@ proc mk_mul a, b {
             } else {
                 local pcn = 1;
                 local pcd = 1;
-                if ("[" & rs_n) == "[-1" {
-                    pcn = -1;
-                } elif is_safe_int_str(rs_n) and ("[" & rs_n) != "[1" {
-                    pcn = rs_n + 0;
-                } elif ("[" & rs_n) != "[1" {
-                    mk_big rs_n;
+                if is_safe_int_str(rs_d) {
+                    pcd = rs_d + 0;
+                    if rs_n[1] == "-" and (fac_count > 0 or pcd > 1) {
+                        pcn = -1;
+                        mk_big substr(rs_n, 2, length(rs_n));
+                    } else {
+                        mk_big rs_n;
+                    }
                     add_factor mk_big, 1;
-                }
-                if ("[" & rs_d) != "[1" {
+                } else {
                     mk_big rs_d;
                     add_factor mk_big, -1;
+                    if is_safe_int_str(rs_n) {
+                        pcn = rs_n + 0;
+                    } elif rs_n[1] == "-" {
+                        pcn = -1;
+                        mk_big substr(rs_n, 2, length(rs_n));
+                        add_factor mk_big, 1;
+                    } else {
+                        mk_big rs_n;
+                        add_factor mk_big, 1;
+                    }
                 }
                 build_product pcn, pcd;
                 mk_mul = build_product;
@@ -1337,203 +1441,16 @@ proc mk_neg x {
 }
 
 var surd_big = false;
-var surd_ok = false;
-var surd_a = 0;
-var surd_b = 0;
-var surd_d = 0;
-list surd_terms;
 list surd_stk;
-
-proc surd_add_term term, sign {
-    if nd_kind[$term] == K.Num and nd_den[$term] == 1 {
-        surd_a = surd_a + $sign * nd_num[$term];
-    } else {
-        local factors = 0;
-        local coeff = $sign;
-        local rad = 0;
-        local sp = 0;
-        delete surd_stk;
-        sp++; add $term to surd_stk;
-        until sp == 0 {
-            local x = surd_stk[sp];
-            sp--;
-            if nd_kind[x] == K.Mul {
-                sp++;
-                if sp > length(surd_stk) { add nd_b[x] to surd_stk; } else { surd_stk[sp] = nd_b[x]; }
-                sp++;
-                if sp > length(surd_stk) { add nd_a[x] to surd_stk; } else { surd_stk[sp] = nd_a[x]; }
-            } elif nd_kind[x] == K.Sqrt {
-                if factors > 0 or nd_kind[nd_a[x]] != K.Num or nd_den[nd_a[x]] != 1 {
-                    surd_ok = false;
-                    sp = 0;
-                } else {
-                    rad = nd_a[x];
-                    factors++;
-                }
-            } elif nd_kind[x] == K.Num and nd_den[x] == 1 {
-                coeff = coeff * nd_num[x];
-            } else {
-                surd_ok = false;
-                sp = 0;
-            }
-        }
-        if factors != 1 or surd_ok == false {
-            surd_ok = false;
-        } else {
-            if surd_b != 0 { surd_ok = false; }
-            else {
-                surd_b = coeff;
-                surd_d = nd_num[rad];
-            }
-        }
-    }
-}
 
 proc surd_power base, e {
     surd_power = 0;
     surd_big = false;
-    if nd_kind[$base] != K.Add or $e < 32 or $e > MAX_SURD_POW { surd_power = 0; }
-    else {
-        local aa_s = "0";
-        local bb_s = "0";
-        local dd = 0;
-        local ok = true;
-        delete surd_terms;
-        delete surd_stk;
-        local sp = 0;
-        sp++; add $base to surd_stk;
-        until sp == 0 {
-            local x = surd_stk[sp];
-            sp--;
-            if nd_kind[x] == K.Add {
-                sp++;
-                if sp > length(surd_stk) { add nd_b[x] to surd_stk; } else { surd_stk[sp] = nd_b[x]; }
-                sp++;
-                if sp > length(surd_stk) { add nd_a[x] to surd_stk; } else { surd_stk[sp] = nd_a[x]; }
-            } else {
-                add x to surd_terms;
-            }
-        }
-        local i = 1;
-        until i > length(surd_terms) or ok == false {
-            local term = surd_terms[i];
-            if nd_kind[term] == K.Num and nd_den[term] == 1 {
-                bi_add_str aa_s, int_str(nd_num[term]);
-                aa_s = bi_add_str;
-            } else {
-                local coeff_s = "1";
-                local rad = 0;
-                local factors = 0;
-                local sp2 = 0;
-                delete surd_stk;
-                sp2++; add term to surd_stk;
-                until sp2 == 0 {
-                    local y = surd_stk[sp2];
-                    sp2--;
-                    if nd_kind[y] == K.Mul {
-                        sp2++;
-                        if sp2 > length(surd_stk) { add nd_b[y] to surd_stk; } else { surd_stk[sp2] = nd_b[y]; }
-                        sp2++;
-                        if sp2 > length(surd_stk) { add nd_a[y] to surd_stk; } else { surd_stk[sp2] = nd_a[y]; }
-                    } elif nd_kind[y] == K.Sqrt and nd_kind[nd_a[y]] == K.Num and nd_den[nd_a[y]] == 1 and factors == 0 {
-                        rad = nd_a[y];
-                        factors++;
-                    } elif nd_kind[y] == K.Num and nd_den[y] == 1 {
-                        bi_mul_str coeff_s, int_str(nd_num[y]);
-                        coeff_s = bi_mul_str;
-                    } else {
-                        ok = false;
-                        sp2 = 0;
-                    }
-                }
-                if factors != 1 or bb_s != "0" {
-                    ok = false;
-                } else {
-                    bb_s = coeff_s;
-                    dd = nd_num[rad];
-                }
-            }
-            i++;
-        }
-        if ok == false or bb_s == "0" or dd <= 1 {
-            surd_power = 0;
-        } else {
-            local astr = aa_s;
-            local bstr = bb_s;
-            local dstr = "" & dd;
-            # Binary exponentiation: ~log2(e) pair multiplications instead of e
-            # linear steps, which matters for (1+sqrt(d))^100 and larger.
-            local ba = astr;
-            local bbase = bstr;
-            local an = "1";
-            local bn = "0";
-            local ee = $e;
-            until ee <= 0 or err != "" {
-                if ee % 2 == 1 {
-                    bi_mul_str an, ba;
-                    local t1 = bi_mul_str;
-                    bi_mul_str bn, bbase;
-                    local t2 = bi_mul_str;
-                    bi_mul_str t2, dstr;
-                    local t2d = bi_mul_str;
-                    bi_add_str t1, t2d;
-                    local na = bi_add_str;
-                    bi_mul_str an, bbase;
-                    local t3 = bi_mul_str;
-                    bi_mul_str bn, ba;
-                    local t4 = bi_mul_str;
-                    bi_add_str t3, t4;
-                    local nb = bi_add_str;
-                    an = na;
-                    bn = nb;
-                }
-                ee = floor(ee / 2);
-                if ee > 0 {
-                    bi_mul_str ba, ba;
-                    local s1 = bi_mul_str;
-                    bi_mul_str bbase, bbase;
-                    local s2 = bi_mul_str;
-                    bi_mul_str s2, dstr;
-                    local s2d = bi_mul_str;
-                    bi_add_str s1, s2d;
-                    local nba = bi_add_str;
-                    bi_mul_str ba, bbase;
-                    local s3 = bi_mul_str;
-                    bi_add_str s3, s3;
-                    local nbb = bi_add_str;
-                    ba = nba;
-                    bbase = nbb;
-                }
-            }
-            if err != "" {
-                surd_power = 0;
-            } elif an == "0" and bn == "0" {
-                mk_num 0, 1;
-                surd_power = mk_num;
-                surd_big = true;
-            } else {
-                local result = 0;
-                if an != "0" {
-                    if is_safe_int_str(an) { mk_num an + 0, 1; result = mk_num; }
-                    else { mk_big an; result = mk_big; }
-                }
-                if bn != "0" {
-                    local bt = 0;
-                    if is_safe_int_str(bn) { mk_num bn + 0, 1; bt = mk_num; }
-                    else { mk_big bn; bt = mk_big; }
-                    mk_num dd, 1;
-                    mk_func K.Sqrt, mk_num;
-                    local sv = mk_func;
-                    mk_mul bt, sv;
-                    local term = mk_mul;
-                    if result == 0 { result = term; }
-                    else { mk_add result, term; result = mk_add; }
-                }
-                surd_power = result;
-                surd_big = true;
-            }
-        }
-    }
+    if $base == 0 or err != "" or abs($e) < 2 or abs($e) > MAX_SURD_POW { return 0; }
+    local sk = nd_kind[$base];
+    if sk != K.Add and sk != K.Mul { return 0; }
+    surd_power = vm_alg_run(69, $base, $e, 0);
+    if surd_power != 0 { surd_big = true; }
 }
 
 proc mk_pow base, e {
@@ -1554,6 +1471,8 @@ proc mk_pow base, e {
 proc mk_pow_raw base, e {
     if $base == 0 or err != "" {
         mk_pow_raw = 0;
+    } elif is_matrix($base) {
+        mk_pow_raw = vm_alg_run(68, 13, $base, $e);
     } elif is_container($base) {
         ctb_begin nd_kind[$base];
         until ctb_idx[ctb_depth] > nd_den[$base] or err != "" {
@@ -1618,16 +1537,21 @@ proc mk_pow_raw base, e {
             pow_node $base, $e;
             mk_pow_raw = pow_node;
         }
-    } elif (nd_kind[$base] == K.E or nd_kind[$base] == K.Pi) and abs($e) <= 100000 {
+    } elif (nd_kind[$base] == K.E or nd_kind[$base] == K.Pi or nd_kind[$base] == K.EulerGamma) and abs($e) <= MAX_SYM_POW {
         local id = new_node(K.Pow, $base, 0, $e, 1, "");
         if id != 0 {
             nd_sig[id] = "P(" & nd_sig[$base] & "," & int_str($e) & ")";
             nd_deg[id] = 0;
         }
         mk_pow_raw = id;
-    } elif abs($e) > MAX_EXP {
+    } elif nd_kind[$base] == K.RootOf and abs($e) <= MAX_SYM_POW {
+        mk_pow_raw = ro_pow_eval($base, $e);
+    } elif abs($e) > MAX_SYM_POW {
         set_err "指数过大";
         mk_pow_raw = 0;
+    } elif nd_kind[$base] == K.BigFloat {
+        mk_bf_pow $base, $e;
+        mk_pow_raw = mk_bf_pow;
     } elif nd_kind[$base] == K.Float {
         local fv = float_pow_value(nd_num[$base], $e);
         if err == "" {
@@ -1640,7 +1564,7 @@ proc mk_pow_raw base, e {
         local ee = $e;
         until nd_kind[b] != K.Pow {
             local ne = ee * nd_num[b];
-            if abs(ne) > MAX_EXP {
+            if abs(ne) > MAX_SYM_POW {
                 set_err "指数过大";
                 ee = 0;
                 b = 0;
@@ -1659,6 +1583,9 @@ proc mk_pow_raw base, e {
         } elif nd_kind[b] == K.Num {
             num_pow_node nd_num[b], nd_den[b], ee;
             mk_pow_raw = num_pow_node;
+        } elif nd_kind[b] == K.BigFloat {
+            mk_bf_pow b, ee;
+            mk_pow_raw = mk_bf_pow;
         } elif nd_kind[b] == K.Float {
             local fv = float_pow_value(nd_num[b], ee);
             if err == "" {
@@ -1666,6 +1593,8 @@ proc mk_pow_raw base, e {
             } else {
                 mk_pow_raw = 0;
             }
+        } elif nd_kind[b] == K.RootOf {
+            mk_pow_raw = ro_pow_eval(b, ee);
         } elif nd_kind[b] == K.Mul {
             delete fac_base;
             delete fac_exp;
@@ -1684,11 +1613,14 @@ proc mk_pow_raw base, e {
                 } elif k == K.Num {
                     num_pow_node nd_num[x], nd_den[x], ee;
                     if err == "" { alg_br_mul_node num_pow_node; }
+                } elif k == K.BigFloat {
+                    mk_bf_pow x, ee;
+                    if err == "" { add_factor mk_bf_pow, 1; }
                 } elif k == K.Big {
-                    if ee >= 1 and ee <= MAX_EXP {
+                    if ee >= 1 and ee <= MAX_SYM_POW {
                         bi_pow_str nd_txt[x], ee;
                         if err == "" { alg_br_mul_str bi_pow_str, "1"; }
-                    } elif ee < 0 and abs(ee) <= MAX_EXP {
+                    } elif ee < 0 and abs(ee) <= MAX_SYM_POW {
                         bi_pow_str nd_txt[x], 0 - ee;
                         if err == "" { alg_br_mul_str "1", bi_pow_str; }
                     } else {
@@ -1698,17 +1630,20 @@ proc mk_pow_raw base, e {
                     local bb = nd_a[x];
                     local e0 = nd_num[x];
                     local ne = e0 * ee;
-                    if abs(ne) > MAX_EXP {
+                    if abs(ne) > MAX_SYM_POW {
                         set_err "指数过大";
                         psp = 0;
                     } elif nd_kind[bb] == K.Num {
                         num_pow_node nd_num[bb], nd_den[bb], ne;
                         if err == "" { alg_br_mul_node num_pow_node; }
+                    } elif nd_kind[bb] == K.BigFloat {
+                        mk_bf_pow bb, ne;
+                        if err == "" { add_factor mk_bf_pow, 1; }
                     } elif nd_kind[bb] == K.Big {
-                        if ne >= 1 and ne <= MAX_EXP {
+                        if ne >= 1 and ne <= MAX_SYM_POW {
                             bi_pow_str nd_txt[bb], ne;
                             if err == "" { alg_br_mul_str bi_pow_str, "1"; }
-                        } elif ne < 0 and abs(ne) <= MAX_EXP {
+                        } elif ne < 0 and abs(ne) <= MAX_SYM_POW {
                             bi_pow_str nd_txt[bb], 0 - ne;
                             if err == "" { alg_br_mul_str "1", bi_pow_str; }
                         } else {
@@ -1736,17 +1671,28 @@ proc mk_pow_raw base, e {
                 } else {
                     local pcn = 1;
                     local pcd = 1;
-                    if ("[" & rs_n) == "[-1" {
-                        pcn = -1;
-                    } elif is_safe_int_str(rs_n) and ("[" & rs_n) != "[1" {
-                        pcn = rs_n + 0;
-                    } elif ("[" & rs_n) != "[1" {
-                        mk_big rs_n;
+                    if is_safe_int_str(rs_d) {
+                        pcd = rs_d + 0;
+                        if rs_n[1] == "-" and (fac_count > 0 or pcd > 1) {
+                            pcn = -1;
+                            mk_big substr(rs_n, 2, length(rs_n));
+                        } else {
+                            mk_big rs_n;
+                        }
                         add_factor mk_big, 1;
-                    }
-                    if ("[" & rs_d) != "[1" {
+                    } else {
                         mk_big rs_d;
                         add_factor mk_big, -1;
+                        if is_safe_int_str(rs_n) {
+                            pcn = rs_n + 0;
+                        } elif rs_n[1] == "-" {
+                            pcn = -1;
+                            mk_big substr(rs_n, 2, length(rs_n));
+                            add_factor mk_big, 1;
+                        } else {
+                            mk_big rs_n;
+                            add_factor mk_big, 1;
+                        }
                     }
                     build_product pcn, pcd;
                     mk_pow_raw = build_product;
@@ -1812,8 +1758,10 @@ proc split_term x {
                 rs_mul ns, ds, bi_norm(nd_txt[y]), "1";
                 ns = rs_n;
                 ds = rs_d;
-            } elif nd_kind[y] == K.Pow and nd_den[y] == 1 and nd_num[y] < 0 and nd_kind[nd_a[y]] == K.Big {
-                local btxt = bi_norm(nd_txt[nd_a[y]]);
+            } elif nd_kind[y] == K.Pow and nd_den[y] == 1 and nd_num[y] < 0 and (nd_kind[nd_a[y]] == K.Big or (nd_kind[nd_a[y]] == K.Num and nd_den[nd_a[y]] == 1)) {
+                local btxt = "";
+                if nd_kind[nd_a[y]] == K.Big { btxt = bi_norm(nd_txt[nd_a[y]]); }
+                else { btxt = "" & nd_num[nd_a[y]]; }
                 if nd_num[y] == -1 {
                     rs_mul ns, ds, "1", btxt;
                 } else {
@@ -1972,21 +1920,39 @@ func term_sort_deg(id) {
     return nd_deg[$id];
 }
 
+func term_rootof_exp(id) {
+    if $id == 0 { return 0; }
+    local k = nd_kind[$id];
+    if k == K.RootOf { return 1; }
+    if k == K.Pow and nd_kind[nd_a[$id]] == K.RootOf and nd_num[$id] > 0 { return nd_num[$id]; }
+    if k == K.Mul {
+        local r = nd_b[$id];
+        if nd_kind[r] == K.RootOf { return 1; }
+        if nd_kind[r] == K.Pow and nd_kind[nd_a[r]] == K.RootOf and nd_num[r] > 0 { return nd_num[r]; }
+    }
+    return 0;
+}
+
 func term_order_rank(id) {
     if $id == 0 {
         return 3;
     }
     local k = nd_kind[$id];
+    if k == K.I {
+        return 4;
+    }
+    if k == K.Mul and term_has_i_factor($id) {
+        return 4;
+    }
+    local rexp = term_rootof_exp($id);
+    if rexp > 0 {
+        return 0 - rexp;
+    }
     if k == K.Num or k == K.Float or k == K.Big or k == K.BigFloat {
         return 3;
-    } elif k == K.I {
-        return 4;
     } elif k == K.PowE {
         return 2;
     } elif k == K.Mul {
-        if term_has_i_factor($id) {
-            return 4;
-        }
         return 1;
     } elif k == K.Var or k == K.Pi or k == K.E or k == K.EulerGamma {
         return 0;
@@ -1998,6 +1964,134 @@ func term_order_rank(id) {
         return 2;
     }
     return 2;
+}
+
+func ro_pow_eval(base, e) {
+    if $e == 0 {
+        mk_num 1, 1;
+        return mk_num;
+    }
+    if $e == 1 {
+        return $base;
+    }
+    local rdeg = nd_den[nd_a[$base]] - 1;
+    if $e > 1 and $e < rdeg {
+        local id = new_node(K.Pow, $base, 0, $e, 1, "");
+        if id != 0 {
+            nd_sig[id] = "P(" & nd_sig[$base] & "," & int_str($e) & ")";
+            nd_deg[id] = 0;
+        }
+        return id;
+    }
+    return vm_alg_run(60, $base, $e, 0);
+}
+
+func ro_make_alpha_term(ns, ds, alpha_node, j) {
+    if $j == 0 {
+        frac_node $ns, $ds;
+        return frac_node;
+    }
+    local pnode = $alpha_node;
+    if $j >= 2 {
+        pnode = new_node(K.Pow, $alpha_node, 0, $j, 1, "");
+        if pnode != 0 {
+            nd_sig[pnode] = "P(" & nd_sig[$alpha_node] & "," & int_str($j) & ")";
+            nd_deg[pnode] = 0;
+        }
+    }
+    if pnode == 0 { return 0; }
+    if ("#" & $ns) == "#1" and ("#" & $ds) == "#1" {
+        return pnode;
+    }
+    if is_safe_int_str($ns) and is_safe_int_str($ds) {
+        mk_num ($ns + 0), ($ds + 0);
+        local cid = mk_num;
+        if cid == 0 { return 0; }
+        local mid = new_node(K.Mul, cid, pnode, 0, 1, "");
+        if mid != 0 {
+            nd_sig[mid] = "M[" & nd_sig[cid] & ";" & nd_sig[pnode] & "]";
+            nd_deg[mid] = 0;
+        }
+        return mid;
+    }
+    frac_node $ns, $ds;
+    local cf = frac_node;
+    if cf == 0 { return 0; }
+    local mid2 = new_node(K.Mul, cf, pnode, 0, 1, "");
+    if mid2 != 0 {
+        if nd_kind[cf] == K.Mul {
+            nd_sig[mid2] = substr(nd_sig[cf], 1, length(nd_sig[cf]) - 1) & ";" & nd_sig[pnode] & "]";
+        } else {
+            nd_sig[mid2] = "M[" & nd_sig[cf] & ";" & nd_sig[pnode] & "]";
+        }
+        nd_deg[mid2] = 0;
+    }
+    return mid2;
+}
+
+list ro_sc_raw;
+list ro_sc_out;
+
+func ro_scale_sum(ns, ds, sum_id) {
+    delete ro_sc_raw;
+    delete ro_sc_out;
+    local cur = $sum_id;
+    until nd_kind[cur] != K.Add {
+        add nd_b[cur] to ro_sc_raw;
+        cur = nd_a[cur];
+    }
+    add cur to ro_sc_raw;
+    local idx = length(ro_sc_raw);
+    until idx < 1 or err != "" {
+        local t = ro_sc_raw[idx];
+        local j = term_rootof_exp(t);
+        local tn = "1";
+        local td = "1";
+        local alp = 0;
+        if j == 0 {
+            cmp_rat_extract t;
+            tn = cmp_rn;
+            td = cmp_rd;
+        } elif nd_kind[t] == K.RootOf {
+            alp = t;
+        } elif nd_kind[t] == K.Pow {
+            alp = nd_a[t];
+        } else {
+            local rb = nd_b[t];
+            if nd_kind[rb] == K.RootOf { alp = rb; } else { alp = nd_a[rb]; }
+            cmp_rat_extract nd_a[t];
+            tn = cmp_rn;
+            td = cmp_rd;
+        }
+        rs_mul $ns, $ds, tn, td;
+        if ("#" & rs_n) != "#0" {
+            local nt = ro_make_alpha_term(rs_n, rs_d, alp, j);
+            if nt != 0 { add nt to ro_sc_out; }
+        }
+        idx--;
+    }
+    if err != "" { return 0; }
+    if length(ro_sc_out) == 0 {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    if length(ro_sc_out) == 1 {
+        return ro_sc_out[1];
+    }
+    local acc = ro_sc_out[1];
+    local sig = "A[" & nd_sig[acc];
+    local k = 2;
+    until k > length(ro_sc_out) {
+        acc = new_node(K.Add, acc, ro_sc_out[k], 0, 1, "");
+        sig &= ";" & nd_sig[ro_sc_out[k]];
+        k++;
+    }
+    sig &= "]";
+    if acc != 0 {
+        nd_sig[acc] = sig;
+        nd_deg[acc] = 0;
+    }
+    return acc;
 }
 
 func is_scalar_node(id) {
@@ -2029,113 +2123,101 @@ func vec_has_nested_vec(id) {
     return false;
 }
 
-proc cont_neg x {
-    ctb_begin nd_kind[$x];
-    until ctb_idx[ctb_depth] > nd_den[$x] or err != "" {
-        mk_neg ct_elems[nd_num[$x] + ctb_idx[ctb_depth] - 1];
-        if err == "" and mk_neg != 0 { ctb_add mk_neg; }
-        ctb_idx[ctb_depth]++;
+var force_vec_scale = false;
+list msv_stk;
+list msv_facs;
+
+func has_deferred_vec(id) {
+    if $id == 0 or nd_kind[$id] != K.Mul { return false; }
+    delete msv_stk;
+    add $id to msv_stk;
+    local sp = 1;
+    until sp == 0 {
+        local x = msv_stk[sp];
+        sp--;
+        if nd_kind[x] == K.Vec { return true; }
+        if nd_kind[x] == K.Mul {
+            sp++;
+            if sp > length(msv_stk) { add nd_b[x] to msv_stk; } else { msv_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(msv_stk) { add nd_a[x] to msv_stk; } else { msv_stk[sp] = nd_a[x]; }
+        }
     }
-    ctb_end;
-    if err != "" { cont_neg = 0; } else { cont_neg = ctb_out; }
+    return false;
+}
+
+func materialize_scaled_vec(id) {
+    if not has_deferred_vec($id) { return $id; }
+    delete msv_stk;
+    delete msv_facs;
+    add $id to msv_stk;
+    local sp = 1;
+    until sp == 0 {
+        local x = msv_stk[sp];
+        sp--;
+        if nd_kind[x] == K.Mul {
+            sp++;
+            if sp > length(msv_stk) { add nd_b[x] to msv_stk; } else { msv_stk[sp] = nd_b[x]; }
+            sp++;
+            if sp > length(msv_stk) { add nd_a[x] to msv_stk; } else { msv_stk[sp] = nd_a[x]; }
+        } else {
+            add x to msv_facs;
+        }
+    }
+    mk_num 1, 1;
+    local sc = mk_num;
+    local vc = 0;
+    local i = 1;
+    until i > length(msv_facs) or err != "" {
+        local f = msv_facs[i];
+        if nd_kind[f] == K.Vec {
+            if vc == 0 {
+                vc = f;
+            } elif is_container(vc) {
+                cont_mul vc, f;
+                vc = cont_mul;
+            } else {
+                mk_mul sc, vc;
+                sc = mk_mul;
+                vc = f;
+            }
+        } else {
+            mk_mul sc, f;
+            sc = mk_mul;
+        }
+        i++;
+    }
+    if err != "" or vc == 0 { return 0; }
+    if is_container(vc) {
+        if is_one(sc) { return vc; }
+        local prev_f = force_vec_scale;
+        force_vec_scale = true;
+        cont_scale sc, vc;
+        force_vec_scale = prev_f;
+        return cont_scale;
+    }
+    mk_mul sc, vc;
+    return mk_mul;
+}
+
+proc cont_neg x {
+    if err != "" { cont_neg = 0; } else { cont_neg = vm_alg_run(68, 1, $x, 0); }
 }
 
 proc cont_add a, b {
-    if nd_kind[$a] != nd_kind[$b] or nd_den[$a] != nd_den[$b] {
-        set_err "容器形状不匹配";
-        cont_add = 0;
-    } else {
-        ctb_begin nd_kind[$a];
-        until ctb_idx[ctb_depth] > nd_den[$a] or err != "" {
-            mk_add ct_elems[nd_num[$a] + ctb_idx[ctb_depth] - 1], ct_elems[nd_num[$b] + ctb_idx[ctb_depth] - 1];
-            if err == "" and mk_add != 0 { ctb_add mk_add; }
-            ctb_idx[ctb_depth]++;
-        }
-        ctb_end;
-        if err != "" { cont_add = 0; } else { cont_add = ctb_out; }
-    }
+    if err != "" { cont_add = 0; } else { cont_add = vm_alg_run(68, 2, $a, $b); }
 }
 
 proc cont_scale c, x {
-    ctb_begin nd_kind[$x];
-    until ctb_idx[ctb_depth] > nd_den[$x] or err != "" {
-        mk_mul $c, ct_elems[nd_num[$x] + ctb_idx[ctb_depth] - 1];
-        if err == "" and mk_mul != 0 { ctb_add mk_mul; }
-        ctb_idx[ctb_depth]++;
-    }
-    ctb_end;
-    if err != "" { cont_scale = 0; } else { cont_scale = ctb_out; }
-}
-
-proc cont_lmul a, b {
-    if nd_kind[$a] != nd_kind[$b] or nd_den[$a] != nd_den[$b] {
-        set_err "容器形状不匹配";
-        cont_lmul = 0;
-    } else {
-        ctb_begin nd_kind[$a];
-        until ctb_idx[ctb_depth] > nd_den[$a] or err != "" {
-            mk_mul ct_elems[nd_num[$a] + ctb_idx[ctb_depth] - 1], ct_elems[nd_num[$b] + ctb_idx[ctb_depth] - 1];
-            if err == "" and mk_mul != 0 { ctb_add mk_mul; }
-            ctb_idx[ctb_depth]++;
-        }
-        ctb_end;
-        if err != "" { cont_lmul = 0; } else { cont_lmul = ctb_out; }
-    }
+    if err != "" { cont_scale = 0; } else { cont_scale = vm_alg_run(68, 3, $c, $x); }
 }
 
 proc cont_cross a, b {
-    if nd_kind[$a] != K.Vec or nd_kind[$b] != K.Vec or nd_den[$a] != 3 or nd_den[$b] != 3 {
-        set_err "cross 需要两个三维向量";
-        cont_cross = 0;
-    } else {
-        local a1 = ct_elems[nd_num[$a]];
-        local a2 = ct_elems[nd_num[$a] + 1];
-        local a3 = ct_elems[nd_num[$a] + 2];
-        local b1 = ct_elems[nd_num[$b]];
-        local b2 = ct_elems[nd_num[$b] + 1];
-        local b3 = ct_elems[nd_num[$b] + 2];
-        mk_mul a2, b3; local t1 = mk_mul;
-        mk_mul a3, b2; local t2 = mk_mul;
-        mk_neg t2; mk_add t1, mk_neg; local c1 = mk_add;
-        mk_mul a3, b1; local t3 = mk_mul;
-        mk_mul a1, b3; local t4 = mk_mul;
-        mk_neg t4; mk_add t3, mk_neg; local c2 = mk_add;
-        mk_mul a1, b2; local t5 = mk_mul;
-        mk_mul a2, b1; local t6 = mk_mul;
-        mk_neg t6; mk_add t5, mk_neg; local c3 = mk_add;
-        ctb_begin K.Vec;
-        ctb_add c1; ctb_add c2; ctb_add c3;
-        ctb_end;
-        cont_cross = ctb_out;
-    }
+    if err != "" { cont_cross = 0; } else { cont_cross = vm_alg_run(68, 5, $a, $b); }
 }
 
 proc cont_transpose c {
-    if not is_matrix($c) {
-        set_err "transpose 需要矩阵";
-        cont_transpose = 0;
-    } else {
-        local rows = nd_den[$c];
-        local first = ct_elems[nd_num[$c]];
-        local cols = nd_den[first];
-        ctb_begin K.Vec;
-        local j = 1;
-        until j > cols {
-            ctb_begin K.Vec;
-            local i = 1;
-            until i > rows {
-                local row = ct_elems[nd_num[$c] + i - 1];
-                if nd_den[row] != cols { set_err "矩阵行长度不一致"; }
-                else { ctb_add ct_elems[nd_num[row] + j - 1]; }
-                i++;
-            }
-            ctb_end;
-            ctb_add ctb_out;
-            j++;
-        }
-        ctb_end;
-        cont_transpose = ctb_out;
-    }
+    if err != "" { cont_transpose = 0; } else { cont_transpose = vm_alg_run(68, 6, $c, 0); }
 }
 
 # Coefficient arithmetic with cross-cancellation.  Plain mk_mul/mk_add
@@ -2166,9 +2248,17 @@ func ps_cmul(a, b) {
     safe_mul y1, y2;
     local d = sa;
     local okd = sok;
-    if okn == false or okd == false { return 0; }
+    if okn == false or okd == false {
+        err = "";
+        mk_mul $a, $b;
+        return mk_mul;
+    }
     rat_norm n, d;
-    if rok == false { return 0; }
+    if rok == false {
+        err = "";
+        mk_mul $a, $b;
+        return mk_mul;
+    }
     mk_num rn, rd;
     return mk_num;
 }
@@ -2197,234 +2287,41 @@ func ps_cadd(a, b) {
     safe_mul ad, xa;
     local d = sa;
     local okd = sok;
-    if ok1 == false or ok2 == false or okd == false { return 0; }
+    if ok1 == false or ok2 == false or okd == false {
+        err = "";
+        mk_add $a, $b;
+        return mk_add;
+    }
     local n = n1 + n2;
-    if abs(n) > MAX_SAFE { return 0; }
+    if abs(n) > MAX_SAFE {
+        err = "";
+        mk_add $a, $b;
+        return mk_add;
+    }
     rat_norm n, d;
-    if rok == false { return 0; }
+    if rok == false {
+        err = "";
+        mk_add $a, $b;
+        return mk_add;
+    }
     mk_num rn, rd;
     return mk_num;
 }
 
 proc cont_det c {
-    cont_det = 0;
-    if not is_matrix($c) {
-        set_err "det 需要方阵";
-    } else {
-        # Square check: every row must have n entries (ragged input is not a
-        # matrix for determinant purposes).
-        local n = nd_den[$c];
-        local ok = true;
-        local i = 1;
-        until i > n or ok == false {
-            local row = ct_elems[nd_num[$c] + i - 1];
-            if nd_den[row] != n { ok = false; }
-            i++;
-        }
-        if ok == false {
-            set_err "det 需要方阵";
-        } else {
-            local d = 0;
-            if det_num_all($c, n) == 1 {
-                d = det_big($c, n);
-            } else {
-                d = det_nxn($c);
-            }
-            if err != "" or d == 0 {
-                if err == "" { set_err "det 需要方阵"; }
-                cont_det = 0;
-            } else {
-                cont_det = d;
-            }
-        }
-    }
+    if err != "" { cont_det = 0; } else { cont_det = vm_alg_run(68, 7, $c, 0); }
 }
 
 proc cont_cat a, b {
-    if not is_container($a) or not is_container($b) {
-        set_err "cat 需要两个容器";
-        cont_cat = 0;
-    } else {
-        local kd = K.List;
-        if nd_kind[$a] == K.Vec and nd_kind[$b] == K.Vec { kd = K.Vec; }
-        ctb_begin kd;
-        local j = 1;
-        until j > nd_den[$a] {
-            ctb_add ct_elems[nd_num[$a] + j - 1];
-            j++;
-        }
-        j = 1;
-        until j > nd_den[$b] {
-            ctb_add ct_elems[nd_num[$b] + j - 1];
-            j++;
-        }
-        ctb_end;
-        cont_cat = ctb_out;
-    }
+    if err != "" { cont_cat = 0; } else { cont_cat = vm_alg_run(68, 8, $a, $b); }
 }
 
 proc cont_dot a, b {
-    if not is_container($a) or not is_container($b) or nd_kind[$a] != nd_kind[$b] {
-        set_err "容器形状不匹配";
-        cont_dot = 0;
-    } elif nd_den[$a] != nd_den[$b] {
-        set_err "向量长度不匹配";
-        cont_dot = 0;
-    } else {
-        delete cd_stk_a;
-        delete cd_stk_b;
-        add $a to cd_stk_a;
-        add $b to cd_stk_b;
-        local sp = 1;
-        mk_num 0, 1;
-        local sum = mk_num;
-        until sp == 0 or err != "" {
-            local xa = cd_stk_a[sp];
-            local xb = cd_stk_b[sp];
-            sp--;
-            if is_container(xa) and is_container(xb) {
-                if nd_kind[xa] != nd_kind[xb] {
-                    set_err "容器形状不匹配";
-                } elif nd_den[xa] != nd_den[xb] {
-                    set_err "向量长度不匹配";
-                } else {
-                    local j = nd_den[xa];
-                    until j < 1 {
-                        sp++;
-                        if sp > length(cd_stk_a) {
-                            add ct_elems[nd_num[xa] + j - 1] to cd_stk_a;
-                            add ct_elems[nd_num[xb] + j - 1] to cd_stk_b;
-                        } else {
-                            cd_stk_a[sp] = ct_elems[nd_num[xa] + j - 1];
-                            cd_stk_b[sp] = ct_elems[nd_num[xb] + j - 1];
-                        }
-                        j--;
-                    }
-                }
-            } elif is_container(xa) or is_container(xb) {
-                set_err "容器形状不匹配";
-            } else {
-                mk_mul xa, xb;
-                local p = mk_mul;
-                if err == "" {
-                    mk_add sum, p;
-                    sum = mk_add;
-                }
-            }
-        }
-        if err != "" { cont_dot = 0; } else { cont_dot = sum; }
-    }
-}
-
-proc cont_matvec a, b {
-    if not vec_is_rect_matrix($a) {
-        set_err "矩阵行长度不一致";
-        cont_matvec = 0;
-    } else {
-        local rows = nd_den[$a];
-        local cols = nd_den[ct_elems[nd_num[$a]]];
-        if cols != nd_den[$b] {
-            set_err "矩阵与向量尺寸不匹配";
-            cont_matvec = 0;
-        } else {
-            ctb_begin K.Vec;
-            local i = 1;
-            until i > rows or err != "" {
-                local row = ct_elems[nd_num[$a] + i - 1];
-                mk_num 0, 1;
-                local sum = mk_num;
-                local j = 1;
-                until j > cols or err != "" {
-                    mk_mul ct_elems[nd_num[row] + j - 1], ct_elems[nd_num[$b] + j - 1];
-                    local p = mk_mul;
-                    if err == "" {
-                        mk_add sum, p;
-                        sum = mk_add;
-                    }
-                    j++;
-                }
-                if err == "" and sum != 0 { ctb_add sum; }
-                i++;
-            }
-            ctb_end;
-            if err != "" { cont_matvec = 0; } else { cont_matvec = ctb_out; }
-        }
-    }
-}
-
-proc cont_matmul a, b {
-    if not vec_is_rect_matrix($a) or not vec_is_rect_matrix($b) {
-        set_err "矩阵行长度不一致";
-        cont_matmul = 0;
-    } else {
-        local rows = nd_den[$a];
-        local cols = nd_den[ct_elems[nd_num[$a]]];
-        local brows = nd_den[$b];
-        local bcols = nd_den[ct_elems[nd_num[$b]]];
-        if cols != brows {
-            set_err "矩阵尺寸不匹配";
-            cont_matmul = 0;
-        } else {
-            ctb_begin K.Vec;
-            local i = 1;
-            until i > rows or err != "" {
-                local row = ct_elems[nd_num[$a] + i - 1];
-                ctb_begin K.Vec;
-                local j = 1;
-                until j > bcols or err != "" {
-                    mk_num 0, 1;
-                    local sum = mk_num;
-                    local k = 1;
-                    until k > cols or err != "" {
-                        local brow = ct_elems[nd_num[$b] + k - 1];
-                        mk_mul ct_elems[nd_num[row] + k - 1], ct_elems[nd_num[brow] + j - 1];
-                        local p = mk_mul;
-                        if err == "" {
-                            mk_add sum, p;
-                            sum = mk_add;
-                        }
-                        k++;
-                    }
-                    if err == "" and sum != 0 { ctb_add sum; }
-                    j++;
-                }
-                ctb_end;
-                if err == "" and ctb_out != 0 { ctb_add ctb_out; }
-                i++;
-            }
-            ctb_end;
-            if err != "" { cont_matmul = 0; } else { cont_matmul = ctb_out; }
-        }
-    }
+    if err != "" { cont_dot = 0; } else { cont_dot = vm_alg_run(68, 9, $a, $b); }
 }
 
 proc cont_mul a, b {
-    if nd_kind[$a] == K.Vec and nd_kind[$b] == K.Vec {
-        local ra = vec_is_rect_matrix($a);
-        local rb = vec_is_rect_matrix($b);
-        if (vec_has_nested_vec($a) and not ra) or (vec_has_nested_vec($b) and not rb) {
-            set_err "矩阵行长度不一致";
-            cont_mul = 0;
-        } elif ra and rb {
-            cont_matmul $a, $b;
-            cont_mul = cont_matmul;
-        } elif ra {
-            cont_matvec $a, $b;
-            cont_mul = cont_matvec;
-        } elif rb {
-            set_err "不支持向量乘矩阵";
-            cont_mul = 0;
-        } else {
-            cont_dot $a, $b;
-            cont_mul = cont_dot;
-        }
-    } elif nd_kind[$a] == K.List and nd_kind[$b] == K.List {
-        cont_lmul $a, $b;
-        cont_mul = cont_lmul;
-    } else {
-        set_err "容器乘法不支持";
-        cont_mul = 0;
-    }
+    if err != "" { cont_mul = 0; } else { cont_mul = vm_alg_run(68, 12, $a, $b); }
 }
 
 
@@ -2488,14 +2385,37 @@ func frac_parts(id) {
 
 func frac_div_str(a, b) {
     local na = 1;
-    local x = $a;
+    local x = bi_norm($a);
     if length(x) > 0 and x[1] == "-" { na = 0 - 1; x = substr(x, 2, length(x)); }
     local nb = 1;
-    local y = $b;
+    local y = bi_norm($b);
     if length(y) > 0 and y[1] == "-" { nb = 0 - 1; y = substr(y, 2, length(y)); }
     if y == "0" { set_err "除数为零"; return ""; }
-    bi_div_str x, y;
-    local q = bi_div_str;
+    local q = "0";
+    if x == "0" {
+        return "0";
+    } elif y == "1" {
+        q = x;
+    } elif length(x) <= 15 and length(y) <= 15 {
+        q = "" & floor((x + 0) / (y + 0));
+    } elif length(y) <= 14 {
+        local dv = y + 0;
+        local rem = 0;
+        q = "";
+        local i = 1;
+        local nx = length(x);
+        until i > nx {
+            local cur = rem * 10 + (x[i] + 0);
+            local dgt = floor(cur / dv);
+            rem = cur - dgt * dv;
+            if length(q) > 0 or dgt > 0 { q = q & dgt; }
+            i++;
+        }
+        if length(q) == 0 { q = "0"; }
+    } else {
+        bi_div_str x, y;
+        q = bi_div_str;
+    }
     if na * nb < 0 and q != "0" { return "-" & q; }
     return q;
 }
@@ -2520,8 +2440,7 @@ proc frac_node n, d {
                 nn = bi_neg_str;
             }
             if ("[" & dd) != "[1" and ("[" & nn) != "[0" {
-                bi_gcd_str nn, dd;
-                local g = bi_gcd_str;
+                local g = bi_gcd_fast(nn, dd);
                 if ("[" & g) != "[0" and ("[" & g) != "[1" {
                     nn = frac_div_str(nn, g);
                     dd = frac_div_str(dd, g);
@@ -2541,6 +2460,23 @@ proc frac_node n, d {
             } elif is_safe_int_str(nn) and is_safe_int_str(dd) {
                 mk_num nn + 0, dd + 0;
                 frac_node = mk_num;
+            } elif is_safe_int_str(dd) {
+                local sgn_v = 1;
+                local abs_nn = nn;
+                if nn[1] == "-" {
+                    sgn_v = -1;
+                    abs_nn = substr(nn, 2, length(nn));
+                }
+                mk_num sgn_v, dd + 0;
+                local cn_id = mk_num;
+                mk_big abs_nn;
+                local bn_id = mk_big;
+                local mid = new_node(K.Mul, cn_id, bn_id, 0, 1, "");
+                if mid != 0 {
+                    nd_sig[mid] = "M[" & nd_sig[cn_id] & ";" & nd_sig[bn_id] & "]";
+                    nd_deg[mid] = 0;
+                }
+                frac_node = mid;
             } else {
                 mk_big dd;
                 local bd = mk_big;
@@ -2551,15 +2487,30 @@ proc frac_node n, d {
                 }
                 if ("[" & nn) == "[1" {
                     frac_node = pid;
-                } else {
-                    local bn = 0;
-                    if is_safe_int_str(nn) {
-                        mk_num nn + 0, 1;
-                        bn = mk_num;
-                    } else {
-                        mk_big nn;
-                        bn = mk_big;
+                } elif is_safe_int_str(nn) {
+                    mk_num nn + 0, 1;
+                    local sn = mk_num;
+                    local mid = new_node(K.Mul, sn, pid, 0, 1, "");
+                    if mid != 0 {
+                        nd_sig[mid] = "M[" & nd_sig[sn] & ";" & nd_sig[pid] & "]";
+                        nd_deg[mid] = 0;
                     }
+                    frac_node = mid;
+                } elif nn[1] == "-" {
+                    mk_num -1, 1;
+                    local m1_id = mk_num;
+                    mk_big substr(nn, 2, length(nn));
+                    local bn = mk_big;
+                    local mid1 = new_node(K.Mul, m1_id, bn, 0, 1, "");
+                    local mid2 = new_node(K.Mul, mid1, pid, 0, 1, "");
+                    if mid2 != 0 {
+                        nd_sig[mid2] = "M[" & nd_sig[m1_id] & ";" & nd_sig[bn] & ";" & nd_sig[pid] & "]";
+                        nd_deg[mid2] = 0;
+                    }
+                    frac_node = mid2;
+                } else {
+                    mk_big nn;
+                    local bn = mk_big;
                     local mid = new_node(K.Mul, bn, pid, 0, 1, "");
                     if mid != 0 {
                         nd_sig[mid] = "M[" & nd_sig[bn] & ";" & nd_sig[pid] & "]";
@@ -2620,8 +2571,14 @@ proc mk_add_raw a, b {
     local aa = num_coerce($a);
     local bb = num_coerce($b);
     if is_container(aa) or is_container(bb) {
-        if is_container(aa) and is_container(bb) {
-            cont_add aa, bb;
+        local ca = aa;
+        local cb = bb;
+        if has_deferred_vec(ca) { ca = materialize_scaled_vec(ca); }
+        if has_deferred_vec(cb) { cb = materialize_scaled_vec(cb); }
+        if err != "" {
+            mk_add_raw = 0;
+        } elif is_container(ca) and is_container(cb) {
+            cont_add ca, cb;
             mk_add_raw = cont_add;
         } else {
             set_err "容器与标量不能相加";
@@ -2904,13 +2861,6 @@ proc mk_add_raw a, b {
 # pivot is exact, and the coefficient helpers above keep rational numerators
 # and denominators small (plain mk_mul would overflow at 5x5).
 
-list det_m;
-
-func det_at(i, j, n) {
-    local k = ($i - 1) * $n + $j;
-    return det_m[k];
-}
-
 # Strong zero predicate for elimination pivots and matrix determinants.
 # Does not touch pv_name / poly arena when checking real constants via cx_real_sign.
 func is_zero_strong(e) {
@@ -2921,16 +2871,34 @@ func is_zero_strong(e) {
     local s = $e;
     expand_expr s;
     if err == "" and expand_expr != 0 { s = expand_expr; } else { err = ""; }
-    rules_simplify s;
-    if err == "" and rules_simplify != 0 { s = rules_simplify; } else { err = ""; }
+    if rs_active == 0 {
+        rules_simplify s;
+        if err == "" and rules_simplify != 0 { s = rules_simplify; } else { err = ""; }
+    }
     if is_zero(s) {
         err = esav;
         return true;
     }
-    local hs = specfunc_try_hyp_exp_simp(s);
-    if hs != 0 and is_zero(hs) {
-        err = esav;
-        return true;
+    if rs_active == 0 {
+        local hs = specfunc_try_hyp_exp_simp(s);
+        if hs != 0 and is_zero(hs) {
+            err = esav;
+            return true;
+        }
+    }
+    if as_cnt > 0 and rs_active == 0 {
+        sign_of s;
+        if err == "" and not sign_is_complex and sign_of == 0 {
+            err = esav;
+            return true;
+        }
+        err = "";
+        local asz = vm_alg_run(74, 1, s, 0);
+        err = "";
+        if asz == 1 {
+            err = esav;
+            return true;
+        }
     }
     if cx_is_const_real(s) {
         local sg = cx_real_sign(s);
@@ -2942,117 +2910,23 @@ func is_zero_strong(e) {
             err = esav;
             return false;
         }
-        err = "";
-        env_clear;
-        eval_expr s;
-        if err == "" and is_finite_num(eval_expr) and abs(eval_expr) <= 1e-12 {
-            err = esav;
-            return true;
+        if arena_has_float(s) {
+            err = "";
+            env_clear;
+            eval_expr s;
+            if err == "" and is_finite_num(eval_expr) and abs(eval_expr) <= 1e-12 {
+                err = esav;
+                return true;
+            }
+            err = "";
         }
-        err = "";
     }
     err = esav;
     return false;
 }
 
-func det_div(a, b) {
-    if is_zero_strong($b) { return 0; }
-    if is_one($b) {
-        local s0 = solve_simp($a);
-        if err == "" and s0 != 0 {
-            if is_zero_strong(s0) { mk_num 0, 1; return mk_num; }
-            return s0;
-        }
-        err = "";
-        return $a;
-    }
-    mk_pow $b, -1;
-    local inv = mk_pow;
-    local q = ps_cmul($a, inv);
-    local s = solve_simp(q);
-    if err == "" and s != 0 {
-        if is_zero_strong(s) { mk_num 0, 1; return mk_num; }
-        return s;
-    }
-    err = "";
-    return q;
-}
-
 func det_nxn(mat) {
-    local n = nd_den[$mat];
-    delete det_m;
-    local i = 1;
-    until i > n {
-        local row = ct_elems[nd_num[$mat] + i - 1];
-        local j = 1;
-        until j > n {
-            add ct_elems[nd_num[row] + j - 1] to det_m;
-            j++;
-        }
-        i++;
-    }
-    if n == 1 { return det_m[1]; }
-    mk_num 1, 1;
-    local prev = mk_num;
-    local sign = 1;
-    local k = 1;
-    until k >= n {
-        local piv = det_at(k, k, n);
-        if is_zero_strong(piv) {
-            local p = k + 1;
-            until p > n or is_zero_strong(det_at(p, k, n)) == false {
-                p++;
-            }
-            if p > n {
-                mk_num 0, 1;
-                return mk_num;
-            }
-            local j = 1;
-            until j > n {
-                local ik = (k - 1) * n + j;
-                local ip = (p - 1) * n + j;
-                local t = det_m[ik];
-                det_m[ik] = det_m[ip];
-                det_m[ip] = t;
-                j++;
-            }
-            sign = 0 - sign;
-            piv = det_at(k, k, n);
-        }
-        local r = k + 1;
-        until r > n {
-            local c = k + 1;
-            until c > n {
-                local a = det_at(r, c, n);
-                local b = det_at(r, k, n);
-                local cc = det_at(k, c, n);
-                local bc = ps_cmul(b, cc);
-                mk_neg bc;
-                local num = ps_cadd(ps_cmul(a, piv), mk_neg);
-                local v = det_div(num, prev);
-                if v == 0 { set_err "数值溢出"; return 0; }
-                local idx = (r - 1) * n + c;
-                det_m[idx] = v;
-                c++;
-            }
-            local idx2 = (r - 1) * n + k;
-            mk_num 0, 1;
-            det_m[idx2] = mk_num;
-            r++;
-        }
-        prev = piv;
-        k++;
-    }
-    local d = det_at(n, n, n);
-    if is_zero_strong(d) {
-        mk_num 0, 1;
-        return mk_num;
-    }
-    if sign < 0 {
-        mk_neg d;
-        d = mk_neg;
-    }
-    return d;
+    return vm_alg_run(67, $mat, 0, 0);
 }
 
 # ------------------------------------------ big-integer determinant (numeric)
@@ -3079,145 +2953,7 @@ func det_num_all(mat, n) {
     return 1;
 }
 
-func det_iabs(s) {
-    if length($s) > 0 and $s[1] == "-" { return substr($s, 2, length($s)); }
-    return $s;
-}
-
-func det_ineg(s) {
-    if $s == "0" { return "0"; }
-    if length($s) > 0 and $s[1] == "-" { return substr($s, 2, length($s)); }
-    return "-" & $s;
-}
-
-func det_idiv(a, b) {
-    local na = 1;
-    local x = $a;
-    if length(x) > 0 and x[1] == "-" { na = 0 - 1; x = substr(x, 2, length(x)); }
-    local nb = 1;
-    local y = $b;
-    if length(y) > 0 and y[1] == "-" { nb = 0 - 1; y = substr(y, 2, length(y)); }
-    if y == "0" { set_err "除数为零"; return ""; }
-    bi_div_str x, y;
-    local q = bi_div_str;
-    if na * nb < 0 and q != "0" { return "-" & q; }
-    return q;
-}
-
 func det_big(mat, n) {
     delete dn_num;
-    local n = $n;
-    local lprod = "1";
-    local i = 1;
-    until i > n {
-        local row = ct_elems[nd_num[$mat] + i - 1];
-        local L = "1";
-        local j = 1;
-        until j > n {
-            local e = ct_elems[nd_num[row] + j - 1];
-            local dd = "1";
-            if nd_kind[e] == K.Num { dd = nd_den[e] & ""; }
-            bi_lcm_str L, dd;
-            L = bi_lcm_str;
-            j++;
-        }
-        j = 1;
-        until j > n {
-            local e2 = ct_elems[nd_num[row] + j - 1];
-            local nm = "";
-            local de = "1";
-            if nd_kind[e2] == K.Num {
-                nm = nd_num[e2] & "";
-                de = nd_den[e2] & "";
-            } else {
-                nm = nd_txt[e2];
-            }
-            local f = det_idiv(L, de);
-            bi_mul_str nm, f;
-            add bi_mul_str to dn_num;
-            j++;
-        }
-        bi_mul_str lprod, L;
-        lprod = bi_mul_str;
-        i++;
-    }
-    local prev = "1";
-    local sign = 1;
-    local k = 1;
-    until k >= n {
-        local kk = (k - 1) * n + k;
-        local piv = dn_num[kk];
-        if piv == "0" {
-            local p = k + 1;
-            local found = 0;
-            until p > n or found == 1 {
-                local pi = (p - 1) * n + k;
-                if dn_num[pi] != "0" { found = 1; } else { p++; }
-            }
-            if found == 0 {
-                mk_num 0, 1;
-                return mk_num;
-            }
-            local jj = 1;
-            until jj > n {
-                local a1 = (k - 1) * n + jj;
-                local a2 = (p - 1) * n + jj;
-                local t = dn_num[a1];
-                dn_num[a1] = dn_num[a2];
-                dn_num[a2] = t;
-                jj++;
-            }
-            sign = 0 - sign;
-            piv = dn_num[kk];
-        }
-        local r = k + 1;
-        until r > n {
-            local rk = (r - 1) * n + k;
-            local c = k + 1;
-            until c > n {
-                local rc = (r - 1) * n + c;
-                local kc = (k - 1) * n + c;
-                bi_mul_str dn_num[rc], piv;
-                local t1 = bi_mul_str;
-                bi_mul_str dn_num[rk], dn_num[kc];
-                local t2 = bi_mul_str;
-                bi_sub_str t1, t2;
-                local num = bi_sub_str;
-                dn_num[rc] = det_idiv(num, prev);
-                c++;
-            }
-            dn_num[rk] = "0";
-            r++;
-        }
-        prev = piv;
-        k++;
-    }
-    local last = (n - 1) * n + n;
-    local d = dn_num[last];
-    if sign < 0 { d = det_ineg(d); }
-    bi_gcd_str d, lprod;
-    local g = bi_gcd_str;
-    if g != "0" and g != "1" {
-        d = det_idiv(d, g);
-        lprod = det_idiv(lprod, g);
-    }
-    if length(d) <= 15 and length(lprod) <= 15 and lprod != "1" {
-        mk_num d + 0, lprod + 0;
-        return mk_num;
-    }
-    if lprod == "1" {
-        if length(d) <= 15 {
-            mk_num d + 0, 1;
-            return mk_num;
-        }
-        mk_big d;
-        return mk_big;
-    }
-    mk_big d;
-    local bn = mk_big;
-    mk_big lprod;
-    local bd = mk_big;
-    mk_pow bd, -1;
-    mk_mul bn, mk_pow;
-    return mk_mul;
+    return vm_alg_run(57, $mat, $n, 0);
 }

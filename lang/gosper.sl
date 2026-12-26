@@ -357,6 +357,9 @@ fn gosper_try(e, b, en, v) {
     # 9. F(k)=t(k)*g(k) is the antidifference.  Simplify it before
     # substituting the bounds so removable poles (for example t(k)=k^3*2^k
     # with g(k) containing 1/k^3) cancel at k=0.
+    if (gos_has_int_pole(e, gden_ast, b, en, v) == 1) {
+        return alg_op(5, 0, 0, 0);
+    }
     let Fraw = mkmul(e, gnode);
     if (Fraw == 0) { return 0; }
     let Fnode = Fraw;
@@ -396,6 +399,9 @@ fn gosper_const_try(e, b, en, v) {
     if (iszero(D) == 1) { return 0; }
     let g = mkmul(Qm, mkpow(D, -1));
     if (g == 0) { return 0; }
+    if (gos_has_int_pole(e, 0, b, en, v) == 1) {
+        return alg_op(5, 0, 0, 0);
+    }
     let Fraw = mkmul(e, g);
     if (Fraw == 0) { return 0; }
     let Fnode = Fraw;
@@ -410,6 +416,70 @@ fn gosper_const_try(e, b, en, v) {
     let simplified = alg_op(66, result, 0, 0);
     if (simplified != 0) { result = simplified; }
     return result;
+}
+
+fn gos_term_is_pole(e, eden, v, kn) {
+    if (eden != 0 && hasx(eden) == 1) {
+        let dv = sys_subst(eden, v, kn);
+        if (dv == 0 || nk(dv) == K_UN || is_zero_strong(dv) == 1) {
+            return 1;
+        }
+    }
+    let tv = sys_subst(e, v, kn);
+    if (tv == 0 || nk(tv) == K_UN) { return 1; }
+    let tvs = alg_op(66, tv, 0, 0);
+    if (tvs != 0 && nk(tvs) == K_UN) { return 1; }
+    return 0;
+}
+
+fn gos_check_poly_int_poles(poly, e, eden, lo, hi, v) {
+    if (poly == 0 || hasx(poly) == 0) { return 0; }
+    let rlist = solve_univariate(poly, v);
+    integ_clear_err();
+    if (rlist == 0 || nk(rlist) != K_LIST) { return 0; }
+    let rcnt = la_op(15, 4, rlist, 0);
+    let i = 1;
+    while (i <= rcnt) {
+        let rn = la_op(15, 5, rlist, i);
+        if (nk(rn) == K_NUM && nden(rn) == 1) {
+            let rv = nnum(rn);
+            if (rv >= lo && rv <= hi) {
+                if (gos_term_is_pole(e, eden, v, rn) == 1) { return 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn gos_has_int_pole(e, gden_ast, b, en, v) {
+    if (nk(b) != K_NUM || nden(b) != 1 || nk(en) != K_NUM || nden(en) != 1) {
+        return 0;
+    }
+    let lo = nnum(b);
+    let hi = nnum(en);
+    if (hi < lo) { return 0; }
+    let eden = 0;
+    if (sl_irf_collect(e) != 0) {
+        eden = risch_op(33, 15, 2, 0);
+    }
+    integ_clear_err();
+    if (hi - lo <= 1500) {
+        let kv = lo;
+        while (kv <= hi) {
+            let kn = mknum(kv, 1);
+            if (gos_term_is_pole(e, eden, v, kn) == 1) {
+                integ_clear_err();
+                return 1;
+            }
+            kv = kv + 1;
+        }
+        integ_clear_err();
+        return 0;
+    }
+    if (gos_check_poly_int_poles(eden, e, eden, lo, hi, v) == 1) { return 1; }
+    if (gos_check_poly_int_poles(gden_ast, e, eden, lo, hi, v) == 1) { return 1; }
+    return 0;
 }
 
 # Public entry: keep native error state clean for the fallback numeric loop.

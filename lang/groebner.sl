@@ -115,19 +115,10 @@ fn sl_gb_poly_to_ast(pid) {
     let out = 0;
     let k = st;
     while (k <= en) {
-        let m = gb_op(18, 3, k);
-        let e4 = m % 100;
-        let t = (m - e4) / 100;
-        let e3 = t % 100;
-        t = (t - e3) / 100;
-        let e2 = t % 100;
-        let e1 = (t - e2) / 100;
         let mono = 0;
         let vi = 1;
         while (vi <= nvars) {
-            let ev = e1;
-            if (vi == 2) { ev = e2; }
-            else { if (vi == 3) { ev = e3; } else { if (vi == 4) { ev = e4; } } }
+            let ev = gb_op(20, k, vi);
             if (ev > 0) {
                 let fac = gb_op(18, 5, vi);
                 if (ev > 1) { fac = mkpow(fac, ev); }
@@ -164,7 +155,7 @@ fn sl_gb_build_result() {
     let i = 1;
     while (i <= np) {
         if (gb_op(3, i, 0) == 1) {
-            if (gb_op(18, 2, i) == 1 && gb_op(6, i, 0) == 0) {
+            if (gb_op(18, 2, i) == 1 && gb_op(21, gb_op(6, i, 0), 0) == 0) {
                 has_unit = 1;
             }
             gb_op(18, 10, i);

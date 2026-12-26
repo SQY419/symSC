@@ -62,7 +62,7 @@ func pr_node_prec(id) {
         return 3;
     } elif nd_kind[$id] == K.Cmp {
         return 1;
-    } elif nd_kind[$id] == K.UN or nd_kind[$id] == K.Inf or nd_kind[$id] == K.Unknown or nd_kind[$id] == K.Psi {
+    } elif nd_kind[$id] == K.UN or nd_kind[$id] == K.Inf or nd_kind[$id] == K.Unknown or nd_kind[$id] == K.Psi or nd_kind[$id] == K.RootOf {
         return 4;
     }
     return 4;
@@ -276,7 +276,7 @@ func pr_cmp_op_str(op) {
     if $op == 4 { return " >= "; }
     if $op == 5 { return " != "; }
     if $op == 7 { return " = "; }
-    return " && ";
+    return " and ";
 }
 
 proc pr_handle id {
@@ -301,11 +301,21 @@ proc pr_handle id {
     } elif nd_kind[$id] == K.Bool {
         pr_emit nd_txt[$id];
     } elif nd_kind[$id] == K.Cmp {
-        if nd_num[$id] == 6 and nd_kind[nd_b[$id]] == K.Cmp and nd_num[nd_b[$id]] < 6 {
+        if nd_num[$id] == 6 {
             local rb = nd_b[$id];
-            pr_node nd_b[rb], 2;
-            pr_text pr_cmp_op_str(nd_num[rb]);
-            pr_node nd_a[$id], 1;
+            local l_end = nd_a[$id];
+            until nd_kind[l_end] != K.Cmp or nd_num[l_end] != 6 {
+                l_end = nd_b[l_end];
+            }
+            if nd_kind[rb] == K.Cmp and nd_num[rb] < 6 and nd_kind[l_end] == K.Cmp and nd_num[l_end] < 6 and ("#" & nd_sig[nd_b[l_end]]) == ("#" & nd_sig[nd_a[rb]]) {
+                pr_node nd_b[rb], 2;
+                pr_text pr_cmp_op_str(nd_num[rb]);
+                pr_node nd_a[$id], 1;
+            } else {
+                pr_node rb, 1;
+                pr_text " and ";
+                pr_node nd_a[$id], 1;
+            }
         } else {
             pr_node nd_b[$id], 2;
             pr_text pr_cmp_op_str(nd_num[$id]);
@@ -325,13 +335,25 @@ proc pr_handle id {
         pr_text ", ";
         pr_node nd_a[$id], 0;
         pr_text "Psi(";
+    } elif nd_kind[$id] == K.RootOf {
+        pr_text ")";
+        pr_node nd_b[$id], 0;
+        pr_text ", ";
+        pr_node nd_a[$id], 0;
+        pr_text "rootOf(";
     } elif nd_kind[$id] == K.Unknown {
         local ua = nd_a[$id];
         if nd_txt[$id] == "hold" and ua != 0 and nd_kind[ua] == K.Var and length(nd_txt[ua]) >= 3 and substr(nd_txt[ua], 1, 3) == "__h" and nd_num[ua] > 0 and nd_num[ua] <= length(hold_raw_txt) {
             pr_emit "hold(" & hold_raw_txt[nd_num[ua]] & ")";
+        } elif ("#" & nd_txt[$id]) == "#__rodefer" and ua != 0 and nd_kind[ua] == K.Vec and nd_den[ua] == 2 {
+            pr_text ")";
+            pr_node ct_elems[nd_num[ua] + 1], 0;
+            pr_text ", ";
+            pr_node ct_elems[nd_num[ua]], 0;
+            pr_text "rootOf(";
         } elif ("#" & nd_txt[$id]) == "#factorial" and ua != 0 {
             local uk = nd_kind[ua];
-            local nopar = (uk == K.Var or uk == K.Pi or uk == K.E or (uk == K.Num and nd_den[ua] == 1 and nd_num[ua] >= 0) or (uk == K.Big and length(nd_txt[ua]) > 0 and nd_txt[ua][1] != "-") or (uk >= K.Sin and uk <= K.Atan) or (uk == K.Unknown and ("#" & nd_txt[ua]) != "#factorial") or uk == K.Psi or uk == K.EulerGamma);
+            local nopar = (uk == K.Var or uk == K.Pi or uk == K.E or (uk == K.Num and nd_den[ua] == 1 and nd_num[ua] >= 0) or (uk == K.Big and length(nd_txt[ua]) > 0 and nd_txt[ua][1] != "-") or (uk >= K.Sin and uk <= K.Atan) or (uk == K.Unknown and ("#" & nd_txt[ua]) != "#factorial") or uk == K.Psi or uk == K.EulerGamma or uk == K.RootOf);
             if nopar {
                 pr_text "!";
                 pr_node ua, 4;
@@ -439,7 +461,7 @@ proc pr_handle id {
                 if coef_ok and nd_kind[cf] == K.Num {
                     local ann = abs(nd_num[cf]);
                     local andd = nd_den[cf];
-                    if (ann > 0 and abs(coef_n) > floor(1000000000 / ann)) or (andd > 0 and coef_d > floor(1000000000 / andd)) {
+                    if (ann > 0 and abs(coef_n) > floor(MAX_SAFE / ann)) or (andd > 0 and coef_d > floor(MAX_SAFE / andd)) {
                         coef_ok = false;
                     } else {
                         coef_n = coef_n * nd_num[cf];
@@ -457,7 +479,7 @@ proc pr_handle id {
                     coef_d = floor(coef_d / cg);
                 }
             }
-            if coef_ok and coef_d > 1 and abs(coef_n) < 1000000000 and coef_d < 1000000000 {
+            if coef_ok and coef_d > 1 and abs(coef_n) <= MAX_SAFE and coef_d <= MAX_SAFE {
                 local num2 = 0;
                 if coef_n != 1 or length(pr_num_keep) == 0 {
                     mk_num coef_n, 1;
@@ -524,28 +546,87 @@ proc pr_handle id {
                 pr_text "-";
             }
         } else {
-            local start = 1;
+            local has_big_fac = false;
+            local has_num_part = false;
             local n = length(pr_facs);
-            if n > 0 and nd_kind[pr_facs[1]] == K.Num {
-                if nd_num[pr_facs[1]] < 0 {
+            local bi = 1;
+            until bi > n {
+                local pfk = nd_kind[pr_facs[bi]];
+                if pfk == K.Big {
+                    has_big_fac = true;
+                    if length(nd_txt[pr_facs[bi]]) > 0 and nd_txt[pr_facs[bi]][1] == "-" { has_num_part = true; }
+                } elif pfk == K.Num {
+                    has_num_part = true;
+                }
+                bi++;
+            }
+            if has_big_fac and has_num_part {
+                local lead_n = "1";
+                local lead_d = "1";
+                delete pr_num_keep;
+                bi = 1;
+                until bi > n {
+                    local bf = pr_facs[bi];
+                    if nd_kind[bf] == K.Num {
+                        rs_mul lead_n, lead_d, ("" & nd_num[bf]), ("" & nd_den[bf]);
+                        lead_n = rs_n;
+                        lead_d = rs_d;
+                    } elif nd_kind[bf] == K.Big {
+                        rs_mul lead_n, lead_d, bi_norm(nd_txt[bf]), "1";
+                        lead_n = rs_n;
+                        lead_d = rs_d;
+                    } else {
+                        add bf to pr_num_keep;
+                    }
+                    bi++;
+                }
+                if length(lead_n) > 0 and lead_n[1] == "-" {
                     pr_emit "-";
-                    mk_num -nd_num[pr_facs[1]], nd_den[pr_facs[1]];
-                    pr_facs[1] = mk_num;
+                    lead_n = substr(lead_n, 2, length(lead_n));
                 }
-                if n > 1 and nd_num[pr_facs[1]] == 1 and nd_den[pr_facs[1]] == 1 {
-                    start = 2;
+                local lead_txt = lead_n;
+                if ("[" & lead_d) != "[1" {
+                    lead_txt = lead_n & "/" & lead_d;
                 }
-            }
-            local i = n;
-            until i < start {
-                pr_node pr_facs[i], 2;
-                if i > start {
-                    pr_text "*";
+                local nk_cnt = length(pr_num_keep);
+                if nk_cnt == 0 {
+                    pr_emit lead_txt;
+                } else {
+                    if ("[" & lead_txt) != "[1" {
+                        pr_emit (lead_txt & "*");
+                    }
+                    local i = nk_cnt;
+                    until i < 1 {
+                        pr_node pr_num_keep[i], 2;
+                        if i > 1 {
+                            pr_text "*";
+                        }
+                        i--;
+                    }
                 }
-                i--;
-            }
-            if n == 1 and start == 2 {
-                pr_emit "1";
+            } else {
+                local start = 1;
+                if n > 0 and nd_kind[pr_facs[1]] == K.Num {
+                    if nd_num[pr_facs[1]] < 0 {
+                        pr_emit "-";
+                        mk_num -nd_num[pr_facs[1]], nd_den[pr_facs[1]];
+                        pr_facs[1] = mk_num;
+                    }
+                    if n > 1 and nd_num[pr_facs[1]] == 1 and nd_den[pr_facs[1]] == 1 {
+                        start = 2;
+                    }
+                }
+                local i = n;
+                until i < start {
+                    pr_node pr_facs[i], 2;
+                    if i > start {
+                        pr_text "*";
+                    }
+                    i--;
+                }
+                if n == 1 and start == 2 {
+                    pr_emit "1";
+                }
             }
         }
     } elif nd_kind[$id] == K.Vec or nd_kind[$id] == K.List {

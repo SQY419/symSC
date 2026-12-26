@@ -7,15 +7,16 @@ enum T {
 enum K {
     Num, Var, Add, Mul, Pow,
     Sin, Cos, Tan, Exp, Ln, Log, Sqrt, Abs, Asin, Acos, Atan,
-    Pi, E, Float, PowE, UN, Inf, Unknown, Sgn, Big, Vec, List, Approx, BigFloat, Length, UnitV, Transpose, Det, Cmp, Bool, Nil, I, Psi, EulerGamma
+    Pi, E, Float, PowE, UN, Inf, Unknown, Sgn, Big, Vec, List, Approx, BigFloat, Length, UnitV, Transpose, Det, Cmp, Bool, Nil, I, Psi, EulerGamma, RootOf
 }
 
 var MAX_NODES = 32768;
 var MAX_SAFE = 999999999999999;
-var MAX_EXP = 64;
+var MAX_EXP = 256;
 var MAX_TERMS = 128;
 var MAX_SQRT = 1000000;
-var MAX_SURD_POW = 50;
+var MAX_SURD_POW = 10000;
+var MAX_SYM_POW = 100000;
 var MAX_TRIG_MULT = 64;
 var MAX_INPUT = 512;
 var MAX_OUTPUT = 24576;
@@ -54,6 +55,12 @@ list fn_params;
 list fn_body;
 list def_name;
 list def_text;
+list out_hist;
+var io_seq = 0;
+var as_overwrite_var = "";
+var as_overwrite_old = "";
+var ui_notice_zh = "";
+var ui_notice_en = "";
 
 list tk_type;
 list tk_text;

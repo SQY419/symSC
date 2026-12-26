@@ -48,8 +48,11 @@ proc poly_expandable root {
         local n = pc_stk[sp];
         sp--;
         local k = nd_kind[n];
-        if k == K.Vec or k == K.List or k == K.BigFloat or k == K.Big or (k == K.Pow and nd_kind[nd_a[n]] == K.Big and nd_num[n] < 0) {
+        if k == K.Vec or k == K.List or k == K.BigFloat or (k == K.Pow and nd_kind[nd_a[n]] == K.Big and nd_num[n] < 0) {
             bad = true;
+        } elif k == K.Big {
+            pc_has_var $root;
+            if pc_has_var { bad = true; }
         } elif k == K.PowE or (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Unknown or k == K.Psi {
             pc_has_var n;
             if pc_has_var { bad = true; }
@@ -64,7 +67,7 @@ proc poly_expandable root {
             if sp > length(pc_stk) { add nd_b[n] to pc_stk; } else { pc_stk[sp] = nd_b[n]; }
             sp++;
             if sp > length(pc_stk) { add nd_a[n] to pc_stk; } else { pc_stk[sp] = nd_a[n]; }
-        } elif k == K.UN or k == K.Inf {
+        } elif k == K.UN or k == K.Inf or k == K.RootOf {
             # allowed; expand handles them
         }
     }

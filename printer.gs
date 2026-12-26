@@ -1,4 +1,4 @@
-costumes "assets/glyphs/ascii_032.svg" as "space", "assets/glyphs/ascii_033.svg" as "!", "assets/glyphs/ascii_034.svg" as "\"", "assets/glyphs/ascii_035.svg" as "#", "assets/glyphs/ascii_036.svg" as "$", "assets/glyphs/ascii_037.svg" as "%", "assets/glyphs/ascii_038.svg" as "&", "assets/glyphs/ascii_039.svg" as "'", "assets/glyphs/ascii_040.svg" as "(", "assets/glyphs/ascii_041.svg" as ")", "assets/glyphs/ascii_042.svg" as "*", "assets/glyphs/ascii_043.svg" as "+", "assets/glyphs/ascii_044.svg" as ",", "assets/glyphs/ascii_045.svg" as "-", "assets/glyphs/ascii_046.svg" as ".", "assets/glyphs/ascii_047.svg" as "/", "assets/glyphs/ascii_048.svg" as "0", "assets/glyphs/ascii_049.svg" as "1", "assets/glyphs/ascii_050.svg" as "2", "assets/glyphs/ascii_051.svg" as "3", "assets/glyphs/ascii_052.svg" as "4", "assets/glyphs/ascii_053.svg" as "5", "assets/glyphs/ascii_054.svg" as "6", "assets/glyphs/ascii_055.svg" as "7", "assets/glyphs/ascii_056.svg" as "8", "assets/glyphs/ascii_057.svg" as "9", "assets/glyphs/ascii_058.svg" as ":", "assets/glyphs/ascii_059.svg" as ";", "assets/glyphs/ascii_060.svg" as "<", "assets/glyphs/ascii_061.svg" as "=", "assets/glyphs/ascii_062.svg" as ">", "assets/glyphs/ascii_063.svg" as "?", "assets/glyphs/ascii_064.svg" as "@", "assets/glyphs/ascii_065.svg" as "A", "assets/glyphs/ascii_066.svg" as "B", "assets/glyphs/ascii_067.svg" as "C", "assets/glyphs/ascii_068.svg" as "D", "assets/glyphs/ascii_069.svg" as "E", "assets/glyphs/ascii_070.svg" as "F", "assets/glyphs/ascii_071.svg" as "G", "assets/glyphs/ascii_072.svg" as "H", "assets/glyphs/ascii_073.svg" as "I", "assets/glyphs/ascii_074.svg" as "J", "assets/glyphs/ascii_075.svg" as "K", "assets/glyphs/ascii_076.svg" as "L", "assets/glyphs/ascii_077.svg" as "M", "assets/glyphs/ascii_078.svg" as "N", "assets/glyphs/ascii_079.svg" as "O", "assets/glyphs/ascii_080.svg" as "P", "assets/glyphs/ascii_081.svg" as "Q", "assets/glyphs/ascii_082.svg" as "R", "assets/glyphs/ascii_083.svg" as "S", "assets/glyphs/ascii_084.svg" as "T", "assets/glyphs/ascii_085.svg" as "U", "assets/glyphs/ascii_086.svg" as "V", "assets/glyphs/ascii_087.svg" as "W", "assets/glyphs/ascii_088.svg" as "X", "assets/glyphs/ascii_089.svg" as "Y", "assets/glyphs/ascii_090.svg" as "Z", "assets/glyphs/ascii_091.svg" as "[", "assets/glyphs/ascii_092.svg" as "\\", "assets/glyphs/ascii_093.svg" as "]", "assets/glyphs/ascii_094.svg" as "^", "assets/glyphs/ascii_095.svg" as "_", "assets/glyphs/ascii_096.svg" as "`", "assets/glyphs/ascii_097.svg" as "a", "assets/glyphs/ascii_098.svg" as "b", "assets/glyphs/ascii_099.svg" as "c", "assets/glyphs/ascii_100.svg" as "d", "assets/glyphs/ascii_101.svg" as "e", "assets/glyphs/ascii_102.svg" as "f", "assets/glyphs/ascii_103.svg" as "g", "assets/glyphs/ascii_104.svg" as "h", "assets/glyphs/ascii_105.svg" as "i", "assets/glyphs/ascii_106.svg" as "j", "assets/glyphs/ascii_107.svg" as "k", "assets/glyphs/ascii_108.svg" as "l", "assets/glyphs/ascii_109.svg" as "m", "assets/glyphs/ascii_110.svg" as "n", "assets/glyphs/ascii_111.svg" as "o", "assets/glyphs/ascii_112.svg" as "p", "assets/glyphs/ascii_113.svg" as "q", "assets/glyphs/ascii_114.svg" as "r", "assets/glyphs/ascii_115.svg" as "s", "assets/glyphs/ascii_116.svg" as "t", "assets/glyphs/ascii_117.svg" as "u", "assets/glyphs/ascii_118.svg" as "v", "assets/glyphs/ascii_119.svg" as "w", "assets/glyphs/ascii_120.svg" as "x", "assets/glyphs/ascii_121.svg" as "y", "assets/glyphs/ascii_122.svg" as "z", "assets/glyphs/ascii_123.svg" as "{", "assets/glyphs/ascii_124.svg" as "|", "assets/glyphs/ascii_125.svg" as "}", "assets/glyphs/ascii_126.svg" as "~", "assets/glyphs/cdot.svg" as "cdot", "assets/glyphs/pi.svg" as "pi", "assets/glyphs/big_int.svg" as "big_int", "assets/glyphs/parenL1_5.svg" as "parenL1_5", "assets/glyphs/parenR1_5.svg" as "parenR1_5", "assets/glyphs/parenL2.svg" as "parenL2", "assets/glyphs/parenR2.svg" as "parenR2", "assets/glyphs/parenL2_5.svg" as "parenL2_5", "assets/glyphs/parenR2_5.svg" as "parenR2_5", "assets/glyphs/parenL3.svg" as "parenL3", "assets/glyphs/parenR3.svg" as "parenR3", "assets/glyphs/le.svg" as "≤", "assets/glyphs/ge.svg" as "≥", "assets/glyphs/ne.svg" as "≠", "assets/glyphs/sym_sqrt.svg" as "√", "assets/glyphs/sym_int.svg" as "∫", "assets/glyphs/sym_sum.svg" as "Σ", "assets/glyphs/sym_prod.svg" as "∏", "assets/glyphs/sym_inf.svg" as "∞", "assets/glyphs/sym_pi.svg" as "π", "assets/glyphs/sym_partial.svg" as "∂", "assets/glyphs/sym_arrow.svg" as "→", "assets/glyphs/sym_back.svg" as "←", "assets/glyphs/infty.svg" as "infty", "assets/glyphs/complex_i.svg" as "complex_i";
+costumes "assets/glyphs/ascii_032.svg" as "space", "assets/glyphs/ascii_033.svg" as "!", "assets/glyphs/ascii_034.svg" as "\"", "assets/glyphs/ascii_035.svg" as "#", "assets/glyphs/ascii_036.svg" as "$", "assets/glyphs/ascii_037.svg" as "%", "assets/glyphs/ascii_038.svg" as "&", "assets/glyphs/ascii_039.svg" as "'", "assets/glyphs/ascii_040.svg" as "(", "assets/glyphs/ascii_041.svg" as ")", "assets/glyphs/ascii_042.svg" as "*", "assets/glyphs/ascii_043.svg" as "+", "assets/glyphs/ascii_044.svg" as ",", "assets/glyphs/ascii_045.svg" as "-", "assets/glyphs/ascii_046.svg" as ".", "assets/glyphs/ascii_047.svg" as "/", "assets/glyphs/ascii_048.svg" as "0", "assets/glyphs/ascii_049.svg" as "1", "assets/glyphs/ascii_050.svg" as "2", "assets/glyphs/ascii_051.svg" as "3", "assets/glyphs/ascii_052.svg" as "4", "assets/glyphs/ascii_053.svg" as "5", "assets/glyphs/ascii_054.svg" as "6", "assets/glyphs/ascii_055.svg" as "7", "assets/glyphs/ascii_056.svg" as "8", "assets/glyphs/ascii_057.svg" as "9", "assets/glyphs/ascii_058.svg" as ":", "assets/glyphs/ascii_059.svg" as ";", "assets/glyphs/ascii_060.svg" as "<", "assets/glyphs/ascii_061.svg" as "=", "assets/glyphs/ascii_062.svg" as ">", "assets/glyphs/ascii_063.svg" as "?", "assets/glyphs/ascii_064.svg" as "@", "assets/glyphs/ascii_065.svg" as "A", "assets/glyphs/ascii_066.svg" as "B", "assets/glyphs/ascii_067.svg" as "C", "assets/glyphs/ascii_068.svg" as "D", "assets/glyphs/ascii_069.svg" as "E", "assets/glyphs/ascii_070.svg" as "F", "assets/glyphs/ascii_071.svg" as "G", "assets/glyphs/ascii_072.svg" as "H", "assets/glyphs/ascii_073.svg" as "I", "assets/glyphs/ascii_074.svg" as "J", "assets/glyphs/ascii_075.svg" as "K", "assets/glyphs/ascii_076.svg" as "L", "assets/glyphs/ascii_077.svg" as "M", "assets/glyphs/ascii_078.svg" as "N", "assets/glyphs/ascii_079.svg" as "O", "assets/glyphs/ascii_080.svg" as "P", "assets/glyphs/ascii_081.svg" as "Q", "assets/glyphs/ascii_082.svg" as "R", "assets/glyphs/ascii_083.svg" as "S", "assets/glyphs/ascii_084.svg" as "T", "assets/glyphs/ascii_085.svg" as "U", "assets/glyphs/ascii_086.svg" as "V", "assets/glyphs/ascii_087.svg" as "W", "assets/glyphs/ascii_088.svg" as "X", "assets/glyphs/ascii_089.svg" as "Y", "assets/glyphs/ascii_090.svg" as "Z", "assets/glyphs/ascii_091.svg" as "[", "assets/glyphs/ascii_092.svg" as "\\", "assets/glyphs/ascii_093.svg" as "]", "assets/glyphs/ascii_094.svg" as "^", "assets/glyphs/ascii_095.svg" as "_", "assets/glyphs/ascii_096.svg" as "`", "assets/glyphs/ascii_097.svg" as "a", "assets/glyphs/ascii_098.svg" as "b", "assets/glyphs/ascii_099.svg" as "c", "assets/glyphs/ascii_100.svg" as "d", "assets/glyphs/ascii_101.svg" as "e", "assets/glyphs/ascii_102.svg" as "f", "assets/glyphs/ascii_103.svg" as "g", "assets/glyphs/ascii_104.svg" as "h", "assets/glyphs/ascii_105.svg" as "i", "assets/glyphs/ascii_106.svg" as "j", "assets/glyphs/ascii_107.svg" as "k", "assets/glyphs/ascii_108.svg" as "l", "assets/glyphs/ascii_109.svg" as "m", "assets/glyphs/ascii_110.svg" as "n", "assets/glyphs/ascii_111.svg" as "o", "assets/glyphs/ascii_112.svg" as "p", "assets/glyphs/ascii_113.svg" as "q", "assets/glyphs/ascii_114.svg" as "r", "assets/glyphs/ascii_115.svg" as "s", "assets/glyphs/ascii_116.svg" as "t", "assets/glyphs/ascii_117.svg" as "u", "assets/glyphs/ascii_118.svg" as "v", "assets/glyphs/ascii_119.svg" as "w", "assets/glyphs/ascii_120.svg" as "x", "assets/glyphs/ascii_121.svg" as "y", "assets/glyphs/ascii_122.svg" as "z", "assets/glyphs/ascii_123.svg" as "{", "assets/glyphs/ascii_124.svg" as "|", "assets/glyphs/ascii_125.svg" as "}", "assets/glyphs/ascii_126.svg" as "~", "assets/glyphs/cdot.svg" as "cdot", "assets/glyphs/pi.svg" as "pi", "assets/glyphs/big_int.svg" as "big_int", "assets/glyphs/parenL1_5.svg" as "parenL1_5", "assets/glyphs/parenR1_5.svg" as "parenR1_5", "assets/glyphs/parenL2.svg" as "parenL2", "assets/glyphs/parenR2.svg" as "parenR2", "assets/glyphs/parenL2_5.svg" as "parenL2_5", "assets/glyphs/parenR2_5.svg" as "parenR2_5", "assets/glyphs/parenL3.svg" as "parenL3", "assets/glyphs/parenR3.svg" as "parenR3", "assets/glyphs/le.svg" as "≤", "assets/glyphs/ge.svg" as "≥", "assets/glyphs/ne.svg" as "≠", "assets/glyphs/sym_sqrt.svg" as "√", "assets/glyphs/sym_int.svg" as "∫", "assets/glyphs/sym_sum.svg" as "Σ", "assets/glyphs/sym_prod.svg" as "∏", "assets/glyphs/sym_inf.svg" as "∞", "assets/glyphs/sym_pi.svg" as "π", "assets/glyphs/sym_partial.svg" as "∂", "assets/glyphs/sym_arrow.svg" as "→", "assets/glyphs/sym_back.svg" as "←", "assets/glyphs/infty.svg" as "infty", "assets/glyphs/complex_i.svg" as "complex_i", "assets/glyphs/Gamma.svg" as "Gamma", "assets/glyphs/Psi.svg" as "Psi", "assets/glyphs/gamma_lo.svg" as "gamma_lo", "assets/glyphs/zeta.svg" as "zeta";
 
 %include lib/restex
 %include lib/latex
@@ -99,6 +99,7 @@ proc term_evict_5000 {
     until length(term_lines) <= 5000 {
         delete term_lines[1];
         delete term_styles[1];
+        delete term_labels[1];
         delete term_kind[1];
         delete term_math[1];
         delete term_heights[1];
@@ -130,6 +131,8 @@ proc term_append_plain_p text, style {
         if length(line) == term_cols or i == length($text) {
             add line to term_lines;
             add $style to term_styles;
+            add term_pending_label to term_labels;
+            term_pending_label = "";
             add 0 to term_kind;
             add "" to term_math;
             add term_step to term_heights;
@@ -142,6 +145,8 @@ proc term_append_plain_p text, style {
     if length($text) == 0 {
         add "" to term_lines;
         add $style to term_styles;
+        add term_pending_label to term_labels;
+        term_pending_label = "";
         add 0 to term_kind;
         add "" to term_math;
         add term_step to term_heights;
@@ -177,24 +182,45 @@ proc render_term {
             if y > -200 and y - h < 200 {
                 # Short formulas stay centred; wide ones are drawn at their
                 # natural size, left aligned, and can be dragged sideways.
+                local lbl = "";
+                if i <= length(term_labels) { lbl = term_labels[i]; }
+                local lw = 0;
+                if length(lbl) > 0 {
+                    lw = length(lbl) * term_size * 0.2 + 6;
+                    set_style 4;
+                    print_text lbl, term_size, 0 - term_x, y - h / 2 + term_size * 0.16;
+                }
                 local mw = term_width[i];
-                local mx = 0 - mw / 2;
-                if mw > term_w {
-                    mx = 0 - term_x - term_scrollx[i];
+                local avail = term_w - lw;
+                local mx = 0 - term_x + lw + (avail - mw) / 2;
+                if mw > avail {
+                    mx = 0 - term_x + lw - term_scrollx[i];
                 }
                 local hit = restex_replay(term_math[i], term_size, mx, y, term_styles[i]);
                 if hit == 0 {
                     restex_render term_math[i], term_size, mx, y, term_styles[i];
                 }
-                if mw > term_w {
+                if mw > avail {
                     term_scrollbar i, y - h + 4;
                 }
             }
         } elif term_styles[i] != 1 and y <= term_clip_top and y - h >= 0 - term_clip_bottom {
+            local lbl2 = "";
+            if i <= length(term_labels) { lbl2 = term_labels[i]; }
+            local lw2 = 0;
+            if length(lbl2) > 0 {
+                lw2 = length(lbl2) * term_size * 0.2 + 6;
+                set_style 4;
+                print_text lbl2, term_size, 0 - term_x, y;
+            }
             set_style term_styles[i];
-            local tx = 0 - term_x;
+            local tx = 0 - term_x + lw2;
             if term_styles[i] == 2 {
-                tx = 0 - length(term_lines[i]) * term_size * 0.1;
+                local tw2 = length(term_lines[i]) * term_size * 0.2;
+                local av2 = term_w - lw2;
+                if tw2 <= av2 {
+                    tx = 0 - term_x + lw2 + (av2 - tw2) / 2;
+                }
             }
             print_text term_lines[i], term_size, tx, y;
         }
@@ -240,6 +266,7 @@ proc term_add_math_impl {
         # One blank text line between the prompt line and the typeset result.
         add "" to term_lines;
         add 0 to term_styles;
+        add "" to term_labels;
         add 0 to term_kind;
         add "" to term_math;
         add 21 to term_heights;
@@ -247,6 +274,8 @@ proc term_add_math_impl {
         add 0 to term_scrollx;
         add "" to term_lines;
         add term_pending_style to term_styles;
+        add term_pending_label to term_labels;
+        term_pending_label = "";
         add 1 to term_kind;
         add term_pending_latex to term_math;
         # Wide formulas get a scrollbar below them, so their line keeps a
@@ -559,7 +588,9 @@ on "ui_format" {
 }
 
 on "latex_from_result" {
+    ltx_is_result = 1;
     latex_result cas_result;
+    ltx_is_result = 0;
     cas_tex = lmx_tex;
 }
 

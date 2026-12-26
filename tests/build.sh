@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GOBOSCRIPT="${GOBOSCRIPT:-../goboscript-bin/goboscript}"
-python3 tools/dslc.py lang/limit.sl lang/solve.sl lang/sum.sl lang/integrate.sl lang/gosper.sl lang/series.sl lang/number.sl lang/lsolve.sl lang/groebner.sl lang/alg.sl lang/linalg.sl lang/ineq.sl lang/laplace.sl -o lib/vmprog.gs --ids lib/vmids.gs --entry lim --entry solve --entry symsum --entry integrate --entry series --entry number --entry lsolve --entry irr_int_quart --entry groebner --entry alg_main --entry csolve --entry series_aux --entry linalg_main --entry ineq_main --entry laplace_main
+python3 tools/dslc.py lang/limit.sl lang/solve.sl lang/sum.sl lang/integrate.sl lang/gosper.sl lang/series.sl lang/number.sl lang/lsolve.sl lang/groebner.sl lang/alg.sl lang/linalg.sl lang/ineq.sl lang/laplace.sl -o lib/vmprog.gs --ids lib/vmids.gs --dispatch lib/vm_dispatch.gs --entry lim --entry solve --entry symsum --entry integrate --entry series --entry number --entry lsolve --entry irr_int_quart --entry groebner --entry alg_main --entry csolve --entry series_aux --entry linalg_main --entry ineq_main --entry laplace_main
 rm -rf tests/project/lib
 cp -r lib tests/project/lib
 cp assets/blank.svg tests/project/blank.svg

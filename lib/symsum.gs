@@ -4,7 +4,6 @@
 # polynomial state), Bernoulli numbers and Faulhaber coefficients.  The DSL
 # script combines coefficients with power-sum formulas and simplifies.
 
-list sym_hp_stk;
 list sym_bn;
 list sym_bd;
 var sym_bern_ready = false;
@@ -151,165 +150,31 @@ func sym_pow(base, e) {
     }
     return 0;
 }
-# Native numeric path for polynomial sums with integer bounds.  Faulhaber
-# terms are evaluated with decimal big integers and accumulated as a big
-# rational, avoiding the generic AST adder when powers leave the safe range.
-proc sym_acc_power p, xstr, cn, cd, sign {
-    local xs = $xstr;
-    local xneg = 0;
-    if length(xs) > 0 and xs[1] == "-" {
-        xneg = 1;
-        xs = substr(xs, 2, length(xs));
-    }
-    local j = 0;
-    until j > $p {
-        local e = sym_faul_coef($p, j);
-        local fn = nd_num[e];
-        local fd = nd_den[e];
-        local exp = $p + 1 - j;
-        bi_pow_str xs, exp;
-        local pw = bi_pow_str;
-        if xneg == 1 and exp % 2 == 1 {
-            bi_neg_str pw;
-            pw = bi_neg_str;
-        }
-        bi_mul_str pw, $cn;
-        local tn = bi_mul_str;
-        bi_mul_str tn, fn;
-        tn = bi_mul_str;
-        local td = $cd * fd;
-        if $sign < 0 {
-            bi_neg_str tn;
-            tn = bi_neg_str;
-        }
-        br_add_lcm br_n, br_d, tn, "" & td;
-        j++;
-    }
-}
-# Add c * sum_{x=b}^{e} x^p to the big-rational accumulator.  Negative
-# bounds are reduced to positive power sums so the decimal power routine never
-# sees a negative base.
-proc sym_acc_power_bounds p, b, e, cn, cd {
-    local sgn = 1;
-    if $p % 2 == 1 { sgn = -1; }
-    local es = int_str(round($e));
-    if $b >= 0 {
-        sym_acc_power $p, es, $cn, $cd, 1;
-        if $b > 0 {
-            local bm = int_str(round($b) - 1);
-            sym_acc_power $p, bm, $cn, $cd, -1;
-        }
-    } elif $e < 0 {
-        local m1 = int_str(0 - round($b));
-        local m2 = int_str(0 - round($e) - 1);
-        sym_acc_power $p, m1, $cn, $cd, sgn;
-        sym_acc_power $p, m2, $cn, $cd, 0 - sgn;
-    } else {
-        local m1 = int_str(0 - round($b));
-        sym_acc_power $p, m1, $cn, $cd, sgn;
-        sym_acc_power $p, es, $cn, $cd, 1;
-    }
-}
+var sym_tmp_v = "";
 
-func symsum_numeric(e, b, en, v) {
-    if nd_kind[$b] != K.Num or nd_kind[$en] != K.Num or nd_den[$b] != 1 or nd_den[$en] != 1 {
-        return 0;
-    }
-    local ok = sym_prep($e, $v);
-    if ok == 0 {
-        return 0;
-    }
-    local d = sym_deg();
-    if d > 16 {
-        return 0;
-    }
-    local k = 0;
-    until k > d {
-        local c = sym_coef(k);
-        if is_zero(c) == false {
-            if nd_kind[c] != K.Num {
-                return 0;
-            }
+func sym_op(a, b, c) {
+    if $a == 1 { br_n = "0"; br_d = "1"; br_ops = 0; return 1; }
+    if $a == 2 { br_add_lcm br_n, br_d, $b, ($c & ""); return 1; }
+    if $a == 3 { br_finalize; br_node; return br_node; }
+    if $a == 4 { return int_str(round($b)); }
+    if $a == 5 {
+        local xs5 = $b & "";
+        local neg5 = 0;
+        if length(xs5) > 0 and xs5[1] == "-" {
+            neg5 = 1;
+            xs5 = substr(xs5, 2, length(xs5));
         }
-        k++;
-    }
-    local bv = round(nd_num[$b]);
-    local ev = round(nd_num[$en]);
-    br_n = "0";
-    br_d = "1";
-    br_ops = 0;
-    k = 0;
-    until k > d {
-        local c = sym_coef(k);
-        if is_zero(c) == false {
-            local cn = nd_num[c];
-            local cd = nd_den[c];
-            if k == 0 {
-                local cnt = ev - bv + 1;
-                bi_mul_str int_str(round(cn)), int_str(round(cnt));
-                local tn = bi_mul_str;
-                br_add_lcm br_n, br_d, tn, int_str(round(cd));
-            } else {
-                sym_acc_power_bounds k, bv, ev, cn, cd;
-            }
+        bi_pow_str xs5, $c;
+        local pw5 = bi_pow_str;
+        if neg5 == 1 and ($c % 2) == 1 {
+            bi_neg_str pw5;
+            pw5 = bi_neg_str;
         }
-        k++;
+        return pw5;
     }
-    br_finalize;
-    br_node;
-    return br_node;
-}
-func sym_power_diff(p, b, e) {
-    br_n = "0";
-    br_d = "1";
-    br_ops = 0;
-    sym_acc_power_bounds $p, $b, $e, 1, 1;
-    br_finalize;
-    br_node;
-    return br_node;
-}
-
-# Integer bounds with symbolic coefficients: keep each c_k * (S_k(e)-S_k(b-1))
-# as a term; the power-sum value itself is computed with big integers.
-func symsum_mixed(e, b, en, v) {
-    if nd_kind[$b] != K.Num or nd_kind[$en] != K.Num or nd_den[$b] != 1 or nd_den[$en] != 1 {
-        return 0;
-    }
-    local ok = sym_prep($e, $v);
-    if ok == 0 {
-        return 0;
-    }
-    local d = sym_deg();
-    if d > 16 {
-        return 0;
-    }
-    local bv = round(nd_num[$b]);
-    local ev = round(nd_num[$en]);
-    mk_num 0, 1;
-    local total = mk_num;
-    local k = 0;
-    until k > d {
-        local c = sym_coef(k);
-        if is_zero(c) == false {
-            local val = 0;
-            if k == 0 {
-                local cnt = ev - bv + 1;
-                mk_num round(cnt), 1;
-                val = mk_num;
-            } else {
-                val = sym_power_diff(k, bv, ev);
-            }
-            if val == 0 {
-                return 0;
-            }
-            mk_mul c, val;
-            local term = mk_mul;
-            mk_add total, term;
-            total = mk_add;
-        }
-        k++;
-    }
-    return total;
+    if $a == 6 { bi_neg_str ($b & ""); return bi_neg_str; }
+    if $a == 7 { return sym_tmp_v; }
+    return round($b);
 }
 
 func sym_simp(e) {
@@ -367,12 +232,14 @@ func symsum_try(e, b, en, v) {
         return 0;
     }
     if both_small and sym_has_powe($e) == 0 {
-        local num = symsum_numeric($e, bb, ee, $v);
+        sym_tmp_v = $v;
+        local num = vm_alg_run(53, $e, bb, ee);
         if err == "" and num != 0 {
             return num;
         }
         err = "";
-        local mix = symsum_mixed($e, bb, ee, $v);
+        sym_tmp_v = $v;
+        local mix = vm_alg_run(54, $e, bb, ee);
         if err == "" and mix != 0 {
             return mix;
         }
@@ -392,119 +259,6 @@ func symsum_try(e, b, en, v) {
 }
 
 
-
-# Split a product into one r^x factor and the remaining polynomial factor.
-# Used for arithmetic-geometric sums such as x*2^x and x^2*2^x.
-var sum_exp_base = 0;
-var sum_exp_poly = 0;
-list sum_exp_stack;
-list sum_exp_factors;
-
-func sum_split_exp(e, v) {
-    sum_exp_base = 0;
-    sum_exp_poly = 0;
-    delete sum_exp_stack;
-    delete sum_exp_factors;
-    local sp = 0;
-    local guard = 0;
-    sp++;
-    if sp > length(sum_exp_stack) { add $e to sum_exp_stack; } else { sum_exp_stack[sp] = $e; }
-    until sp == 0 or guard > 200 {
-        guard++;
-        local x = sum_exp_stack[sp];
-        sp--;
-        if nd_kind[x] == K.Mul {
-            sp++;
-            if sp > length(sum_exp_stack) { add nd_b[x] to sum_exp_stack; } else { sum_exp_stack[sp] = nd_b[x]; }
-            sp++;
-            if sp > length(sum_exp_stack) { add nd_a[x] to sum_exp_stack; } else { sum_exp_stack[sp] = nd_a[x]; }
-        } else {
-            add x to sum_exp_factors;
-        }
-    }
-    local base = 0;
-    local fi = 1;
-    until fi > length(sum_exp_factors) {
-        local f = sum_exp_factors[fi];
-        if nd_kind[f] == K.PowE and is_helper_var(nd_b[f], $v) == 1 and has_helper_var(nd_a[f], $v) == 0 {
-            if base != 0 {
-                return 0;
-            }
-            base = nd_a[f];
-        }
-        fi++;
-    }
-    if base == 0 {
-        return 0;
-    }
-    local poly = 0;
-    mk_num 1, 1;
-    poly = mk_num;
-    fi = 1;
-    until fi > length(sum_exp_factors) {
-        local f = sum_exp_factors[fi];
-        if nd_kind[f] == K.PowE and is_helper_var(nd_b[f], $v) == 1 and has_helper_var(nd_a[f], $v) == 0 {
-            # skip the exponential factor
-        } else {
-            mk_mul poly, f;
-            poly = mk_mul;
-        }
-        fi++;
-    }
-    local ok = sym_prep(poly, $v);
-    if err != "" or ok == 0 {
-        err = "";
-        return 0;
-    }
-    sum_exp_base = base;
-    sum_exp_poly = poly;
-    return 1;
-}
-
-
-
-func is_helper_var(e, v) {
-    return nd_kind[$e] == K.Var and nd_txt[$e] == $v;
-}
-
-func has_helper_var(e, v) {
-    delete sum_exp_stack;
-    local sp = 0;
-    local guard = 0;
-    sp++;
-    if sp > length(sum_exp_stack) { add $e to sum_exp_stack; } else { sum_exp_stack[sp] = $e; }
-    until sp == 0 or guard > 200 {
-        guard++;
-        local x = sum_exp_stack[sp];
-        sp--;
-        if nd_kind[x] == K.Var and nd_txt[x] == $v {
-            return 1;
-        }
-        if nd_kind[x] == K.Mul or nd_kind[x] == K.Add {
-            sp++;
-            if sp > length(sum_exp_stack) { add nd_b[x] to sum_exp_stack; } else { sum_exp_stack[sp] = nd_b[x]; }
-            sp++;
-            if sp > length(sum_exp_stack) { add nd_a[x] to sum_exp_stack; } else { sum_exp_stack[sp] = nd_a[x]; }
-        } elif nd_kind[x] == K.Pow or nd_kind[x] == K.Sqrt {
-            sp++;
-            if sp > length(sum_exp_stack) { add nd_a[x] to sum_exp_stack; } else { sum_exp_stack[sp] = nd_a[x]; }
-        }
-    }
-    return 0;
-}
-
-
-
-
-func sym_has_exp(e, v) {
-    if nd_kind[$e] == K.Add {
-        if sym_has_exp(nd_a[$e], $v) == 1 {
-            return 1;
-        }
-        return sym_has_exp(nd_b[$e], $v);
-    }
-    return sum_split_exp($e, $v);
-}
 
 func sym_has_powe(e) {
     local k = nd_kind[$e];

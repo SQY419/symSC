@@ -56,7 +56,6 @@ native iszero(a);
 native isone(a);
 native sign(a);
 native ntxt(a);
-native eval_sgn(e);
 native poly_deg();
 native poly_coef(k);
 native solve_poly_reset();
@@ -65,6 +64,7 @@ native solve_factor_count();
 native solve_factor(i);
 native sp_op(op, a, b, c);
 native risch_op(op, a, b, c);
+native alg_op(op, a, b, c);
 
 fn sl_ild_walk(n) {
     if (n == 0) { return 0; }
@@ -922,7 +922,7 @@ fn sl_int_lin(f, a, k) {
 fn sl_int_quad_i(f, b, d, k, v) {
     let s = sign(d);
     if (s == 4 && risch_op(7, d, v, 0) == 0) {
-        s = eval_sgn(d);
+        s = sl_eval_sgn(d);
     }
     let cur_i = 0;
     let two = mknum(2, 1);
@@ -967,16 +967,22 @@ fn sl_int_quad_i(f, b, d, k, v) {
 fn sl_int_quad(f, b, c, bn, cn, k, v) {
     let two = mknum(2, 1);
     let half = integ_div(bn, two);
+    let disc = integ_simp(mkadd(mkmul(mknum(4, 1), c), mkneg(mkmul(b, b))));
     let out = 0;
     if (k == 1) {
-        out = integ_simp(mkmul(half, integ_func(K_LN, f)));
+        let sdisc = sign(disc);
+        if (sdisc == 4 && risch_op(7, disc, v, 0) == 0) {
+            sdisc = sl_eval_sgn(disc);
+        }
+        let larg = f;
+        if (sdisc != 1) { larg = integ_abs(f); }
+        out = integ_simp(mkmul(half, integ_func(K_LN, larg)));
     } else {
         let fp = risch_op(24, 1, f, 1 - k);
         out = integ_simp(mkmul(half, integ_div(fp, mknum(1 - k, 1))));
     }
     let bhalf = integ_div(mkmul(bn, b), two);
     let d0 = integ_simp(mkadd(cn, mkneg(bhalf)));
-    let disc = integ_simp(mkadd(mkmul(mknum(4, 1), c), mkneg(mkmul(b, b))));
     let iq = sl_int_quad_i(f, b, disc, k, v);
     if (iszero(d0) == 0) {
         if (iq == 0) { return 0; }
@@ -1001,7 +1007,7 @@ fn irr_int_quart(f, b, c, a3, a2, a1, a0, k, v) {
     let t = integ_func(K_SQRT, c);
     let twoT = mkmul(two, t);
     let s2 = mkadd(twoT, mkneg(b));
-    let ss2 = eval_sgn(s2);
+    let ss2 = sl_eval_sgn(s2);
     if (ss2 == 0 || ss2 == 3 || ss2 == 4) {
         return 0;
     }
@@ -1011,7 +1017,7 @@ fn irr_int_quart(f, b, c, a3, a2, a1, a0, k, v) {
         let delta = integ_simp(mkadd(b2, mkneg(fourc)));
         let sb = sign(b);
         if (sb <= 0 || sb == 3) { return 0; }
-        let sd = eval_sgn(delta);
+        let sd = sl_eval_sgn(delta);
         if (sd <= 0 || sd == 3 || sd == 4) { return 0; }
         let sqd = integ_func(K_SQRT, delta);
         let r1 = integ_div(mkadd(b, mkneg(sqd)), two);
@@ -1033,7 +1039,7 @@ fn irr_int_quart(f, b, c, a3, a2, a1, a0, k, v) {
     }
     let s = integ_func(K_SQRT, s2);
     let Dq = mkadd(twoT, b);
-    let sdq = eval_sgn(Dq);
+    let sdq = sl_eval_sgn(Dq);
     if (sdq <= 0 || sdq == 3 || sdq == 4) {
         return 0;
     }
@@ -1132,8 +1138,242 @@ fn sl_expand_rep_add_den(e) {
     return e;
 }
 
+fn sl_param_quad_eval(p1, p0, q2, q1, q0, v) {
+    if (q2 == 0 || iszero(q2) == 1) { return 0; }
+    let u = mkvar(v);
+    let two = mknum(2, 1);
+    if (iszero(q0) == 1) {
+        if (iszero(q1) == 1) {
+            let out_u2 = 0;
+            if (iszero(p1) == 0) {
+                out_u2 = integ_simp(mkmul(integ_div(p1, q2), integ_func(K_LN, integ_abs(u))));
+            }
+            if (iszero(p0) == 0) {
+                let t_u2 = mkneg(integ_div(p0, mkmul(q2, u)));
+                if (out_u2 == 0) { out_u2 = t_u2; } else { out_u2 = integ_simp(mkadd(out_u2, t_u2)); }
+            }
+            return out_u2;
+        }
+        let out_z = 0;
+        if (iszero(p0) == 0) {
+            let cu = integ_div(p0, q1);
+            if (cu == 0) { return 0; }
+            out_z = integ_simp(mkmul(cu, integ_func(K_LN, integ_abs(u))));
+        }
+        let rem_p = integ_simp(mkadd(p1, mkneg(integ_div(mkmul(p0, q2), q1))));
+        if (rem_p != 0 && iszero(rem_p) == 0) {
+            let linf = mkadd(mkmul(q2, u), q1);
+            let tlin = integ_simp(mkmul(integ_div(rem_p, q2), integ_func(K_LN, integ_abs(linf))));
+            if (tlin == 0) { return 0; }
+            if (out_z == 0) { out_z = tlin; } else { out_z = integ_simp(mkadd(out_z, tlin)); }
+        }
+        return out_z;
+    }
+    if (iszero(q1) == 1) {
+        if (iszero(q0) == 1) { return 0; }
+        let out0 = 0;
+        if (iszero(p1) == 0) {
+            let qpoly0 = mkadd(mkmul(q2, mkpow(u, 2)), q0);
+            out0 = integ_simp(mkmul(integ_div(p1, mkmul(two, q2)), integ_func(K_LN, integ_abs(qpoly0))));
+        }
+        if (iszero(p0) == 0) {
+            let prod0 = integ_simp(mkmul(q2, q0));
+            if (prod0 == 0 || alg_op(62, 1, prod0, 0) == 1) { return 0; }
+            let sp = sign(prod0);
+            if (sp == 4 && risch_op(7, prod0, v, 0) == 0) {
+                let esp = sl_eval_sgn(prod0);
+                if (esp == -1 || esp == 1) { sp = esp; }
+            }
+            let t0 = 0;
+            if (sp == -1) {
+                let rneg = integ_simp(integ_func(K_SQRT, mkneg(prod0)));
+                if (rneg == 0) { return 0; }
+                let q2u = mkmul(q2, u);
+                let rat0 = integ_div(mkadd(q2u, mkneg(rneg)), mkadd(q2u, rneg));
+                t0 = integ_simp(mkmul(integ_div(p0, mkmul(two, rneg)), integ_func(K_LN, integ_abs(rat0))));
+            } else {
+                let rpos = integ_simp(integ_func(K_SQRT, prod0));
+                if (rpos == 0 || alg_op(62, 1, rpos, 0) == 1) { return 0; }
+                let arg0 = integ_div(mkmul(q2, u), rpos);
+                if (isone(q0) == 1) { arg0 = mkmul(rpos, u); }
+                t0 = integ_simp(mkmul(integ_div(p0, rpos), integ_func(K_ATAN, arg0)));
+            }
+            if (t0 == 0) { return 0; }
+            if (out0 == 0) { out0 = t0; } else { out0 = integ_simp(mkadd(out0, t0)); }
+        }
+        return out0;
+    }
+    let b = integ_div(q1, q2);
+    let c = integ_div(q0, q2);
+    let bn = integ_div(p1, q2);
+    let cn = integ_div(p0, q2);
+    if (b == 0 || c == 0 || bn == 0 || cn == 0) { return 0; }
+    let disc = integ_simp(mkadd(mkmul(mknum(4, 1), c), mkneg(mkmul(b, b))));
+    if (disc == 0 || alg_op(62, 1, disc, 0) == 1) { return 0; }
+    if (iszero(disc) == 1) {
+        let h = integ_div(b, two);
+        let uh = mkadd(u, h);
+        let out_sq = 0;
+        if (iszero(bn) == 0) {
+            out_sq = integ_simp(mkmul(bn, integ_func(K_LN, integ_abs(uh))));
+        }
+        let rem_sq = integ_simp(mkadd(cn, mkneg(mkmul(bn, h))));
+        if (iszero(rem_sq) == 0) {
+            let t_sq = mkneg(integ_div(rem_sq, uh));
+            if (out_sq == 0) { out_sq = t_sq; } else { out_sq = integ_simp(mkadd(out_sq, t_sq)); }
+        }
+        return out_sq;
+    }
+    let fmon = mkadd(mkadd(mkpow(u, 2), mkmul(b, u)), c);
+    let out = 0;
+    if (iszero(bn) == 0) {
+        out = integ_simp(mkmul(integ_div(bn, two), integ_func(K_LN, integ_abs(fmon))));
+    }
+    let d0 = integ_simp(mkadd(cn, mkneg(integ_div(mkmul(bn, b), two))));
+    if (iszero(d0) == 0) {
+        let sd = sign(disc);
+        if (sd == 4) {
+            let esd = sl_eval_sgn(disc);
+            if (esd == -1 || esd == 1) { sd = esd; }
+        }
+        let top = mkadd(mkmul(two, u), b);
+        let iq = 0;
+        if (sd == -1 || sd == 3) {
+            let sqn = integ_simp(integ_func(K_SQRT, mkneg(disc)));
+            if (sqn == 0) { return 0; }
+            let rat = integ_div(mkadd(top, mkneg(sqn)), mkadd(top, sqn));
+            iq = integ_div(integ_func(K_LN, integ_abs(rat)), sqn);
+        } else {
+            let sqp = integ_simp(integ_func(K_SQRT, disc));
+            if (sqp == 0 || alg_op(62, 1, sqp, 0) == 1) { return 0; }
+            iq = integ_div(mkmul(two, integ_func(K_ATAN, integ_div(top, sqp))), sqp);
+        }
+        if (iq == 0) { return 0; }
+        let t2 = integ_simp(mkmul(d0, iq));
+        if (out == 0) { out = t2; } else { out = integ_simp(mkadd(out, t2)); }
+    }
+    return out;
+}
+
+fn sl_param_rat_int(e, v) {
+    if (sl_irf_collect(e) == 0) { return 0; }
+    let ir_num = risch_op(33, 15, 1, 0);
+    let ir_den = risch_op(33, 15, 2, 0);
+    if (risch_op(5, ir_num, v, 1) == 0) { return 0; }
+    if (risch_op(5, ir_den, v, 2) == 0) { return 0; }
+    let pdeg = risch_op(6, 1, -1, 0);
+    let qdeg = risch_op(6, 2, -1, 0);
+    if (qdeg == 2 && pdeg >= 0 && pdeg < 2) {
+        let p1 = mknum(0, 1);
+        if (pdeg == 1) { p1 = risch_op(6, 1, 1, 0); }
+        let p0 = risch_op(6, 1, 0, 0);
+        return sl_param_quad_eval(p1, p0, risch_op(6, 2, 2, 0), risch_op(6, 2, 1, 0), risch_op(6, 2, 0, 0), v);
+    }
+    if (qdeg == 4 && pdeg >= 0 && pdeg < 4) {
+        let q4 = risch_op(6, 2, 4, 0);
+        let q3 = risch_op(6, 2, 3, 0);
+        let q2 = risch_op(6, 2, 2, 0);
+        let q1 = risch_op(6, 2, 1, 0);
+        let q0 = risch_op(6, 2, 0, 0);
+        if (iszero(q3) == 0 || iszero(q1) == 0 || iszero(q4) == 1 || iszero(q0) == 1) { return 0; }
+        let p3 = mknum(0, 1);
+        let p2 = mknum(0, 1);
+        let p1 = mknum(0, 1);
+        let p0 = risch_op(6, 1, 0, 0);
+        if (pdeg >= 1) { p1 = risch_op(6, 1, 1, 0); }
+        if (pdeg >= 2) { p2 = risch_op(6, 1, 2, 0); }
+        if (pdeg >= 3) { p3 = risch_op(6, 1, 3, 0); }
+        let u = mkvar(v);
+        let u2 = mkpow(u, 2);
+        let two = mknum(2, 1);
+        let out = 0;
+        if (iszero(p3) == 0 || iszero(p1) == 0) {
+            let odd_w = sl_param_quad_eval(p3, p1, q4, q2, q0, "__bw");
+            if (odd_w == 0) { return 0; }
+            let odd_u = integ_subst(odd_w, "__bw", u2);
+            if (odd_u == 0) { integ_clear_err(); return 0; }
+            out = integ_simp(integ_div(odd_u, two));
+        }
+        if (iszero(p2) == 0 || iszero(p0) == 0) {
+            let B = integ_div(q2, q4);
+            let C = integ_div(q0, q4);
+            let a2 = integ_div(p2, q4);
+            let a0 = integ_div(p0, q4);
+            if (B == 0 || C == 0 || a2 == 0 || a0 == 0 || sign(C) == -1) { return 0; }
+            let gam = integ_simp(integ_func(K_SQRT, C));
+            if (gam == 0 || iszero(gam) == 1 || alg_op(62, 1, gam, 0) == 1) { return 0; }
+            let a0g = integ_div(a0, gam);
+            let alpha = integ_simp(integ_div(mkadd(a2, a0g), two));
+            let beta = integ_simp(integ_div(mkadd(a2, mkneg(a0g)), two));
+            if (iszero(alpha) == 0) {
+                let dp = integ_simp(mkadd(B, mkmul(two, gam)));
+                if (dp == 0 || alg_op(62, 1, dp, 0) == 1) { return 0; }
+                let tp = 0;
+                if (iszero(dp) == 1) {
+                    tp = mkneg(integ_div(u, mkadd(u2, mkneg(gam))));
+                } else {
+                    let sdp = sign(dp);
+                    if (sdp == 4) {
+                        let esdp = sl_eval_sgn(dp);
+                        if (esdp == -1 || esdp == 1) { sdp = esdp; }
+                    }
+                    if (sdp == -1) {
+                        let qp = integ_simp(integ_func(K_SQRT, mkneg(dp)));
+                        if (qp == 0) { return 0; }
+                        let base_p = mkadd(u2, mkneg(gam));
+                        let qpu = mkmul(qp, u);
+                        let rat_p = integ_div(mkadd(base_p, mkneg(qpu)), mkadd(base_p, qpu));
+                        tp = integ_div(integ_func(K_LN, integ_abs(rat_p)), mkmul(two, qp));
+                    } else {
+                        let kp = integ_simp(integ_func(K_SQRT, dp));
+                        if (kp == 0 || alg_op(62, 1, kp, 0) == 1) { return 0; }
+                        tp = integ_div(integ_func(K_ATAN, integ_div(mkmul(kp, u), mkadd(gam, mkneg(u2)))), kp);
+                    }
+                }
+                if (tp == 0) { return 0; }
+                let term_a = integ_simp(mkmul(alpha, tp));
+                if (out == 0) { out = term_a; } else { out = integ_simp(mkadd(out, term_a)); }
+            }
+            if (iszero(beta) == 0) {
+                let dm = integ_simp(mkadd(B, mkneg(mkmul(two, gam))));
+                if (dm == 0 || alg_op(62, 1, dm, 0) == 1) { return 0; }
+                let tm = 0;
+                if (iszero(dm) == 1) {
+                    tm = mkneg(integ_div(u, mkadd(u2, gam)));
+                } else {
+                    let sdm = sign(dm);
+                    if (sdm == 4) {
+                        let esdm = sl_eval_sgn(dm);
+                        if (esdm == -1 || esdm == 1) { sdm = esdm; }
+                    }
+                    if (sdm == -1) {
+                        let qm = integ_simp(integ_func(K_SQRT, mkneg(dm)));
+                        if (qm == 0) { return 0; }
+                        let base_m = mkadd(u2, gam);
+                        let qmu = mkmul(qm, u);
+                        let rat_m = integ_div(mkadd(base_m, mkneg(qmu)), mkadd(base_m, qmu));
+                        tm = integ_div(integ_func(K_LN, integ_abs(rat_m)), mkmul(two, qm));
+                    } else {
+                        let km = integ_simp(integ_func(K_SQRT, dm));
+                        if (km == 0 || alg_op(62, 1, km, 0) == 1) { return 0; }
+                        tm = mkneg(integ_div(integ_func(K_ATAN, integ_div(mkmul(km, u), mkadd(u2, gam))), km));
+                    }
+                }
+                if (tm == 0) { return 0; }
+                let term_b = integ_simp(mkmul(beta, tm));
+                if (out == 0) { out = term_b; } else { out = integ_simp(mkadd(out, term_b)); }
+            }
+        }
+        return out;
+    }
+    return 0;
+}
+
 fn sl_rational_partial(e, v) {
-    if (sl_irr_setup_partial(e, v, 1) == 0) { return 0; }
+    if (sl_irr_setup_partial(e, v, 1) == 0) {
+        integ_clear_err();
+        return sl_param_rat_int(e, v);
+    }
     let out = risch_op(9, 0, 0, 0);
     let rint = sl_int_factors(v);
     if (rint != 0) {
@@ -1937,7 +2177,38 @@ fn sl_rn_mono_ast(mk, v, L) {
     return out;
 }
 
-fn sl_rnt_collect_walk(n, v) {
+fn sl_rnt_has_rel_sincos(n, u_arg, v) {
+    if (n == 0 || risch_op(7, n, v, 0) == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_SIN || k == K_COS || k == K_TAN) {
+        let w = na(n);
+        if (k == K_SIN || k == K_COS) {
+            if (same(w, u_arg) == 1) { return 1; }
+            let d1 = integ_simp(mkadd(w, mkneg(u_arg)));
+            if (d1 != 0 && iszero(d1) == 1) { return 1; }
+            let d2 = integ_simp(mkadd(w, mkneg(mkmul(mknum(2, 1), u_arg))));
+            if (d2 != 0 && iszero(d2) == 1) { return 1; }
+            let d3 = integ_simp(mkadd(mkmul(mknum(2, 1), w), mkneg(u_arg)));
+            if (d3 != 0 && iszero(d3) == 1) { return 1; }
+        } else {
+            let dt2 = integ_simp(mkadd(w, mkneg(mkmul(mknum(2, 1), u_arg))));
+            if (dt2 != 0 && iszero(dt2) == 1) { return 1; }
+            let dt3 = integ_simp(mkadd(mkmul(mknum(2, 1), w), mkneg(u_arg)));
+            if (dt3 != 0 && iszero(dt3) == 1) { return 1; }
+        }
+        return sl_rnt_has_rel_sincos(w, u_arg, v);
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE || k == K_PSI) {
+        if (sl_rnt_has_rel_sincos(na(n), u_arg, v) == 1) { return 1; }
+        return sl_rnt_has_rel_sincos(nb(n), u_arg, v);
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_SGN || k == K_UNKNOWN) {
+        return sl_rnt_has_rel_sincos(na(n), u_arg, v);
+    }
+    return 0;
+}
+
+fn sl_rnt_collect_walk(n, v, root) {
     if (risch_op(7, n, v, 0) == 0) {
         if (nk(n) == K_NUM) { return 1; }
         return 0;
@@ -1945,26 +2216,29 @@ fn sl_rnt_collect_walk(n, v) {
     let k = nk(n);
     if (k == K_VAR) { return 1; }
     if (k == K_ADD || k == K_MUL) {
-        if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
-        return sl_rnt_collect_walk(nb(n), v);
+        if (sl_rnt_collect_walk(na(n), v, root) == 0) { return 0; }
+        return sl_rnt_collect_walk(nb(n), v, root);
     }
     if (k == K_POW && nden(n) == 1) {
-        return sl_rnt_collect_walk(na(n), v);
+        return sl_rnt_collect_walk(na(n), v, root);
     }
     if (k == K_EXP) {
-        if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
+        if (sl_rnt_collect_walk(na(n), v, root) == 0) { return 0; }
         return risch_op(29, 3, 1, n);
     }
     if (k == K_POWE && risch_op(29, 2, na(n), 0) == 1) {
-        if (sl_rnt_collect_walk(nb(n), v) == 0) { return 0; }
+        if (sl_rnt_collect_walk(nb(n), v, root) == 0) { return 0; }
         return risch_op(29, 3, 1, n);
     }
     if (k == K_LN) {
-        if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
+        if (sl_rnt_collect_walk(na(n), v, root) == 0) { return 0; }
         return risch_op(29, 3, 2, n);
     }
     if (k == K_SIN || k == K_COS || k == K_TAN) {
-        if (sl_rnt_collect_walk(na(n), v) == 0) { return 0; }
+        if (sl_rnt_collect_walk(na(n), v, root) == 0) { return 0; }
+        if (k == K_TAN && sl_rnt_has_rel_sincos(root, na(n), v) == 0) {
+            return risch_op(29, 3, 3, n);
+        }
         let ht = sl_rnt_trig_kernel(n);
         if (ht == 0) { return 0; }
         return risch_op(29, 3, 3, ht);
@@ -1974,7 +2248,7 @@ fn sl_rnt_collect_walk(n, v) {
 
 fn sl_rnt_collect(e, v) {
     risch_op(29, 1, 0, 0);
-    if (sl_rnt_collect_walk(e, v) == 0) { return 0; }
+    if (sl_rnt_collect_walk(e, v, e) == 0) { return 0; }
     return risch_op(29, 4, 0, 0);
 }
 
@@ -2661,11 +2935,23 @@ fn sl_risch_integrate(e, v, mode) {
     return 0;
 }
 
+fn sl_lin_slope(u, v) {
+    if (integ_lin_prep(u, v) == 1) {
+        let a0 = integ_a();
+        if (a0 != 0 && iszero(a0) == 0) { return a0; }
+    }
+    if (sl_sp_poly_deg(u, v) == 1) {
+        let a1 = sl_sp_poly_coeff(u, v, 1);
+        if (a1 != 0 && iszero(a1) == 0) { return a1; }
+    }
+    return 0;
+}
+
 fn i_pow(u, pn, pd, v) {
-    if (integ_lin_prep(u, v) == 0) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
-    let a = integ_a();
     if (pn == -1 && pd == 1) {
         let l = integ_func(K_LN, integ_abs(u));
         return integ_simp(mkmul(l, mkpow(a, -1)));
@@ -2677,10 +2963,10 @@ fn i_pow(u, pn, pd, v) {
 }
 
 fn i_trig(kind, u, v) {
-    if (integ_lin_prep(u, v) == 0) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
-    let a = integ_a();
     let f = 0;
     if (kind == K_SIN) {
         f = mkmul(mknum(-1, 1), integ_func(K_COS, u));
@@ -2701,8 +2987,8 @@ fn i_trig(kind, u, v) {
 }
 
 fn i_ln(u, v) {
-    if (integ_lin_prep(u, v) == 1) {
-        let a = integ_a();
+    let a = sl_lin_slope(u, v);
+    if (a != 0) {
         let lg = integ_func(K_LN, u);
         let f = mkadd(mkmul(u, lg), mkneg(u));
         return integ_simp(mkmul(f, mkpow(a, -1)));
@@ -2726,9 +3012,8 @@ fn i_ln(u, v) {
 }
 
 fn i_atan(u, v) {
-    if (integ_lin_prep(u, v) == 1) {
-        let a = integ_a();
-        let x = mkvar(v);
+    let a = sl_lin_slope(u, v);
+    if (a != 0) {
         let at = integ_func(K_ATAN, u);
         let den = mkadd(mknum(1, 1), mkpow(u, 2));
         let lg = integ_func(K_LN, den);
@@ -2754,11 +3039,8 @@ fn i_atan(u, v) {
 }
 
 fn i_invtrig(kind, u, v) {
-    if (integ_lin_prep(u, v) == 0) {
-        return 0;
-    }
-    let a = integ_a();
-    if (iszero(a) == 1) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
     let one = mknum(1, 1);
@@ -2976,11 +3258,8 @@ fn i_exp_trig(e, v) {
 
 fn i_trig_sq(base, v) {
     let u = na(base);
-    if (integ_lin_prep(u, v) == 0) {
-        return 0;
-    }
-    let a = integ_a();
-    if (iszero(a) == 1) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
     let x = mkvar(v);
@@ -3079,12 +3358,53 @@ fn ln_subst(e, v) {
     return mkmul(c, f);
 }
 
+fn sl_integ_dummy(e) {
+    let d = integ_depth_get();
+    let nm = "__it0";
+    if (d == 1) { nm = "__it1"; }
+    else { if (d >= 2) { nm = "__it2"; } }
+    if (sp_op(9, e, nm, 0) == 0) { nm = "__it3"; }
+    return nm;
+}
+
+fn sl_repl_sub_ast(n, pat, rep) {
+    if (n == 0) { return 0; }
+    if (same(n, pat) == 1) { return rep; }
+    let k = nk(n);
+    if (k == K_ADD) { return mkadd(sl_repl_sub_ast(na(n), pat, rep), sl_repl_sub_ast(nb(n), pat, rep)); }
+    if (k == K_MUL) { return mkmul(sl_repl_sub_ast(na(n), pat, rep), sl_repl_sub_ast(nb(n), pat, rep)); }
+    if (k == K_POW) { return mkpow(sl_repl_sub_ast(na(n), pat, rep), nnum(n)); }
+    if (k == K_POWE) { return mkpowexpr(sl_repl_sub_ast(na(n), pat, rep), sl_repl_sub_ast(nb(n), pat, rep)); }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_SGN) { return integ_func(k, sl_repl_sub_ast(na(n), pat, rep)); }
+    if (k == K_UNKNOWN) { return sp_op(13, n, sl_repl_sub_ast(na(n), pat, rep), 0); }
+    if (k == K_PSI) { return sp_op(13, n, sl_repl_sub_ast(na(n), pat, rep), sl_repl_sub_ast(nb(n), pat, rep)); }
+    return n;
+}
+
 fn hyp_subst(e, v) {
     if (nk(e) != K_MUL) { return 0; }
     let a = na(e);
     let b = nb(e);
     let fn_n = 0;
     let h = 0;
+    if (nk(a) == K_PSI && hasx(nb(a)) == 0 && nk(nb(a)) == K_NUM && nden(nb(a)) == 1 && nnum(nb(a)) >= 1) {
+        fn_n = a; h = b;
+    } else {
+        if (nk(b) == K_PSI && hasx(nb(b)) == 0 && nk(nb(b)) == K_NUM && nden(nb(b)) == 1 && nnum(nb(b)) >= 1) {
+            fn_n = b; h = a;
+        }
+    }
+    if (fn_n != 0 && nk(fn_n) == K_PSI) {
+        let gp = na(fn_n);
+        let dgp = integ_diff(gp, v);
+        if (dgp != 0 && iszero(dgp) == 0) {
+            let cp = integ_div(h, dgp);
+            if (cp != 0 && hasx(cp) == 0) {
+                return integ_simp(mkmul(cp, alg_op(68, gp, mknum(nnum(nb(fn_n)) - 1, 1), 0)));
+            }
+        }
+        fn_n = 0;
+    }
     if (nk(a) == K_UNKNOWN && (ntxt(a) == "sinh" || ntxt(a) == "cosh" || ntxt(a) == "tanh")) {
         fn_n = a; h = b;
     } else {
@@ -3097,17 +3417,38 @@ fn hyp_subst(e, v) {
     let dg = integ_diff(g, v);
     if (dg == 0 || iszero(dg) == 1) { return 0; }
     let c = integ_div(h, dg);
-    if (c == 0 || hasx(c) == 1) { return 0; }
     let nm = ntxt(fn_n);
-    if (nm == "sinh") { return integ_simp(mkmul(c, sp_op(1, 2, g, 0))); }
-    if (nm == "cosh") { return integ_simp(mkmul(c, sp_op(1, 1, g, 0))); }
-    return integ_simp(mkmul(c, integ_func(K_LN, sp_op(1, 2, g, 0))));
+    if (c != 0 && hasx(c) == 0) {
+        if (nm == "sinh") { return integ_simp(mkmul(c, sp_op(1, 2, g, 0))); }
+        if (nm == "cosh") { return integ_simp(mkmul(c, sp_op(1, 1, g, 0))); }
+        return integ_simp(mkmul(c, integ_func(K_LN, sp_op(1, 2, g, 0))));
+    }
+    if (integ_depth_get() < 2 && (nm == "cosh" || nm == "sinh") && c != 0) {
+        let partner = sp_op(1, 1, g, 0);
+        if (nm == "sinh") { partner = sp_op(1, 2, g, 0); }
+        let tnm = sl_integ_dummy(e);
+        let tv = mkvar(tnm);
+        let gt = sl_repl_sub_ast(c, partner, tv);
+        if (gt != 0 && hasx(gt) == 0) {
+            let oldv = integ_getvar();
+            integ_depth_inc();
+            integ_setvar(tnm);
+            let rt = i(gt, tnm);
+            integ_setvar(oldv);
+            integ_depth_dec();
+            if (rt != 0) {
+                let bk = integ_subst(rt, tnm, partner);
+                if (bk != 0) { return integ_simp(bk); }
+            }
+            integ_clear_err();
+        }
+    }
+    return 0;
 }
 
 fn i_hyp(nm, u, v) {
-    if (integ_lin_prep(u, v) == 1) {
-        let a = integ_a();
-        if (iszero(a) == 1) { return 0; }
+    let a = sl_lin_slope(u, v);
+    if (a != 0) {
         let f = 0;
         if (nm == "sinh") { f = sp_op(1, 2, u, 0); }
         if (nm == "cosh") { f = sp_op(1, 1, u, 0); }
@@ -3220,11 +3561,8 @@ fn i_trig_product(e, v) {
 
 fn i_tan_pow(base, n, v) {
     let u = na(base);
-    if (integ_lin_prep(u, v) == 0) {
-        return 0;
-    }
-    let a = integ_a();
-    if (iszero(a) == 1) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
     let x = mkvar(v);
@@ -3249,11 +3587,8 @@ fn i_tan_pow(base, n, v) {
 
 fn i_sec_pow(base, n, v) {
     let u = na(base);
-    if (integ_lin_prep(u, v) == 0) {
-        return 0;
-    }
-    let a = integ_a();
-    if (iszero(a) == 1) {
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
         return 0;
     }
     let sn = integ_func(K_SIN, u);
@@ -3274,6 +3609,40 @@ fn i_sec_pow(base, n, v) {
     while (k <= n) {
         let sec = mkpow(base, 0 - (k - 2));
         let term1 = integ_div(mkmul(sec, tn), mkmul(a, mknum(k - 1, 1)));
+        let coef = mknum(k - 2, k - 1);
+        let term2 = integ_simp(mkmul(coef, p2));
+        let cur = integ_simp(mkadd(term1, term2));
+        p2 = p1;
+        p1 = cur;
+        k = k + 1;
+    }
+    return p1;
+}
+
+fn i_csc_pow(base, n, v) {
+    let u = na(base);
+    let a = sl_lin_slope(u, v);
+    if (a == 0) {
+        return 0;
+    }
+    let sn = integ_func(K_SIN, u);
+    let cs = integ_func(K_COS, u);
+    let ct = integ_div(cs, sn);
+    let ratio = integ_div(mkadd(mknum(1, 1), cs), sn);
+    let i1 = integ_simp(mkneg(integ_div(integ_func(K_LN, integ_abs(ratio)), a)));
+    if (n == 1) {
+        return i1;
+    }
+    let i2 = integ_simp(mkneg(integ_div(ct, a)));
+    if (n == 2) {
+        return i2;
+    }
+    let p2 = i1;
+    let p1 = i2;
+    let k = 3;
+    while (k <= n) {
+        let csc = mkpow(base, 0 - (k - 2));
+        let term1 = mkneg(integ_div(mkmul(csc, ct), mkmul(a, mknum(k - 1, 1))));
         let coef = mknum(k - 2, k - 1);
         let term2 = integ_simp(mkmul(coef, p2));
         let cur = integ_simp(mkadd(term1, term2));
@@ -3401,14 +3770,15 @@ fn i_subst_sqrt(e, v) {
     if (integ_has_sqrt(e, v) == 0) {
         return 0;
     }
-    let t = mkvar("_t");
+    let tnm = sl_integ_dummy(e);
+    let t = mkvar(tnm);
     let t2 = mkpow(t, 2);
     let ft = integ_subst(e, v, t2);
     if (ft == 0) {
         integ_clear_err();
         return 0;
     }
-    ft = sl_abs_to_var(ft, "_t");
+    ft = sl_abs_to_var(ft, tnm);
     if (ft == 0) {
         integ_clear_err();
         return 0;
@@ -3416,15 +3786,15 @@ fn i_subst_sqrt(e, v) {
     ft = integ_simp(mkmul(ft, mkmul(mknum(2, 1), t)));
     let old = integ_getvar();
     integ_depth_inc();
-    integ_setvar("_t");
-    let rt = i(ft, "_t");
+    integ_setvar(tnm);
+    let rt = i(ft, tnm);
     integ_setvar(old);
     integ_depth_dec();
     if (rt == 0) {
         integ_clear_err();
         return 0;
     }
-    let back = integ_subst(rt, "_t", integ_func(K_SQRT, mkvar(v)));
+    let back = integ_subst(rt, tnm, integ_func(K_SQRT, mkvar(v)));
     if (back == 0) {
         integ_clear_err();
         return 0;
@@ -3442,7 +3812,8 @@ fn i_subst_exp(e, v) {
     if (integ_has_exp(e) == 0) {
         return 0;
     }
-    let t = mkvar("_t");
+    let tnm = sl_integ_dummy(e);
+    let t = mkvar(tnm);
     let lt = integ_func(K_LN, t);
     let ft = integ_subst(e, v, lt);
     if (ft == 0) {
@@ -3464,8 +3835,8 @@ fn i_subst_exp(e, v) {
     }
     let old = integ_getvar();
     integ_depth_inc();
-    integ_setvar("_t");
-    let rt = i(ft, "_t");
+    integ_setvar(tnm);
+    let rt = i(ft, tnm);
     integ_setvar(old);
     integ_depth_dec();
     if (rt == 0) {
@@ -3473,7 +3844,143 @@ fn i_subst_exp(e, v) {
         return 0;
     }
     let ev = mkpowexpr(mkvar("e"), mkvar(v));
-    let back = integ_subst(rt, "_t", ev);
+    let back = integ_subst(rt, tnm, ev);
+    if (back == 0) {
+        integ_clear_err();
+        return 0;
+    }
+    return integ_simp(back);
+}
+
+fn sl_bioche_find_th(n, v) {
+    if (n == 0 || risch_op(7, n, v, 0) == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_SIN || k == K_COS || k == K_TAN) {
+        let arg = na(n);
+        if (integ_lin_prep(arg, v) == 1) {
+            let ca = integ_a();
+            if (ca != 0 && iszero(ca) == 0 && risch_op(7, ca, v, 0) == 0) {
+                return arg;
+            }
+        }
+        return -1;
+    }
+    if (k == K_EXP || k == K_LN || k == K_LOG || k == K_ASIN || k == K_ACOS || k == K_ATAN || k == K_SQRT || k == K_UNKNOWN) {
+        return -1;
+    }
+    if (k == K_ADD || k == K_MUL) {
+        let ra = sl_bioche_find_th(na(n), v);
+        if (ra < 0) { return -1; }
+        let rb = sl_bioche_find_th(nb(n), v);
+        if (rb < 0) { return -1; }
+        if (ra == 0) { return rb; }
+        if (rb == 0 || same(ra, rb) == 1) { return ra; }
+        return -1;
+    }
+    if (k == K_POW && nden(n) == 1) {
+        return sl_bioche_find_th(na(n), v);
+    }
+    return -1;
+}
+
+fn sl_bioche_to_us(n, th, uvar, svar, v) {
+    if (risch_op(7, n, v, 0) == 0) { return n; }
+    let k = nk(n);
+    if (k == K_TAN && same(na(n), th) == 1) { return uvar; }
+    if (k == K_SIN && same(na(n), th) == 1) { return mkmul(uvar, svar); }
+    if (k == K_COS && same(na(n), th) == 1) { return svar; }
+    if (k == K_ADD) {
+        let a = sl_bioche_to_us(na(n), th, uvar, svar, v);
+        if (a == 0) { return 0; }
+        let b = sl_bioche_to_us(nb(n), th, uvar, svar, v);
+        if (b == 0) { return 0; }
+        return mkadd(a, b);
+    }
+    if (k == K_MUL) {
+        let ma = sl_bioche_to_us(na(n), th, uvar, svar, v);
+        if (ma == 0) { return 0; }
+        let mb = sl_bioche_to_us(nb(n), th, uvar, svar, v);
+        if (mb == 0) { return 0; }
+        return mkmul(ma, mb);
+    }
+    if (k == K_POW && nden(n) == 1) {
+        let pb = sl_bioche_to_us(na(n), th, uvar, svar, v);
+        if (pb == 0) { return 0; }
+        return mkpow(pb, nnum(n));
+    }
+    return 0;
+}
+
+fn sl_bioche_elim_even_s(n, q1u2) {
+    if (risch_op(7, n, "__bs", 0) == 0) { return n; }
+    let k = nk(n);
+    if (k == K_POW && nden(n) == 1 && isvar(na(n), "__bs") == 1) {
+        let e = nnum(n);
+        if ((e % 2) != 0) { return 0; }
+        return mkpow(q1u2, 0 - (e / 2));
+    }
+    if (k == K_ADD) {
+        let a = sl_bioche_elim_even_s(na(n), q1u2);
+        if (a == 0) { return 0; }
+        let b = sl_bioche_elim_even_s(nb(n), q1u2);
+        if (b == 0) { return 0; }
+        return mkadd(a, b);
+    }
+    if (k == K_MUL) {
+        let ma = sl_bioche_elim_even_s(na(n), q1u2);
+        if (ma == 0) { return 0; }
+        let mb = sl_bioche_elim_even_s(nb(n), q1u2);
+        if (mb == 0) { return 0; }
+        return mkmul(ma, mb);
+    }
+    if (k == K_POW && nden(n) == 1) {
+        let pb = sl_bioche_elim_even_s(na(n), q1u2);
+        if (pb == 0) { return 0; }
+        return mkpow(pb, nnum(n));
+    }
+    return 0;
+}
+
+fn sl_bioche_tan_int(e, v) {
+    if (integ_depth_get() >= 2 || nk(e) == K_TAN) { return 0; }
+    let th = sl_bioche_find_th(e, v);
+    if (th <= 0) { return 0; }
+    if (integ_lin_prep(th, v) != 1) { return 0; }
+    let ca = integ_a();
+    if (ca == 0 || iszero(ca) == 1) { return 0; }
+    let uvar = mkvar("__bu");
+    let svar = mkvar("__bs");
+    let rus = sl_bioche_to_us(e, th, uvar, svar, v);
+    if (rus == 0) { return 0; }
+    let rus_s = integ_simp(rus);
+    if (rus_s != 0) { rus = rus_s; } else { integ_clear_err(); }
+    let q1u2 = mkadd(mknum(1, 1), mkpow(uvar, 2));
+    let ru = sl_bioche_elim_even_s(rus, q1u2);
+    if (ru == 0 || risch_op(7, ru, "__bs", 0) != 0 || risch_op(7, ru, v, 0) != 0) {
+        integ_clear_err();
+        return 0;
+    }
+    let ru_cf = sp_op(18, 13, ru, 5);
+    if (ru_cf != 0) { ru = ru_cf; } else { integ_clear_err(); }
+    let igu = integ_simp(mkmul(ru, mkpow(mkmul(ca, q1u2), -1)));
+    if (igu == 0) { integ_clear_err(); return 0; }
+    let igu_cf = sp_op(18, 13, igu, 5);
+    if (igu_cf != 0) { igu = igu_cf; } else { integ_clear_err(); }
+    let old = integ_getvar();
+    integ_depth_inc();
+    integ_setvar("__bu");
+    let fu = sl_rational_partial(igu, "__bu");
+    if (fu == 0) {
+        integ_clear_err();
+        fu = i(igu, "__bu");
+    }
+    integ_setvar(old);
+    integ_depth_dec();
+    if (fu == 0) {
+        integ_clear_err();
+        return 0;
+    }
+    let back = integ_subst(fu, "__bu", integ_func(K_TAN, th));
     if (back == 0) {
         integ_clear_err();
         return 0;
@@ -3571,12 +4078,28 @@ fn i(e, v) {
             let sp = i_sec_pow(bpre, 0 - nnum(e), v);
             if (sp != 0) { return sp; }
         }
+        if (kb == K_SIN && nnum(e) <= -1) {
+            let cp = i_csc_pow(bpre, 0 - nnum(e), v);
+            if (cp != 0) { return cp; }
+        }
+        if (nnum(e) == 2 && kb == K_UNKNOWN && ntxt(bpre) == "tanh") {
+            let ha0 = sl_lin_slope(na(bpre), v);
+            if (ha0 != 0) {
+                return integ_simp(mkadd(mkvar(v), mkneg(mkmul(sp_op(1, 3, na(bpre), 0), mkpow(ha0, -1)))));
+            }
+        }
+    }
+    let bt0 = sl_bioche_tan_int(e, v);
+    if (bt0 != 0) {
+        return bt0;
     }
     let rn1 = sl_risch_integrate(e, v, 1);
     if (rn1 != 0) {
         return rn1;
     }
     let ex = integ_expand(e);
+    let exc = alg_main(66, ex, 0, 0);
+    if (exc != 0) { ex = exc; }
     if (same(ex, e) == 0) {
         let rx = i(ex, v);
         if (rx != 0) {
@@ -3618,7 +4141,10 @@ fn i(e, v) {
         if (rp != 0) {
             return rp;
         }
-        return sl_risch_integrate(e, v, 3);
+        let rm3 = sl_risch_integrate(e, v, 3);
+        if (rm3 != 0) {
+            return rm3;
+        }
     }
     if (k == K_VAR) {
         return i_pow(e, 1, 1, v);
@@ -3636,20 +4162,18 @@ fn i(e, v) {
         if (nden(e) == 1 && nk(na(e)) == K_UNKNOWN) {
             let hnm = ntxt(na(e));
             let hu = na(na(e));
-            if (nnum(e) == -2 && hnm == "cosh" && integ_lin_prep(hu, v) == 1) {
-                let ha = integ_a();
-                if (iszero(ha) == 0) {
-                    return integ_simp(mkmul(sp_op(1, 3, hu, 0), mkpow(ha, -1)));
-                }
+            let ha = sl_lin_slope(hu, v);
+            if (nnum(e) == -2 && hnm == "cosh" && ha != 0) {
+                return integ_simp(mkmul(sp_op(1, 3, hu, 0), mkpow(ha, -1)));
             }
-            if (nnum(e) == 2 && (hnm == "sinh" || hnm == "cosh") && integ_lin_prep(hu, v) == 1) {
-                let ha2 = integ_a();
-                if (iszero(ha2) == 0) {
-                    let s2 = integ_div(sp_op(1, 1, mkmul(mknum(2, 1), hu), 0), mkmul(mknum(4, 1), ha2));
-                    let hx = mkmul(mknum(1, 2), mkvar(v));
-                    if (hnm == "sinh") { return integ_simp(mkadd(s2, mkneg(hx))); }
-                    return integ_simp(mkadd(s2, hx));
-                }
+            if (nnum(e) == 2 && hnm == "tanh" && ha != 0) {
+                return integ_simp(mkadd(mkvar(v), mkneg(mkmul(sp_op(1, 3, hu, 0), mkpow(ha, -1)))));
+            }
+            if (nnum(e) == 2 && (hnm == "sinh" || hnm == "cosh") && ha != 0) {
+                let s2 = integ_div(sp_op(1, 1, mkmul(mknum(2, 1), hu), 0), mkmul(mknum(4, 1), ha));
+                let hx = mkmul(mknum(1, 2), mkvar(v));
+                if (hnm == "sinh") { return integ_simp(mkadd(s2, mkneg(hx))); }
+                return integ_simp(mkadd(s2, hx));
             }
         }
         if (nk(na(e)) == K_TAN && nden(e) == 1 && nnum(e) >= 1) {
@@ -3662,6 +4186,12 @@ fn i(e, v) {
             let sp = i_sec_pow(na(e), 0 - nnum(e), v);
             if (sp != 0) {
                 return sp;
+            }
+        }
+        if (nk(na(e)) == K_SIN && nden(e) == 1 && nnum(e) <= -1) {
+            let cp2 = i_csc_pow(na(e), 0 - nnum(e), v);
+            if (cp2 != 0) {
+                return cp2;
             }
         }
         if (nnum(e) == -1 && nden(e) == 1 && nk(na(e)) == K_SQRT) {
@@ -3704,7 +4234,10 @@ fn i(e, v) {
         if (rp != 0) {
             return rp;
         }
-        return sl_risch_integrate(e, v, 3);
+        let rm3 = sl_risch_integrate(e, v, 3);
+        if (rm3 != 0) {
+            return rm3;
+        }
     }
     if (k == K_SQRT) {
         let u = na(e);
@@ -3744,8 +4277,8 @@ fn i(e, v) {
             }
         }
         if (hasx(na(e)) == 0 && hasx(ex2) != 0) {
-            if (integ_lin_prep(ex2, v) == 1) {
-                let ca = integ_a();
+            let ca = sl_lin_slope(ex2, v);
+            if (ca != 0) {
                 let b = na(e);
                 let pw = mkpowexpr(b, ex2);
                 let lnb = integ_func(K_LN, b);
@@ -3766,18 +4299,88 @@ fn i(e, v) {
     if (k == K_ASIN || k == K_ACOS) {
         return i_invtrig(k, na(e), v);
     }
+    if (k == K_PSI) {
+        let ord_p = nb(e);
+        if (hasx(ord_p) == 0 && nk(ord_p) == K_NUM && nden(ord_p) == 1 && nnum(ord_p) >= 1) {
+            let ap = sl_lin_slope(na(e), v);
+            if (ap != 0) {
+                return integ_simp(mkmul(alg_op(68, na(e), mknum(nnum(ord_p) - 1, 1), 0), mkpow(ap, -1)));
+            }
+        }
+    }
     if (k == K_UNKNOWN) {
         let ih = i_hyp(ntxt(e), na(e), v);
         if (ih != 0) { return ih; }
     }
-    let rn2 = sl_risch_integrate(e, v, 2);
-    if (rn2 != 0) {
-        return rn2;
+    if (k != K_MUL && k != K_POW) {
+        let rn2 = sl_risch_integrate(e, v, 2);
+        if (rn2 != 0) {
+            return rn2;
+        }
+    }
+    if (integ_depth_get() <= 1 && sl_has_hyp_ast(e) == 1) {
+        let h_exp = sl_hyp_to_exp_only(e);
+        if (h_exp != 0 && same(h_exp, e) == 0) {
+            let h_ex = integ_expand(h_exp);
+            if (h_ex != 0) { h_exp = h_ex; }
+            let h_cp = alg_main(66, h_exp, 0, 0);
+            if (h_cp != 0) { h_exp = h_cp; }
+            integ_depth_inc();
+            let rh = i(h_exp, v);
+            integ_depth_dec();
+            if (rh != 0) { return integ_simp(rh); }
+            integ_clear_err();
+        }
+    }
+    return 0;
+}
+
+fn sl_hyp_to_exp_only(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_ADD) { return mkadd(sl_hyp_to_exp_only(na(n)), sl_hyp_to_exp_only(nb(n))); }
+    if (k == K_MUL) { return mkmul(sl_hyp_to_exp_only(na(n)), sl_hyp_to_exp_only(nb(n))); }
+    if (k == K_POW) { return mkpow(sl_hyp_to_exp_only(na(n)), nnum(n)); }
+    if (k == K_POWE) { return mkpowexpr(sl_hyp_to_exp_only(na(n)), sl_hyp_to_exp_only(nb(n))); }
+    if (k == K_UNKNOWN) {
+        let u = sl_hyp_to_exp_only(na(n));
+        let nm = ntxt(n);
+        if (nm == "sinh" || nm == "cosh" || nm == "tanh") {
+            let ee = mkvar("e");
+            let ep = mkpowexpr(ee, u);
+            let em = mkpowexpr(ee, mkneg(u));
+            if (nm == "sinh") { return mkmul(mknum(1, 2), mkadd(ep, mkneg(em))); }
+            if (nm == "cosh") { return mkmul(mknum(1, 2), mkadd(ep, em)); }
+            return mkmul(mkadd(ep, mkneg(em)), mkpow(mkadd(ep, em), -1));
+        }
+        return sp_op(13, n, u, 0);
+    }
+    if ((k >= K_SIN && k <= K_ATAN) || k == K_SGN) {
+        return integ_func(k, sl_hyp_to_exp_only(na(n)));
+    }
+    return n;
+}
+
+fn sl_has_hyp_ast(n) {
+    if (n == 0) { return 0; }
+    let k = nk(n);
+    if (k == K_UNKNOWN) {
+        let nm = ntxt(n);
+        if (nm == "sinh" || nm == "cosh" || nm == "tanh") { return 1; }
+    }
+    if (k == K_ADD || k == K_MUL || k == K_POWE) {
+        if (sl_has_hyp_ast(na(n)) == 1) { return 1; }
+        return sl_has_hyp_ast(nb(n));
+    }
+    if (k == K_POW || (k >= K_SIN && k <= K_ATAN) || k == K_UNKNOWN) {
+        return sl_has_hyp_ast(na(n));
     }
     return 0;
 }
 
 fn integrate(e, v) {
+    let ec = alg_main(66, e, 0, 0);
+    if (ec != 0) { e = ec; }
     let r = i(e, v);
     if (r == 0) {
         return 0;

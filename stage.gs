@@ -11,6 +11,7 @@ costumes "assets/empty-stage.svg" as "blank";
 var ui_input = 0;
 list term_lines;
 list term_styles;
+list term_labels;
 var term_scroll = 0;
 var term_step = 21;
 # Columns per terminal line. 50 (not 51) keeps the rightmost glyph clear of
@@ -23,10 +24,6 @@ var term_clip_top = 180;
 var term_clip_bottom = 180;
 var term_overscan = 24;
 var term_bottom = 120;
-
-var zm_a = "0";
-var zm_b = "0";
-var zm_out = "0";
 
 list term_kind;
 list term_math;
@@ -49,6 +46,7 @@ var rc_clear_pending = 0;
 list term_scrollx;
 var term_pending_latex = "";
 var term_pending_text = "";
+var term_pending_label = "";
 var term_pending_style = 2;
 var cas_tex = "";
 var cas_result = "";
@@ -118,6 +116,7 @@ onflag {
     ui_req_maxw = 420;
     ui_req_maxh = 140;
     term_pending_text = "";
+    term_pending_label = "";
     drag_active = 0;
     drag_mode = 0;
     drag_line = 0;

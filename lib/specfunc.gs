@@ -34,23 +34,35 @@ func specfunc_fact_int(n) {
     return vm_laplace(12, $n, 0, 0);
 }
 
-func specfunc_gamma_half(m) {
-    return vm_laplace(13, $m, 0, 0);
-}
-
 func specfunc_floor_ceil_rat(ns, ds, is_ceil) {
     return vm_laplace(14, $ns, $ds, $is_ceil);
 }
 
+list sfc_stk;
+
 # Verified floor/ceil on a variable-free real constant expression u.
 func specfunc_floor_ceil_const(u, is_ceil) {
-    if $u == 0 { return 0; }
-    if is_int_node($u) { return $u; }
-    if nd_kind[$u] == K.Num {
-        return specfunc_floor_ceil_rat(int_str(nd_num[$u]), int_str(nd_den[$u]), $is_ceil);
+    local cur_u = $u;
+    if cur_u == 0 { return 0; }
+    if rs_active == 0 and (cx_has_i(cur_u) or cx_needs(cur_u)) {
+        local se_cx = err;
+        err = "";
+        local un_cx = cx_normalize(cur_u);
+        if err == "" and un_cx != 0 and not cx_has_i(un_cx) and not cx_needs(un_cx) {
+            cur_u = un_cx;
+        }
+        err = se_cx;
     }
-    if is_bigfrac($u) {
-        bigfrac_text $u;
+    if is_int_node(cur_u) { return cur_u; }
+    if is_zero(cur_u) {
+        mk_num 0, 1;
+        return mk_num;
+    }
+    if nd_kind[cur_u] == K.Num {
+        return specfunc_floor_ceil_rat(int_str(nd_num[cur_u]), int_str(nd_den[cur_u]), $is_ceil);
+    }
+    if is_bigfrac(cur_u) {
+        bigfrac_text cur_u;
         local bf = bigfrac_text;
         local sl = find_char(bf, "/");
         if sl > 0 {
@@ -58,21 +70,17 @@ func specfunc_floor_ceil_const(u, is_ceil) {
         }
         return int_str_node(bf);
     }
-    if nd_kind[$u] == K.Float or nd_kind[$u] == K.BigFloat {
-        cmp_float_to_rat $u;
+    if nd_kind[cur_u] == K.Float or nd_kind[cur_u] == K.BigFloat {
+        cmp_float_to_rat cur_u;
         if cmp_rok {
             return specfunc_floor_ceil_rat(cmp_rn, cmp_rd, $is_ceil);
         }
     }
-    if not cx_is_const_real($u) or cx_has_i($u) { return 0; }
-    if is_zero_strong($u) {
-        mk_num 0, 1;
-        return mk_num;
-    }
+    if not cx_is_const_real(cur_u) or cx_has_i(cur_u) { return 0; }
     local se = err;
     err = "";
     env_clear;
-    eval_expr $u;
+    eval_expr cur_u;
     local fv = eval_expr;
     local eok = (err == "" and is_finite_num(fv) and abs(fv) <= 100000000000000);
     err = se;
@@ -87,8 +95,18 @@ func specfunc_floor_ceil_const(u, is_ceil) {
         local lo_v = cand - $is_ceil;
         mk_num lo_v, 1; local lo_n = mk_num;
         mk_num lo_v + 1, 1; local hi_n = mk_num;
-        local c_lo = as_cmp_nodes(lo_n, $u);
-        local c_hi = as_cmp_nodes($u, hi_n);
+        add cand to sfc_stk; add step to sfc_stk; add lo_n to sfc_stk; add hi_n to sfc_stk; add cur_u to sfc_stk;
+        local c_lo = as_cmp_nodes(lo_n, cur_u);
+        cur_u = sfc_stk[length(sfc_stk)];
+        hi_n = sfc_stk[length(sfc_stk) - 1];
+        add c_lo to sfc_stk;
+        local c_hi = as_cmp_nodes(cur_u, hi_n);
+        c_lo = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
+        cur_u = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
+        hi_n = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
+        lo_n = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
+        step = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
+        cand = sfc_stk[length(sfc_stk)]; delete sfc_stk[length(sfc_stk)];
         if c_lo == -1 and c_hi == -1 {
             if $is_ceil == 0 { return lo_n; }
             return hi_n;
@@ -101,11 +119,6 @@ func specfunc_floor_ceil_const(u, is_ceil) {
         step++;
     }
     return 0;
-}
-
-func specfunc_floor_ceil_add(u, is_ceil) {
-    if as_cnt == 0 or nd_kind[$u] != K.Add { return 0; }
-    return vm_laplace(7, $u, 0, $is_ceil);
 }
 
 # Arbitrary-depth stack-safe container mapper for special functions.
@@ -127,6 +140,44 @@ proc specfunc_map_cont nm, c {
     }
 }
 
+func specfunc_is_nonpos_int(id) {
+    if $id == 0 { return false; }
+    if is_int_node($id) {
+        if is_big($id) {
+            local bt = bi_norm(nd_txt[$id]);
+            return bt == "0" or bt[1] == "-";
+        }
+        return nd_num[$id] <= 0;
+    }
+    local k = nd_kind[$id];
+    if k == K.Float {
+        local fv = nd_num[$id];
+        return is_finite_num(fv) and fv <= 0 and fv == floor(fv);
+    }
+    if k == K.BigFloat {
+        if nd_num[$id] > 0 { return false; }
+        if nd_num[$id] == 0 { return true; }
+        bf_parts $id, 1;
+        if not is_finite_num(bf_m1) or bf_m1 > 0 { return false; }
+        if bf_m1 == 0 { return true; }
+        ap_float_to_frac bf_m1;
+        return cmp_bi_signed(bf_es1, int_str(length(ap_fd_str) - 1)) >= 0;
+    }
+    return false;
+}
+
+func specfunc_is_one_const(id) {
+    if $id == 0 { return false; }
+    local k = nd_kind[$id];
+    if k == K.Num { return nd_num[$id] == 1 and nd_den[$id] == 1; }
+    if k == K.Float { return nd_num[$id] == 1; }
+    if k == K.BigFloat {
+        bf_parts $id, 1;
+        return bf_m1 == 1 and bf_es1 == "0";
+    }
+    return false;
+}
+
 proc specfunc_make nm, ch {
     if $ch == 0 or err != "" {
         specfunc_make = 0;
@@ -139,131 +190,23 @@ proc specfunc_make nm, ch {
     } elif is_container($ch) {
         specfunc_map_cont $nm, $ch;
         specfunc_make = specfunc_map_cont;
-    } else {
-        local k = "#" & $nm;
-        local ck = nd_kind[$ch];
-        if k == "#sinh" or k == "#cosh" or k == "#tanh" or k == "#asinh" or k == "#acosh" or k == "#atanh" {
-            if is_zero($ch) and k != "#acosh" {
-                if k == "#cosh" { mk_num 1, 1; } else { mk_num 0, 1; }
-                specfunc_make = mk_num;
-            } elif is_one($ch) and k == "#acosh" {
-                mk_num 0, 1; specfunc_make = mk_num;
-            } elif k == "#atanh" and (ck == K.Inf or is_one($ch) or (ck == K.Num and nd_num[$ch] == -1 and nd_den[$ch] == 1)) {
-                mk_undef; specfunc_make = mk_undef;
-            } elif ck == K.Inf {
-                local sg = nd_num[$ch];
-                if k == "#sinh" or k == "#asinh" { mk_inf sg; specfunc_make = mk_inf; }
-                elif k == "#cosh" { mk_inf 1; specfunc_make = mk_inf; }
-                elif k == "#tanh" { mk_num sg, 1; specfunc_make = mk_num; }
-                elif sg > 0 { mk_inf 1; specfunc_make = mk_inf; }
-                else { mk_undef; specfunc_make = mk_undef; }
-            } elif ck == K.Unknown and ("#a" & $nm) == ("#" & nd_txt[$ch]) {
-                local u = nd_a[$ch];
-                local dom_ok = not cx_needs(u);
-                if dom_ok and k == "#cosh" {
-                    sign_of u;
-                    if sign_of == -1 or sign_of == 0 or sign_of == 3 { dom_ok = false; }
-                    else {
-                        mk_num -1, 1; mk_add u, mk_num; sign_of mk_add;
-                        if sign_of == -1 { dom_ok = false; }
-                        elif cx_is_const_real(u) { mk_num 1, 1; if as_cmp_nodes(u, mk_num) == -1 { dom_ok = false; } }
-                        elif as_cnt > 0 and as_cmp_one_sign(u) == -1 { dom_ok = false; }
-                    }
-                } elif dom_ok and k == "#tanh" {
-                    if sg_is_out_of_unit(u) { dom_ok = false; }
-                    else {
-                        mk_num -1, 1; mk_add u, mk_num; sign_of mk_add;
-                        if sign_of == 1 or sign_of == 2 or sign_of == 0 { dom_ok = false; }
-                        else {
-                            mk_num 1, 1; mk_add u, mk_num; sign_of mk_add;
-                            if sign_of == -1 or sign_of == 3 or sign_of == 0 { dom_ok = false; }
-                            elif cx_is_const_real(u) {
-                                mk_func K.Abs, u; local au = mk_func; mk_num 1, 1;
-                                local cu1 = as_cmp_nodes(au, mk_num);
-                                if cu1 == 1 or cu1 == 0 { dom_ok = false; }
-                            }
-                        }
-                    }
-                }
-                if dom_ok { specfunc_make = u; } else { specfunc_raw $nm, $ch; specfunc_make = specfunc_raw; }
-            } elif ck == K.Unknown and ("#" & $nm) == ("#a" & nd_txt[$ch]) and not cx_needs(nd_a[$ch]) {
-                if k == "#acosh" {
-                    mk_func K.Abs, nd_a[$ch];
-                    specfunc_make = mk_func;
-                } else {
-                    specfunc_make = nd_a[$ch];
-                }
-            } else {
-                tg_neg_arg $ch;
-                if tg_neg_arg != 0 and k != "#acosh" {
-                    specfunc_raw $nm, tg_neg_arg;
-                    if k == "#cosh" { specfunc_make = specfunc_raw; }
-                    else { mk_neg specfunc_raw; specfunc_make = mk_neg; }
-                } else {
-                    specfunc_raw $nm, $ch;
-                    specfunc_make = specfunc_raw;
-                }
-            }
-        } elif k == "#factorial" {
-            if ck == K.Inf {
-                if nd_num[$ch] > 0 { mk_inf 1; specfunc_make = mk_inf; } else { mk_undef; specfunc_make = mk_undef; }
-            } elif is_int_node($ch) {
-                if is_big($ch) {
-                    local bt = bi_norm(nd_txt[$ch]);
-                    if length(bt) > 0 and bt[1] == "-" { set_err "阶乘参数必须是非负整数"; } else { set_err "阶乘参数过大"; }
-                    specfunc_make = 0;
-                } else { specfunc_make = specfunc_fact_int(nd_num[$ch]); }
-            } elif ck == K.Num or ck == K.Float or ck == K.BigFloat or cx_has_i($ch) or cx_is_const_real($ch) {
-                set_err "阶乘参数必须是非负整数"; specfunc_make = 0;
-            } else { specfunc_raw "factorial", $ch; specfunc_make = specfunc_raw; }
-        } elif k == "#gamma" {
-            if ck == K.Inf {
-                if nd_num[$ch] > 0 { mk_inf 1; specfunc_make = mk_inf; } else { mk_undef; specfunc_make = mk_undef; }
-            } elif is_int_node($ch) {
-                if is_big($ch) {
-                    local bt = bi_norm(nd_txt[$ch]);
-                    if ("#" & bt) == "#0" or (length(bt) > 0 and bt[1] == "-") { mk_undef; specfunc_make = mk_undef; }
-                    else { set_err "阶乘参数过大"; specfunc_make = 0; }
-                } elif nd_num[$ch] <= 0 { mk_undef; specfunc_make = mk_undef; }
-                else { specfunc_make = specfunc_fact_int(nd_num[$ch] - 1); }
-            } elif ck == K.Num and nd_den[$ch] == 2 and abs(nd_num[$ch]) <= 2001 {
-                specfunc_make = specfunc_gamma_half(nd_num[$ch]);
-            } else { specfunc_raw "gamma", $ch; specfunc_make = specfunc_raw; }
-        } elif k == "#psi" {
-            mk_num 0, 1;
-            psi_make $ch, mk_num;
-            specfunc_make = psi_make;
-        } elif k == "#zeta" {
-            local se = err;
-            local zarg = $ch;
-            err = "";
-            local ez = vm_alg_run(14, zarg, 0, 0);
-            if err == "" and ez != 0 {
-                err = se;
-                specfunc_make = ez;
-            } else {
-                err = se;
-                specfunc_raw "zeta", $ch;
-                specfunc_make = specfunc_raw;
-            }
-        } elif k == "#floor" or k == "#ceil" {
-            local is_c = 0;
-            if k == "#ceil" { is_c = 1; }
-            if ck == K.Inf or is_int_node($ch) or (as_cnt > 0 and as_int_parity($ch) >= 1) {
-                specfunc_make = $ch;
-            } else {
-                local fc = specfunc_floor_ceil_const($ch, is_c);
-                if fc != 0 { specfunc_make = fc; }
-                else {
-                    local fa = specfunc_floor_ceil_add($ch, is_c);
-                    if fa != 0 { specfunc_make = fa; }
-                    else { specfunc_raw $nm, $ch; specfunc_make = specfunc_raw; }
-                }
-            }
+    } elif (($nm == "gamma" or $nm == "psi") and specfunc_is_nonpos_int($ch)) or ($nm == "zeta" and specfunc_is_one_const($ch)) {
+        mk_undef;
+        specfunc_make = mk_undef;
+    } elif nd_kind[$ch] == K.Unknown and (($nm == "asinh" and nd_txt[$ch] == "sinh") or ($nm == "acosh" and nd_txt[$ch] == "cosh") or ($nm == "atanh" and nd_txt[$ch] == "tanh")) {
+        local u_in = nd_a[$ch];
+        if (cx_is_const_real(u_in) and not cx_has_i(u_in) and not cx_needs(u_in)) or as_expr_is_real(u_in) {
+            local se_sm1 = err;
+            specfunc_make = vm_ineq(26, $nm, $ch);
+            if err == "" { err = se_sm1; }
         } else {
             specfunc_raw $nm, $ch;
             specfunc_make = specfunc_raw;
         }
+    } else {
+        local se_sm = err;
+        specfunc_make = vm_ineq(26, $nm, $ch);
+        if err == "" { err = se_sm; }
     }
 }
 
@@ -297,63 +240,6 @@ proc rule_mul_specfunc node {
     }
 }
 
-# ---- Numeric evaluation & BigFloat Lanczos/Stirling Gamma ----------------
-
-func specfunc_lanczos_pos(z) {
-    local a = 0.99999999999980993;
-    a += 676.5203681218851 / $z;
-    a += -1259.1392167224028 / ($z + 1);
-    a += 771.32342877765313 / ($z + 2);
-    a += -176.61502916214059 / ($z + 3);
-    a += 12.507343278686905 / ($z + 4);
-    a += -0.13857109526572012 / ($z + 5);
-    a += 0.0000099843695780195716 / ($z + 6);
-    a += 0.00000015056327351493116 / ($z + 7);
-    local t = $z + 6.5;
-    local lnv = 0.91893853320467274 + ($z - 0.5) * ln(t) - t + ln(a);
-    return antiln(lnv);
-}
-
-func specfunc_gamma_float(x) {
-    if not is_finite_num($x) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    if $x >= 0.5 {
-        if $x > 171.6 {
-            set_err "数值结果不是有限数";
-            return 0;
-        }
-        local v = specfunc_lanczos_pos($x);
-        if not is_finite_num(v) {
-            set_err "数值结果不是有限数";
-            return 0;
-        }
-        return v;
-    }
-    if $x == floor($x) {
-        set_err "gamma 的定义域错误";
-        return 0;
-    }
-    local zm = $x - 2 * floor($x / 2);
-    local sp = sin(180 * zm);
-    if abs(sp) <= 1e-15 {
-        set_err "gamma 的定义域错误";
-        return 0;
-    }
-    if 1 - $x > 171.6 {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    local g1 = specfunc_lanczos_pos(1 - $x);
-    local res = 3.1415926535897932 / (sp * g1);
-    if not is_finite_num(res) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    return res;
-}
-
 # ---- Psi(x, n): polygamma ------------------------------------------------
 # Psi(x, 0) = digamma(x), Psi(x, n) = d^n/dx^n digamma(x) for n >= 0.
 # `n` is kept as an AST child so symbolic orders survive simplification and
@@ -370,265 +256,45 @@ func psi_node(x, n) {
 proc psi_make x, n {
     psi_make = 0;
     if $x == 0 or $n == 0 or err != "" { return 0; }
-    local nx = num_coerce($x);
-    local nn = num_coerce($n);
-    local xk = nd_kind[nx];
-    local nk = nd_kind[nn];
-    if xk == K.UN {
+    local se_pm = err;
+    local nx_pm = num_coerce($x);
+    local nn_pm = num_coerce($n);
+    if nd_kind[nx_pm] == K.BigFloat and specfunc_is_nonpos_int(nx_pm) {
+        mk_num 1, 1;
+        local chk_pm = vm_ineq(23, mk_num, nn_pm);
+        if err != "" { return 0; }
         mk_undef;
         psi_make = mk_undef;
+        err = se_pm;
         return 0;
     }
-    # Validate a numeric order early.  Symbolic orders (variables and
-    # expressions such as n + 1) are allowed and checked again at approx time.
-    if nk == K.Num {
-        if nd_den[nn] != 1 or nd_num[nn] < 0 {
-            set_err "Psi 的阶数必须是非负整数";
-            return 0;
-        }
-    } elif is_big(nn) {
-        if length(nd_txt[nn]) > 0 and nd_txt[nn][1] == "-" {
-            set_err "Psi 的阶数必须是非负整数";
-            return 0;
-        }
-    } elif nk == K.UN or nk == K.Float or nk == K.BigFloat or nk == K.Inf or nk == K.Pi or nk == K.E or nk == K.EulerGamma or nk == K.I {
-        set_err "Psi 的阶数必须是非负整数";
-        return 0;
-    }
-    # Psi has poles at the non-positive integers, matching gamma's convention
-    # of returning undef for those constant arguments.
-    if is_int_node(nx) {
-        if is_big(nx) {
-            local bt = bi_norm(nd_txt[nx]);
-            if ("#" & bt) == "#0" or (length(bt) > 0 and bt[1] == "-") {
-                mk_undef;
-                psi_make = mk_undef;
-                return 0;
-            }
-        } elif nd_num[nx] <= 0 {
-            mk_undef;
-            psi_make = mk_undef;
-            return 0;
-        }
-    }
-    if xk == K.Float and is_finite_num(nd_num[nx]) {
-        local fv = nd_num[nx];
-        if fv <= 0 and fv == floor(fv) {
-            mk_undef;
-            psi_make = mk_undef;
-            return 0;
-        }
-    }
-    if xk == K.Inf {
-        if nd_num[nx] > 0 {
-            if nk == K.Num and nd_num[nn] == 0 {
-                mk_inf 1;
-                psi_make = mk_inf;
-                return 0;
-            } elif nk == K.Num and nd_num[nn] > 0 {
-                mk_num 0, 1;
-                psi_make = mk_num;
-                return 0;
-            }
-        } else {
-            mk_undef;
-            psi_make = mk_undef;
-            return 0;
-        }
-    }
-    if xk == K.Num and nk == K.Num {
-        local se = err;
-        err = "";
-        local ex = vm_alg_run(16, nx, nn, 0);
-        if err == "" and ex != 0 {
-            err = se;
-            psi_make = ex;
-            return 0;
-        }
-        err = se;
-    }
-    psi_make = psi_node(nx, nn);
+    psi_make = vm_ineq(23, nx_pm, nn_pm);
+    if err == "" { err = se_pm; }
 }
 
 # Bernoulli numbers B_2 .. B_16 used by the polygamma asymptotic series.
 list psi_b2k = [0.16666666666666666, -0.03333333333333333, 0.023809523809523808, -0.03333333333333333, 0.07575757575757576, -0.2531135531135531, 1.1666666666666667, -7.092156862745098];
-
-func psi_asymp_float(z, n) {
-    local inv = 1 / $z;
-    if $n == 0 {
-        local inv2 = inv * inv;
-        local p = 1;
-        local s = 0;
-        local k = 1;
-        until k > 8 {
-            p = p * inv2;
-            s += psi_b2k[k] / (2 * k) * p;
-            k++;
-        }
-        return ln($z) - 0.5 * inv - s;
-    }
-    local fact_nm1 = 1;
-    local i = 2;
-    until i >= $n {
-        fact_nm1 = fact_nm1 * i;
-        i++;
-    }
-    local fact_n = fact_nm1 * $n;
-    local pn = 1;
-    local q = 1;
-    until q > $n {
-        pn = pn * inv;
-        q++;
-    }
-    local bracket = fact_nm1 * pn + 0.5 * fact_n * pn * inv;
-    local inv2 = inv * inv;
-    local pk = pn;
-    local k = 1;
-    until k > 8 {
-        pk = pk * inv2;
-        local ratio = 1;
-        local j = 1;
-        until j >= $n {
-            ratio = ratio * (2 * k + j);
-            j++;
-        }
-        bracket += psi_b2k[k] * ratio * pk;
-        k++;
-    }
-    local sg = -1;
-    if $n % 2 == 1 { sg = 1; }
-    return sg * bracket;
-}
-
-# Polygamma for x not a non-positive integer, using the asymptotic series at
-# z = x + m and the recurrence
-#   Psi(x, n) = Psi(x + m, n) - (-1)^n n! * sum_{j=0}^{m-1} (x+j)^(-n-1).
-func psi_pos_float(x, n) {
-    local target = $n + 24;
-    if target < 24 { target = 24; }
-    local m = 0;
-    if $x < target { m = ceil(target - $x); }
-    if m > 10000 {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    local z = $x + m;
-    local res = psi_asymp_float(z, $n);
-    if m > 0 {
-        local fact = 1;
-        local i = 2;
-        until i > $n {
-            fact = fact * i;
-            i++;
-        }
-        local sum = 0;
-        local j = 0;
-        until j >= m {
-            local v = $x + j;
-            local p = 1 / v;
-            local pn = 1;
-            local q = 1;
-            until q > $n {
-                pn = pn * p;
-                q++;
-            }
-            sum += fact * pn * p;
-            j++;
-        }
-        local sign_rec = 1;
-        if $n % 2 == 1 { sign_rec = -1; }
-        res = res - sign_rec * sum;
-    }
-    return res;
-}
-
-# Real polygamma.  For n = 0 and x < 1/2 we use the reflection formula
-#   Psi(x, 0) = Psi(1 - x, 0) - pi * cot(pi*x)
-# so that negative arguments never require a huge recurrence shift.
-# Poles are reported through psi_domain_undef so `approx` can return undef
-# (matching gamma's convention) instead of raising a domain error.
 var psi_domain_undef = false;
 
 func specfunc_psi_float(x, nv) {
-    if not is_finite_num($x) or not is_finite_num($nv) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    if $nv < 0 or $nv != floor($nv) {
-        set_err "Psi 的阶数必须是非负整数";
-        return 0;
-    }
-    if $nv > 170 {
-        set_err "Psi 的阶数过大";
-        return 0;
-    }
-    local n = $nv;
-    if $x <= 0 and $x == floor($x) {
-        psi_domain_undef = true;
-        return 0;
-    }
-    local res = 0;
-    if n == 0 and $x < 0.5 {
-        local sn = sin(180 * $x);
-        local cs = cos(180 * $x);
-        if abs(sn) <= 1e-15 {
-            psi_domain_undef = true;
-            return 0;
-        }
-        local base = psi_pos_float(1 - $x, 0);
-        res = base - 3.1415926535897932 * cs / sn;
-    } else {
-        res = psi_pos_float($x, n);
-    }
-    if not is_finite_num(res) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    return res;
+    local se = err;
+    psi_domain_undef = false;
+    local rv = vm_alg_run(18, $x, $nv, 0);
+    if err != "" { return 0; }
+    err = se;
+    return rv;
 }
 
-# Evaluate a K.Psi node for `approx`.  Returns a Float/UN node so pole cases
-# become undef; returns 0 on a genuine error (e.g. undefined variable).
 func specfunc_psi_approx_node(n) {
-    specfunc_psi_approx_node = 0;
     if $n == 0 or nd_kind[$n] != K.Psi { return 0; }
-    local xa = nd_a[$n];
-    local oa = nd_b[$n];
-    if nd_kind[xa] == K.UN or nd_kind[oa] == K.UN {
-        mk_undef;
-        return mk_undef;
-    }
-    local saved_err = err;
-    err = "";
-    eval_expr xa;
-    local xv = eval_expr;
-    local xerr = err;
-    if xerr != "" {
+    local se = err;
+    local r = vm_ineq(24, $n, 0);
+    if r > 0 { err = se; return r; }
+    if ("#" & err) == "#Psi 的阶数必须是非负整数" or ("#" & err) == "#Psi 的阶数过大" {
         return 0;
     }
-    err = "";
-    eval_expr oa;
-    local ov = eval_expr;
-    xerr = err;
-    if xerr != "" {
-        return 0;
-    }
-    if not is_finite_num(xv) or not is_finite_num(ov) {
-        err = saved_err;
-        return 0;
-    }
-    psi_domain_undef = false;
-    local rv = specfunc_psi_float(xv, ov);
-    if psi_domain_undef {
-        err = saved_err;
-        mk_undef;
-        return mk_undef;
-    }
-    if err != "" {
-        return 0;
-    }
-    err = saved_err;
-    return new_float(rv);
+    err = se;
+    return $n;
 }
 
 
@@ -639,9 +305,6 @@ func specfunc_psi_approx_node(n) {
 #   Gamma(z) = Gamma(z+N) / (z*(z+1)*...*(z+N-1)),
 # so the Lanczos series is only ever evaluated with Re(z+N) >= 0.5.
 
-var spc_r = 0;
-var spc_i = 0;
-var spc_ok = true;
 var spc_gok = false;
 var spc_pole = false;
 var spc_gr = 0;
@@ -649,233 +312,22 @@ var spc_gi = 0;
 
 list spc_lanczos = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 0.0000099843695780195716, 0.00000015056327351493116];
 
-func spc_atan2(y, x) {
-    local pi = 3.141592653589793;
-    if $x > 0 {
-        return atan($y / $x) * pi / 180;
-    }
-    if $x < 0 {
-        if $y >= 0 {
-            return atan($y / $x) * pi / 180 + pi;
-        }
-        return atan($y / $x) * pi / 180 - pi;
-    }
-    if $y > 0 { return pi / 2; }
-    if $y < 0 { return 0 - pi / 2; }
-    return 0;
-}
-
-proc spc_mul ar, ai, br, bi {
-    spc_r = $ar * $br - $ai * $bi;
-    spc_i = $ar * $bi + $ai * $br;
-}
-
-proc spc_div ar, ai, br, bi {
-    local den = $br * $br + $bi * $bi;
-    if den == 0 {
-        spc_ok = false;
-        spc_r = 0;
-        spc_i = 0;
-    } else {
-        spc_r = ($ar * $br + $ai * $bi) / den;
-        spc_i = ($ai * $br - $ar * $bi) / den;
-    }
-}
-
-proc spc_ln ar, ai {
-    local d = $ar * $ar + $ai * $ai;
-    if d <= 0 or not is_finite_num(d) {
-        spc_ok = false;
-        spc_r = 0;
-        spc_i = 0;
-    } else {
-        spc_r = 0.5 * ln(d);
-        spc_i = spc_atan2($ai, $ar);
-    }
-}
-
-proc spc_exp ar, ai {
-    local m = antiln($ar);
-    local deg = $ai * 57.29577951308232;
-    spc_r = m * cos(deg);
-    spc_i = m * sin(deg);
-    if not is_finite_num(spc_r) or not is_finite_num(spc_i) {
-        spc_ok = false;
-    }
-}
-
 proc specfunc_gamma_complex zr, zi {
     spc_gok = false;
     spc_pole = false;
-    spc_ok = true;
     spc_gr = 0;
     spc_gi = 0;
-    if not is_finite_num($zr) or not is_finite_num($zi) {
-        return 0;
-    }
-    if $zi == 0 and $zr <= 0 and $zr == floor($zr) {
-        spc_pole = true;
-        return 0;
-    }
-    local nshift = 0;
-    if $zr < 0.5 {
-        nshift = floor(0.5 - $zr) + 1;
-    }
-    if nshift > 10000 {
-        return 0;
-    }
-    local xr = $zr + nshift;
-    local xi = $zi;
-    # A(z) = c0 + sum_{k=1..8} c_k / (z + k - 1)
-    local ar = spc_lanczos[1];
-    local ai = 0;
-    local j = 1;
-    until j > 8 or spc_ok == false {
-        spc_div spc_lanczos[j + 1], 0, xr + j - 1, xi;
-        if spc_ok {
-            ar += spc_r;
-            ai += spc_i;
-        }
-        j++;
-    }
-    if spc_ok == false { return 0; }
-    local tr = xr + 6.5;
-    local ti = xi;
-    spc_ln tr, ti;
-    if spc_ok == false { return 0; }
-    local lr = spc_r;
-    local li = spc_i;
-    spc_mul xr - 0.5, xi, lr, li;
-    local pr = spc_r - tr;
-    local pi = spc_i - ti;
-    spc_ln ar, ai;
-    if spc_ok == false { return 0; }
-    pr += spc_r + 0.91893853320467274;
-    pi += spc_i;
-    spc_exp pr, pi;
-    if spc_ok == false { return 0; }
-    local gr = spc_r;
-    local gi = spc_i;
-    if nshift > 0 {
-        local prd_r = 1;
-        local prd_i = 0;
-        j = 0;
-        until j >= nshift or spc_ok == false {
-            spc_mul prd_r, prd_i, $zr + j, $zi;
-            prd_r = spc_r;
-            prd_i = spc_i;
-            j++;
-        }
-        if spc_ok == false { return 0; }
-        spc_div gr, gi, prd_r, prd_i;
-        if spc_ok == false {
-            if prd_r == 0 and prd_i == 0 { spc_pole = true; }
-            return 0;
-        }
-        gr = spc_r;
-        gi = spc_i;
-    }
-    if not is_finite_num(gr) or not is_finite_num(gi) { return 0; }
-    spc_gok = true;
-    spc_gr = gr;
-    spc_gi = gi;
-    return 1;
+    local se = err;
+    local dummy = vm_alg_run(19, $zr, $zi, 0);
+    if ("#" & err) != "#表达式过大" { err = se; }
 }
 
 func specfunc_eval_float(nm, x) {
-    local k = "#" & $nm;
-    if not is_finite_num($x) {
-        set_err "数值结果不是有限数";
-        return 0;
-    }
-    if k == "#sinh" {
-        if abs($x) > 709 { set_err "数值结果不是有限数"; return 0; }
-        if abs($x) < 0.00001 { return $x + ($x * $x * $x) / 6; }
-        return 0.5 * (antiln($x) - antiln(0 - $x));
-    }
-    if k == "#cosh" {
-        if abs($x) > 709 { set_err "数值结果不是有限数"; return 0; }
-        return 0.5 * (antiln($x) + antiln(0 - $x));
-    }
-    if k == "#tanh" {
-        if $x >= 22 { return 1; }
-        if $x <= -22 { return -1; }
-        local e2 = antiln(2 * $x);
-        return (e2 - 1) / (e2 + 1);
-    }
-    if k == "#asinh" {
-        local ax = abs($x);
-        local v = 0;
-        if ax > 100000000 { v = ln(2 * ax); }
-        elif ax < 0.00001 { return $x - ($x * $x * $x) / 6; }
-        else { v = ln(ax + sqrt(ax * ax + 1)); }
-        if $x < 0 { return 0 - v; }
-        return v;
-    }
-    if k == "#acosh" {
-        if $x < 1 {
-            set_err "acosh 的定义域错误";
-            return 0;
-        }
-        if $x > 100000000 { return ln(2 * $x); }
-        return ln($x + sqrt(($x - 1) * ($x + 1)));
-    }
-    if k == "#atanh" {
-        if abs($x) >= 1 {
-            set_err "atanh 的定义域错误";
-            return 0;
-        }
-        return 0.5 * ln((1 + $x) / (1 - $x));
-    }
-    if k == "#gamma" {
-        return specfunc_gamma_float($x);
-    }
-    if k == "#psi" {
-        return specfunc_psi_float($x, 0);
-    }
-    if k == "#zeta" {
-        local se = err;
-        local zarg = $x;
-        err = "";
-        local zf = vm_alg_run(15, zarg, 0, 0);
-        if err == "" and zf != 0 {
-            err = se;
-            return zf;
-        }
-        err = se;
-        set_err "zeta 目前只支持实数 s > 1";
-        return 0;
-    }
-    if k == "#factorial" {
-        if $x < 0 or $x != floor($x) {
-            set_err "阶乘参数必须是非负整数";
-            return 0;
-        }
-        return specfunc_gamma_float($x + 1);
-    }
-    if k == "#floor" { return floor($x); }
-    if k == "#ceil" { return 0 - floor(0 - $x); }
-    set_err "未知函数 " & $nm;
-    return 0;
-}
-
-# BigFloat base-range fallback evaluator for K.Unknown special functions.
-func specfunc_bf_eval(nm, bf_a) {
-    bf_parts $bf_a, 1;
-    local m = bf_m1;
-    local ex = bf_e1;
-    if m != 0 {
-        until abs(m) < 10 { m = m / 10; ex++; }
-        until abs(m) >= 1 { m = m * 10; ex--; }
-    }
-    local dv = 0;
-    if m != 0 and ex >= -320 {
-        dv = (fmt_dec(m) & "e" & int_str(ex)) + 0;
-    }
-    local fv = specfunc_eval_float($nm, dv);
+    local se = err;
+    local rv = vm_alg_run(21, $nm, $x, 0);
     if err != "" { return 0; }
-    ap_bf_from_parts fv, 0;
-    return ap_bf_from_parts;
+    err = se;
+    return rv;
 }
 
 # ---- Stackable Matrix Buffer Primitives (la_op for lang/linalg.sl) -------
@@ -889,11 +341,15 @@ list la_vec_buf;
 
 func specfunc_try_hyp_exp_simp(root) {
     if $root == 0 or nd_kind[$root] != K.Add { return 0; }
+    vm_hasexplog $root;
+    if vm_hasexplog == 0 { return 0; }
     return vm_laplace(5, $root, 0, 0);
 }
 
 func specfunc_try_hyp_exp_any(root) {
     if $root == 0 or nd_kind[$root] != K.Add { return 0; }
+    vm_hasexplog $root;
+    if vm_hasexplog == 0 { return 0; }
     return vm_laplace(5, $root, 1, 0);
 }
 
@@ -915,28 +371,18 @@ func la_simp(x) {
     if $x == 0 { return 0; }
     local k = nd_kind[$x];
     if k == K.Num or k == K.Big { return $x; }
+    if simp_core_busy { return sp_rsimp($x); }
     local se = err;
     err = "";
-    local cur = sp_rsimp($x);
-    if nd_kind[cur] == K.Num or nd_kind[cur] == K.Big { err = se; return cur; }
-    if cx_needs(cur) {
-        local cx = cx_normalize(cur);
-        if err == "" and cx != 0 { cur = cx; } else { err = ""; }
-    }
-    combine_fractions cur;
-    if err == "" and combine_fractions != 0 { cur = combine_fractions; } else { err = ""; }
-    ng_try_cancel_fraction cur;
-    if err == "" and ng_try_cancel_fraction != 0 { cur = sp_rsimp(ng_try_cancel_fraction); } else { err = ""; }
-    poly_expandable cur;
-    if poly_expandable { cur = sp_expsimp(cur); }
-    rationalize_expr cur;
-    if err == "" and rationalize_expr != 0 { cur = sp_rsimp(rationalize_expr); } else { err = ""; }
-    if cx_needs(cur) {
-        local cx2 = cx_normalize(cur);
-        if err == "" and cx2 != 0 { cur = cx2; } else { err = ""; }
-    }
+    local s_ex = simp_exact;
+    simp_core_busy = true;
+    simplify_ast_core $x, false;
+    simp_core_busy = false;
+    simp_exact = s_ex;
+    if ("#" & err) == "#表达式过大" { return 0; }
     err = se;
-    return cur;
+    if simplify_ast_core != 0 { return simplify_ast_core; }
+    return $x;
 }
 
 proc la_set_mat_err code {
@@ -1031,136 +477,18 @@ proc la_eval_cx n {
 # complex approximation.  This is deliberately limited to `approx`: ordinary
 # `gamma(i)` keeps its symbolic form.
 func specfunc_fold_gamma_leaf(ch) {
-    if $ch == 0 { return 0; }
-    if cx_needs($ch) == false { return 0; }
-    la_eval_cx $ch;
-    if la_cx_ok == false { return 0; }
-    local zr = la_cx_r;
-    local zi = la_cx_i;
-    specfunc_gamma_complex zr, zi;
-    if spc_pole {
-        mk_undef;
-        return mk_undef;
-    }
-    if spc_gok == false { return 0; }
-    local rr = spc_gr;
-    local ii = spc_gi;
-    local rn = 0;
-    if rr == 0 {
-        mk_num 0, 1;
-        rn = mk_num;
-    } else {
-        rn = new_float(rr);
-    }
-    if err != "" { err = ""; return 0; }
-    if ii == 0 { return rn; }
-    local inode = new_float(ii);
-    if err != "" { err = ""; return 0; }
-    return cx_build(rn, inode);
+    if $ch == 0 or cx_needs($ch) == false { return 0; }
+    local se = err;
+    local r = vm_ineq(25, $ch, 0);
+    err = se;
+    return r;
 }
 
-list sfg_val;
-list sfg_node;
-list sfg_state;
-var sfg_sp = 0;
-
 proc specfunc_fold_gamma_nodes root {
-    specfunc_fold_gamma_nodes = 0;
-    if $root == 0 or err != "" { return 0; }
-    delete sfg_val;
-    local i = 1;
-    local base_count = node_count;
-    until i > base_count { add 0 to sfg_val; i++; }
-    delete sfg_node;
-    delete sfg_state;
-    sfg_sp = 0;
-    sfg_sp++;
-    add $root to sfg_node;
-    add 0 to sfg_state;
-    until sfg_sp == 0 or err != "" {
-        local n = sfg_node[sfg_sp];
-        local st = sfg_state[sfg_sp];
-        sfg_sp--;
-        if st == 0 {
-            sfg_sp++;
-            if sfg_sp > length(sfg_node) {
-                add n to sfg_node;
-                add 1 to sfg_state;
-            } else {
-                sfg_node[sfg_sp] = n;
-                sfg_state[sfg_sp] = 1;
-            }
-            local k0 = nd_kind[n];
-            if k0 == K.Add or k0 == K.Mul or k0 == K.PowE or k0 == K.Cmp {
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_b[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_b[n]; sfg_state[sfg_sp] = 0; }
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
-            } elif k0 == K.Pow {
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
-            } elif (k0 >= K.Sin and k0 <= K.Atan) or k0 == K.Sgn or k0 == K.Approx or k0 == K.Unknown {
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
-            } elif k0 == K.Psi {
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_b[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_b[n]; sfg_state[sfg_sp] = 0; }
-                sfg_sp++;
-                if sfg_sp > length(sfg_node) { add nd_a[n] to sfg_node; add 0 to sfg_state; }
-                else { sfg_node[sfg_sp] = nd_a[n]; sfg_state[sfg_sp] = 0; }
-            }
-        } else {
-            local k = nd_kind[n];
-            local r = n;
-            if k == K.Add {
-                mk_add sfg_val[nd_a[n]], sfg_val[nd_b[n]];
-                r = mk_add;
-            } elif k == K.Mul {
-                mk_mul sfg_val[nd_a[n]], sfg_val[nd_b[n]];
-                r = mk_mul;
-            } elif k == K.Pow {
-                mk_pow sfg_val[nd_a[n]], nd_num[n];
-                r = mk_pow;
-            } elif k == K.PowE {
-                mk_pow_expr sfg_val[nd_a[n]], sfg_val[nd_b[n]];
-                r = mk_pow_expr;
-            } elif k == K.Cmp {
-                mk_cmp sfg_val[nd_a[n]], sfg_val[nd_b[n]], nd_num[n];
-                r = mk_cmp;
-            } elif k == K.Unknown {
-                local ch = sfg_val[nd_a[n]];
-                if nd_txt[n] == "gamma" {
-                    local g = specfunc_fold_gamma_leaf(ch);
-                    if err == "" and g != 0 {
-                        r = g;
-                    } else {
-                        mk_genfunc nd_txt[n], ch;
-                        r = mk_genfunc;
-                    }
-                } else {
-                    mk_genfunc nd_txt[n], ch;
-                    r = mk_genfunc;
-                }
-            } elif k == K.Psi {
-                psi_make sfg_val[nd_a[n]], sfg_val[nd_b[n]];
-                r = psi_make;
-            } elif (k >= K.Sin and k <= K.Atan) or k == K.Sgn or k == K.Approx {
-                mk_func k, sfg_val[nd_a[n]];
-                r = mk_func;
-            }
-            if err != "" { specfunc_fold_gamma_nodes = 0; return 0; }
-            sfg_val[n] = r;
-        }
-    }
-    if err != "" {
+    if $root == 0 or err != "" {
         specfunc_fold_gamma_nodes = 0;
     } else {
-        specfunc_fold_gamma_nodes = sfg_val[$root];
+        specfunc_fold_gamma_nodes = vm_alg_run(20, $root, 0, 0);
     }
 }
 
@@ -1196,26 +524,23 @@ func la_eig_lt(a, b) {
 }
 
 func la_op(op, a, b, c) {
-    local res = 0;
     if $op == 1 {
-        res = la_push_matrix($a, $b, $c);
+        return la_push_matrix($a, $b, $c);
     } elif $op == 2 {
         la_pop_matrix;
-        res = 1;
+        return 1;
     } elif $op == 3 {
-        if $a == 0 { res = la_f_rows[la_depth]; }
-        else { res = la_f_cols[la_depth]; }
+        if $a == 0 { return la_f_rows[la_depth]; }
+        return la_f_cols[la_depth];
     } elif $op == 4 {
         local cols = la_f_cols[la_depth];
-        res = la_buf[la_f_base[la_depth] + ($a - 1) * cols + $b - 1];
+        return la_buf[la_f_base[la_depth] + ($a - 1) * cols + $b - 1];
     } elif $op == 5 {
         local cols = la_f_cols[la_depth];
         la_buf[la_f_base[la_depth] + ($a - 1) * cols + $b - 1] = $c;
-        res = $c;
-    } elif $op == 7 {
-        if is_zero_strong($a) { res = 1; }
+        return $c;
     } elif $op == 8 {
-        res = la_simp($a);
+        return la_simp($a);
     } elif $op == 9 {
         local r = la_f_rows[la_depth];
         local cols = la_f_cols[la_depth];
@@ -1231,7 +556,7 @@ func la_op(op, a, b, c) {
             i++;
         }
         ctb_end;
-        res = ctb_out;
+        return ctb_out;
     } elif $op == 11 {
         # Push an empty $a x $b zero matrix frame onto la_buf
         la_depth++;
@@ -1253,7 +578,7 @@ func la_op(op, a, b, c) {
             add z0 to la_buf;
             i++;
         }
-        res = $a;
+        return $a;
     } elif $op == 12 {
         delete la_vec_buf;
         mk_num 0, 1;
@@ -1263,10 +588,10 @@ func la_op(op, a, b, c) {
             add z to la_vec_buf;
             i++;
         }
-        res = 1;
+        return 1;
     } elif $op == 13 {
         la_vec_buf[$a] = $b;
-        res = $b;
+        return $b;
     } elif $op == 14 {
         ctb_begin K.Vec;
         local i = 1;
@@ -1275,70 +600,78 @@ func la_op(op, a, b, c) {
             i++;
         }
         ctb_end;
-        res = ctb_out;
+        return ctb_out;
     } elif $op == 15 {
-        if $a == 1 { ctb_begin K.List; res = 1; }
-        elif $a == 2 { ctb_add $b; res = 1; }
-        elif $a == 3 { ctb_end; res = ctb_out; }
-        elif $a == 4 { res = container_count($b); }
-        elif $a == 5 { res = container_item($b, $c); }
+        if $a == 1 { ctb_begin K.List; return 1; }
+        elif $a == 2 { ctb_add $b; return 1; }
+        elif $a == 3 { ctb_end; return ctb_out; }
+        elif $a == 4 { return container_count($b); }
+        elif $a == 5 { return container_item($b, $c); }
+        return 0;
     } elif $op == 16 {
         if $a == 1 { set_err "矩阵不可逆"; }
-        res = 0;
+        return 0;
     } elif $op == 17 {
         local d2 = la_depth - 1;
         local cols = la_f_cols[d2];
         la_buf[la_f_base[d2] + ($a - 1) * cols + $b - 1] = $c;
-        res = $c;
+        return $c;
     } elif $op == 18 {
         local off = 1;
         if $c >= 2 { off = $c; }
         local d2 = la_depth - off;
         local cols = la_f_cols[d2];
-        res = la_buf[la_f_base[d2] + ($a - 1) * cols + $b - 1];
+        return la_buf[la_f_base[d2] + ($a - 1) * cols + $b - 1];
     } elif $op == 19 {
         if $c == 0 {
             mk_neg $b;
             mk_add $a, mk_neg;
-            if is_zero_strong(mk_add) { res = 1; }
-            elif arena_has_float($a) or arena_has_float($b) {
-                local dm = la_cabs(mk_add);
-                if dm >= 0 and dm <= 1e-7 { res = 1; }
+            local df19 = mk_add;
+            if is_zero_strong(df19) { return 1; }
+            if arena_has_float($a) or arena_has_float($b) {
+                local dm = la_cabs(df19);
+                local ma19 = la_cabs($a);
+                local mb19 = la_cabs($b);
+                local mx19 = ma19;
+                if mb19 > mx19 { mx19 = mb19; }
+                if dm >= 0 and (mx19 <= 1e-14 or dm <= 2e-6 * mx19) { return 1; }
             }
-        } else {
-            res = la_eig_lt($a, $b);
+            return 0;
         }
+        return la_eig_lt($a, $b);
     } elif $op == 20 {
         # Differentiate $a wrt var $b once ($c == 0) or test if $a($b = $c) is zero ($c != 0)
         if $c == 0 {
             diff_expr $a, $b;
-            res = la_simp(diff_expr);
-        } else {
-            local se = err;
-            err = "";
-            subst_clear;
-            subst_add $b, $c;
-            subst_expr $a;
-            local sv = subst_expr;
-            if err == "" and sv != 0 {
-                local cv = cx_normalize(la_simp(sv));
-                if err == "" and cv != 0 { sv = cv; } else { err = ""; }
-                if is_zero_strong(sv) { res = 1; }
-                elif arena_has_float($c) or arena_has_float($a) {
-                    local vm = la_cabs(sv);
-                    if vm >= 0 and vm <= 1e-6 { res = 1; }
-                }
-            }
-            err = se;
+            return la_simp(diff_expr);
         }
+        local se20 = err;
+        err = "";
+        subst_clear;
+        subst_add $b, $c;
+        subst_expr $a;
+        local sv = subst_expr;
+        if err == "" and sv != 0 {
+            local cv = cx_normalize(la_simp(sv));
+            if err == "" and cv != 0 { sv = cv; } else { err = ""; }
+            if is_zero_strong(sv) { err = se20; return 1; }
+            if arena_has_float($c) or arena_has_float($a) {
+                local vm = la_cabs(sv);
+                local scale20 = ig_lo0;
+                if scale20 <= 0 { scale20 = 1; }
+                if vm >= 0 and vm <= 1e-5 * scale20 { err = se20; return 1; }
+            }
+        }
+        err = se20;
+        return 0;
     } elif $op == 21 {
         err = "";
-        res = 1;
+        return 1;
     } elif $op == 22 {
         local cur = sp_expsimp($a);
         local cr = cx_normalize(cur);
         if err == "" and cr != 0 { cur = cr; } else { err = ""; }
-        res = cur;
+        return cur;
     } elif $op == 23 {
         if $a == 0 {
             if (arena_has_float($b) or arena_has_float($c)) and la_cabs($b) >= 0 {
@@ -1350,26 +683,39 @@ func la_op(op, a, b, c) {
                     if la_cabs(la_buf[base + mi]) < 0 { ok_m = 0; }
                     mi++;
                 }
-                res = ok_m;
+                return ok_m;
             }
+            return 0;
         } elif $a == 1 {
-            if la_cabs($b) > la_cabs($c) { res = 1; }
+            if la_cabs($b) > la_cabs($c) { return 1; }
+            return 0;
         } elif $a == 2 {
             local vb = la_cabs($b);
             local vc = la_cabs($c);
-            if vc < 0 { vc = 0; }
-            if vb >= 0 and vb <= 1e-7 * (1 + vc) { res = 1; }
+            if vc <= 0 {
+                if vb == 0 { return 1; }
+                return 0;
+            }
+            if vb >= 0 and vb <= 1e-9 * vc { return 1; }
+            return 0;
         } elif $a == 3 {
-            res = la_num_node($b);
+            return la_num_node($b);
+        } elif $a == 4 {
+            local d23 = la_cabs($b);
+            if d23 < 0 { d23 = 0; }
+            return d23;
+        } elif $a == 5 {
+            ig_lo0 = $b;
+            return 1;
         }
+        return 0;
     }
-    return res;
+    return 0;
 }
 
 # ---- Polynomial / Rational / Laplace Native Bridge (sp_op) ---------------
 
 func sp_op(op, a, b, c) {
-    local res = 0;
     if $op == 1 {
         local nm = "sinh";
         if $a == 2 { nm = "cosh"; }
@@ -1382,7 +728,7 @@ func sp_op(op, a, b, c) {
         elif $a == 9 { nm = "floor"; }
         elif $a == 10 { nm = "ceil"; }
         specfunc_make nm, $b;
-        res = specfunc_make;
+        return specfunc_make;
     } elif $op == 2 {
         local cur = $a;
         local k = 1;
@@ -1391,24 +737,25 @@ func sp_op(op, a, b, c) {
             if err == "" { cur = la_simp(diff_expr); }
             k++;
         }
-        res = cur;
+        return cur;
     } elif $op == 3 {
         subst_clear;
         subst_add $b, $c;
         subst_expr $a;
-        if err == "" { res = la_simp(subst_expr); }
+        if err == "" { return la_simp(subst_expr); }
+        return 0;
     } elif $op == 4 {
-        res = vm_laplace(3, $a, $b, $c);
+        return vm_laplace(3, $a, $b, $c);
     } elif $op == 5 {
-        res = vm_laplace(4, $a, $b, $c);
+        return vm_laplace(4, $a, $b, $c);
     } elif $op == 6 {
-        local se = err;
+        local se6 = err;
         err = "";
         poly_reset;
         local fr = factor_run($a, $b, 1);
         if err != "" or fr == 0 { fr = $a; }
-        err = se;
-        res = fr;
+        err = se6;
+        return fr;
     } elif $op == 7 {
         mk_func K.Sqrt, la_simp($a);
         local sr = la_simp(mk_func);
@@ -1417,86 +764,122 @@ func sp_op(op, a, b, c) {
             if nd_kind[nd_a[sr]] == K.Abs { mk_mul nd_a[nd_a[sr]], nd_b[sr]; sr = mk_mul; }
             elif nd_kind[nd_b[sr]] == K.Abs { mk_mul nd_a[sr], nd_a[nd_b[sr]]; sr = mk_mul; }
         }
-        res = sr;
+        return sr;
     } elif $op == 8 {
         if $a == 1 { set_err "laplace 暂不支持该表达式"; }
         elif $a == 2 { set_err "ilaplace 需要真分式"; }
         elif $a == 3 { set_err "ilaplace 暂不支持该表达式"; }
+        return 0;
     } elif $op == 9 {
-        if is_const_node_in($a, $b) { res = 1; }
+        if is_const_node_in($a, $b) { return 1; }
+        return 0;
     } elif $op == 10 {
-        local se = err;
+        local se10 = err;
         err = "";
-        res = sp_expsimp($a);
-        err = se;
+        local r10 = sp_expsimp($a);
+        err = se10;
+        return r10;
     } elif $op == 11 {
-        res = la_simp($a);
-    } elif $op == 12 {
-        if is_zero_strong($a) { res = 1; }
+        return la_simp($a);
     } elif $op == 13 {
-        if $c == 1 { specfunc_raw "floor", $b; res = specfunc_raw; }
-        elif $c == 2 { specfunc_raw "ceil", $b; res = specfunc_raw; }
-        elif nd_kind[$a] == K.Unknown { mk_genfunc nd_txt[$a], $b; res = mk_genfunc; }
-        elif nd_kind[$a] == K.Psi { psi_make $b, nd_b[$a]; res = psi_make; }
-        else { mk_func nd_kind[$a], $b; res = mk_func; }
+        if $c == 1 { specfunc_raw "floor", $b; return specfunc_raw; }
+        elif $c == 2 { specfunc_raw "ceil", $b; return specfunc_raw; }
+        elif nd_kind[$a] == K.Unknown { mk_genfunc nd_txt[$a], $b; return mk_genfunc; }
+        elif nd_kind[$a] == K.Psi {
+            local pb13 = nd_b[$a];
+            if $c != 0 { pb13 = $c; }
+            psi_make $b, pb13;
+            return psi_make;
+        }
+        mk_func nd_kind[$a], $b;
+        return mk_func;
     } elif $op == 14 {
-        local se = err;
+        local se14 = err;
         err = "";
         if $b <= 1 {
             local cur = $a;
             combine_fractions cur;
             if err == "" and combine_fractions != 0 { cur = combine_fractions; } else { err = ""; }
-            if $b == 0 { res = sp_rsimp(cur); }
-            else {
-                cur = sp_expsimp(cur);
-                combine_powers cur;
-                if err == "" and combine_powers != 0 { cur = combine_powers; } else { err = ""; }
-                res = sp_rsimp(cur);
+            if $b == 0 {
+                local r14a = sp_rsimp(cur);
+                err = se14;
+                return r14a;
             }
+            cur = sp_expsimp(cur);
+            combine_powers cur;
+            if err == "" and combine_powers != 0 { cur = combine_powers; } else { err = ""; }
+            local r14b = sp_rsimp(cur);
+            err = se14;
+            return r14b;
         } elif $b == 2 {
+            err = se14;
             if nd_kind[$a] == K.Unknown {
                 local nm = "#" & nd_txt[$a];
-                if nm == "#sinh" { res = 1; }
-                elif nm == "#cosh" { res = 2; }
-                elif nm == "#tanh" { res = 3; }
-                elif nm == "#factorial" { res = 7; }
+                if nm == "#sinh" { return 1; }
+                elif nm == "#cosh" { return 2; }
+                elif nm == "#tanh" { return 3; }
+                elif nm == "#factorial" { return 7; }
             }
+            return 0;
         } elif $b == 4 {
-            res = as_int_parity($a);
+            local r14p = as_int_parity($a);
+            err = se14;
+            return r14p;
         } elif $b == 5 {
-            res = specfunc_floor_ceil_const($a, $c);
+            local r14f = specfunc_floor_ceil_const($a, $c);
+            err = se14;
+            return r14f;
         } elif $b == 6 {
+            err = se14;
             local ak = nd_kind[$a];
             if ak == K.Num {
                 if nd_den[$a] == 1 {
-                    if nd_num[$a] % 2 == 0 { res = 2; } else { res = 3; }
+                    if nd_num[$a] % 2 == 0 { return 2; }
+                    return 3;
                 }
+                return 0;
             } elif is_big($a) {
                 local bt = bi_norm(nd_txt[$a]);
                 if length(bt) > 0 {
                     local lc = bt[length(bt)];
-                    if lc == "0" or lc == "2" or lc == "4" or lc == "6" or lc == "8" { res = 2; } else { res = 3; }
+                    if lc == "0" or lc == "2" or lc == "4" or lc == "6" or lc == "8" { return 2; }
+                    return 3;
                 }
+                return 0;
             } elif ak == K.Var {
                 local idx = as_find_var(nd_txt[$a]);
-                if idx > 0 and as_dom[idx] >= 1 { res = as_dom[idx]; }
+                if idx > 0 and as_dom[idx] >= 1 { return as_dom[idx]; }
+                return 0;
             } elif ak == K.Unknown {
                 local fnm = "#" & nd_txt[$a];
-                if fnm == "#floor" or fnm == "#ceil" or fnm == "#factorial" { res = 1; }
+                if fnm == "#floor" or fnm == "#ceil" or fnm == "#factorial" { return 1; }
             }
+            return 0;
         } elif $b == 7 {
-            if is_big($a) or as_find_var(nd_txt[$a]) > 0 { res = 1; }
+            err = se14;
+            if is_big($a) { return 1; }
+            local idx7 = as_find_var(nd_txt[$a]);
+            if idx7 > 0 and as_dom[idx7] >= 0 { return 1; }
+            return 0;
         } elif $b == 8 {
-            if is_big($a) { res = 1; }
+            err = se14;
+            if is_big($a) { return 1; }
+            return 0;
         } elif $b == 9 {
             if cx_is_const_real($a) and cx_is_const_real($c) {
                 local sg = cx_real_sign($a);
-                if sg == 1 { res = 1; } elif sg == -1 { res = 2; }
+                err = se14;
+                if sg == 1 { return 1; }
+                elif sg == -1 { return 2; }
+                return 0;
             }
+            err = se14;
+            return 0;
         }
-        err = se;
+        err = se14;
+        return 0;
     } elif $op == 15 {
-        local se = err;
+        local se15 = err;
         err = "";
         if $a == 1 {
             limit_inf_expr $b, $c;
@@ -1512,7 +895,8 @@ func sp_op(op, a, b, c) {
                 if err == "" and sinf_ok and sr != 0 { r = sr; }
                 err = "";
             }
-            res = r;
+            err = se15;
+            return r;
         } elif $a == 2 {
             local tr = $b;
             expand_expr tr;
@@ -1525,42 +909,62 @@ func sp_op(op, a, b, c) {
             if err == "" and expand_expr != 0 { tr = expand_expr; } else { err = ""; }
             combine_fractions tr;
             if err == "" and combine_fractions != 0 { tr = combine_fractions; } else { err = ""; }
-            res = sp_rsimp(tr);
+            local r15t = sp_rsimp(tr);
+            err = se15;
+            return r15t;
         } elif $a == 3 {
-            if is_container($b) { res = 1; }
+            err = se15;
+            if is_container($b) { return 1; }
+            return 0;
         } elif $a == 4 {
-            if cx_is_const_real($b) and not cx_has_i($b) { res = 1; }
+            local ok4 = (cx_is_const_real($b) and not cx_has_i($b));
+            err = se15;
+            if ok4 { return 1; }
+            return 0;
         } elif $a == 5 {
             mk_undef;
-            res = mk_undef;
+            err = se15;
+            return mk_undef;
         } elif $a == 6 {
-            if $b == 1 { res = as_add_bound("__dflim", 1, "1"); }
-            else { as_forget_var "__dflim"; res = 1; }
+            if $b == 1 {
+                local r15b = as_add_bound("__dflim", 1, "1");
+                err = se15;
+                return r15b;
+            }
+            as_forget_var "__dflim";
+            err = se15;
+            return 1;
         } elif $a == 7 {
             sx_alpha = $b;
             sx_beta = $c;
-            res = 1;
+            err = se15;
+            return 1;
         } elif $a == 8 {
+            err = se15;
             if $b == 0 {
                 if $c > length(dc_visited) {
                     until length(dc_visited) >= $c { add 0 to dc_visited; }
                 }
-                if dc_visited[$c] != 0 { res = 1; }
-                else { dc_visited[$c] = 1; res = 0; }
-            } elif $b == 1 { df_has_dep_sing = true; add $c to df_dens; res = 1; }
-            elif $b == 2 { df_has_dep_sing = true; add $c to df_logs; res = 1; }
+                if dc_visited[$c] != 0 { return 1; }
+                dc_visited[$c] = 1;
+                return 0;
+            } elif $b == 1 { df_has_dep_sing = true; add $c to df_dens; return 1; }
+            elif $b == 2 { df_has_dep_sing = true; add $c to df_logs; return 1; }
             elif $b == 3 {
                 df_has_dep_sing = true;
                 add $c to df_tans;
                 add $c to df_cos_dens;
                 mk_func K.Cos, $c;
                 add mk_func to df_dens;
-                res = 1;
-            } elif $b == 4 { add $c to df_cos_dens; res = 1; }
-            elif $b == 5 { add $c to df_sin_dens; res = 1; }
-            elif $b == 6 { add $c to df_trig_dens; res = 1; }
+                err = se15;
+                return 1;
+            } elif $b == 4 { add $c to df_cos_dens; return 1; }
+            elif $b == 5 { add $c to df_sin_dens; return 1; }
+            elif $b == 6 { add $c to df_trig_dens; return 1; }
+            return 0;
         } elif $a == 9 {
-            if $b == 0 { delete sx_pvars; res = 0; }
+            err = se15;
+            if $b == 0 { delete sx_pvars; return 0; }
             elif $b == 1 {
                 local nm = nd_txt[$c];
                 if nm != "i" and nm != "pi" and nm != "e" {
@@ -1572,17 +976,18 @@ func sp_op(op, a, b, c) {
                     }
                     if not dup { add nm to sx_pvars; }
                 }
-                res = length(sx_pvars);
-            } else {
-                res = length(sx_pvars);
+                return length(sx_pvars);
             }
+            return length(sx_pvars);
         } elif $a == 10 {
             diff_expr $b, $c;
+            local r15d = 0;
             if err == "" {
                 rules_simplify diff_expr;
-                if err == "" { res = rules_simplify; }
+                if err == "" { r15d = rules_simplify; }
             }
-            err = "";
+            err = se15;
+            return r15d;
         } elif $a == 11 or $a == 12 {
             local vtmp = "__lps";
             if $a == 12 { vtmp = "__lpt"; }
@@ -1591,29 +996,580 @@ func sp_op(op, a, b, c) {
             subst_clear;
             mk_var $c;
             subst_add vtmp, mk_var;
+            local r15s = 0;
             if subst_den_zero(rtxt) == 1 {
                 mk_undef;
-                res = mk_undef;
+                r15s = mk_undef;
             } else {
                 subst_expr $b;
                 if err != "" {
                     err = "";
                     mk_undef;
-                    res = mk_undef;
+                    r15s = mk_undef;
                 } else {
-                    res = la_simp(subst_expr);
+                    r15s = la_simp(subst_expr);
                 }
             }
-            err = "";
+            err = se15;
+            return r15s;
         } elif $a == 13 {
             subst_clear; subst_expr $c;
             if err == "" and subst_expr != 0 {
                 sign_of subst_expr;
                 if sign_of == -1 { add $b to sd_raw_dens; }
             }
-            err = "";
+            err = se15;
+            return 0;
         }
-        err = se;
+        err = se15;
+        return 0;
+    } elif $op == 16 {
+        if $a == 0 {
+            if err != "" { return 1; }
+            return 0;
+        } elif $a == 1 {
+            local ha = nd_a[$b];
+            if ha != 0 and nd_kind[ha] == K.Var and length(nd_txt[ha]) >= 3 and substr(nd_txt[ha], 1, 3) == "__h" and nd_num[ha] > 0 and nd_num[ha] <= length(hold_raw_txt) {
+                local etxt = apply_defs_scoped(hold_raw_txt[nd_num[ha]], "");
+                if err != "" { return 0; }
+                expand_nested_text etxt;
+                if err != "" { return 0; }
+                return eval_expanded_to_node(expand_nested_text);
+            }
+            return ha;
+        } elif $a == 2 {
+            local ch2 = nd_a[$b];
+            if ch2 != 0 and nd_kind[ch2] == K.Var and not is_big(ch2) {
+                local apint0 = approx_integral_inner("approx(" & nd_txt[ch2] & ")");
+                if apint0 != 0 {
+                    local gk_n = approx_integral_eval_node(apint0);
+                    if err == "" and gk_n != 0 { return gk_n; }
+                    return $b;
+                }
+            }
+            if length(hold_raw_txt) > 0 {
+                local uw2 = eval_unwrap_hold(ch2);
+                if err != "" { return 0; }
+                if uw2 != 0 and uw2 != ch2 {
+                    new_func_raw K.Approx, uw2;
+                    return new_func_raw;
+                }
+            }
+            return $b;
+        } elif $a == 3 {
+            local k3 = nd_kind[$b];
+            if k3 == K.Pow { mk_pow $c, nd_num[$b]; return mk_pow; }
+            if k3 == K.Unknown { mk_genfunc nd_txt[$b], $c; return mk_genfunc; }
+            mk_func k3, $c;
+            return mk_func;
+        } elif $a == 4 {
+            local k4 = nd_kind[$b];
+            if k4 == K.Cmp { mk_cmp $c, iq_upd_val, nd_num[$b]; return mk_cmp; }
+            if k4 == K.PowE { mk_pow_expr $c, iq_upd_val; return mk_pow_expr; }
+            psi_make $c, iq_upd_val;
+            return psi_make;
+        } elif $a == 5 {
+            ctb_begin nd_kind[$b];
+            return 1;
+        } elif $a == 6 {
+            set_err "嵌套过深";
+            return 0;
+        } elif $a == 7 {
+            if ctb_depth > 0 { ctb_depth--; }
+            return 0;
+        } elif $a == 8 {
+            mk_cmp $b, iq_upd_val, $c;
+            return mk_cmp;
+        }
+        return 0;
+    } elif $op == 17 {
+        if $a == 1 {
+            if $b == 0 { return df_an; }
+            if $b == 2 { return df_last_integrand; }
+            if $b == 3 { return df_last_antideriv; }
+            return df_bn;
+        } elif $a == 2 {
+            df_bnd_ok = false;
+            env_clear;
+            err = "";
+            eval_expr $b;
+            local ev2 = eval_expr;
+            if err == "" and defint_finite(ev2) { df_bnd_ok = true; } else { ev2 = 0; }
+            err = "";
+            env_clear;
+            return ev2;
+        } elif $a == 3 {
+            if $b == 0 { if df_bnd_ok { return 1; } return 0; }
+            if $b == 1 { df_cur_vname = $c; integ_depth = 0; lim_vname = norm_ident($c); err = ""; return 1; }
+            if $b == 2 {
+                integ_depth = 0;
+                if ("#" & err) == "#表达式过大" { return -1; }
+                if err != "" { err = ""; return 0; }
+                return 1;
+            }
+            if ("#" & nd_sig[df_an]) == ("#" & nd_sig[df_bn]) { return 1; }
+            return 0;
+        } elif $a == 4 {
+            if defint_eval_value_at($b, df_cur_vname, $c) { return 1; }
+            return 0;
+        } elif $a == 5 {
+            if $b == 0 { return length(df_dens) + length(df_logs); }
+            if $b == -1 { if length(df_cos_dens) > 0 or length(df_sin_dens) > 0 or length(df_trig_dens) > 0 { return 1; } return 0; }
+            if $b == -2 {
+                if df_has_dep_sing {
+                    if length(df_cos_dens) == 0 and length(df_sin_dens) == 0 and length(df_trig_dens) == 0 and df_an != 0 and df_bn != 0 and nd_kind[df_an] != K.Inf and nd_kind[df_bn] != K.Inf {
+                        local ok_ep = 1;
+                        local di5 = 1;
+                        until di5 > length(df_dens) or ok_ep == 0 {
+                            if vm_laplace(15, df_dens[di5], 2, df_cur_vname) == 0 { ok_ep = 0; }
+                            di5++;
+                        }
+                        di5 = 1;
+                        until di5 > length(df_logs) or ok_ep == 0 {
+                            if vm_laplace(15, df_logs[di5], 2, df_cur_vname) == 0 { ok_ep = 0; }
+                            di5++;
+                        }
+                        if ok_ep == 1 {
+                            if vm_alg_run(74, 2, df_an, df_bn) == 1 { return 0; }
+                        }
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+            local tn5 = 0;
+            if $b <= length(df_dens) { tn5 = df_dens[$b]; }
+            else { tn5 = df_logs[$b - length(df_dens)]; }
+            poly_reset;
+            solve_reset;
+            solve_all = $c;
+            solve_add_eq tn5;
+            solve_add_var df_cur_vname;
+            err = "";
+            local r5 = vm_solve();
+            solve_all = 0;
+            if ("#" & err) != "#表达式过大" { err = ""; }
+            env_clear;
+            return r5;
+        } elif $a == 6 {
+            if $b == 0 { solve_all = 0; if ("#" & err) != "#表达式过大" { err = ""; } env_clear; return 1; }
+            if $b == 1 { df_anti_root = $c; defint_collect_singular iq_upd_val, df_cur_vname; if ("#" & err) != "#表达式过大" { err = ""; } return 1; }
+            as_forget_var "__dflim";
+            if ("#" & err) != "#表达式过大" { err = ""; }
+            env_clear;
+            return 1;
+        } elif $a == 7 {
+            if $c == 999999 { return ild_has_var($b, "_k"); }
+            subst_clear;
+            mk_num $c, 1;
+            subst_add "_k", mk_num;
+            subst_expr $b;
+            local ks7 = subst_expr;
+            err = "";
+            if ks7 != 0 and iq_upd_val == 1 {
+                rules_simplify ks7;
+                if err == "" and rules_simplify != 0 { ks7 = rules_simplify; } else { err = ""; }
+            }
+            return ks7;
+        } elif $a == 8 {
+            if $b == 0 { ig_lo0 = $c; }
+            elif $b == 1 { ig_hi0 = $c; }
+            elif $b == 2 { ig_ta = $c; }
+            else { ig_tb = $c; }
+            return 1;
+        } elif $a == 9 {
+            if $b == 0 { delete df_sp_nodes; delete df_sp_vals; return 0; }
+            if $b == -1 { return df_sp_nodes[$c]; }
+            if $b == -2 { return df_sp_vals[$c]; }
+            if $b == -3 { return length(df_sp_nodes); }
+            defint_add_split $b, $c, ig_lo0, ig_hi0;
+            return length(df_sp_nodes);
+        } elif $a == 10 {
+            pr_expr $b;
+            local ptxt10 = "oo";
+            if $c < 0 { ptxt10 = "-oo"; }
+            local sv_v10 = df_cur_vname;
+            local lr10 = limit_build_node(pr_out, sv_v10, ptxt10);
+            df_cur_vname = sv_v10;
+            if ("#" & err) != "#表达式过大" { err = ""; } else { return 0; }
+            return lr10;
+        } elif $a == 11 {
+            subst_clear;
+            subst_add df_cur_vname, $c;
+            subst_expr $b;
+            if err != "" { if ("#" & err) != "#表达式过大" { err = ""; } return 0; }
+            local r11 = subst_expr;
+            if r11 != 0 {
+                rules_simplify r11;
+                if err == "" and rules_simplify != 0 { r11 = rules_simplify; }
+                elif ("#" & err) != "#表达式过大" { err = ""; }
+            }
+            return r11;
+        } elif $a == 12 {
+            if $c == 0 {
+                local fth12 = trig_half_tidy($b);
+                if ("#" & err) != "#表达式过大" { err = ""; }
+                if fth12 != 0 { return fth12; }
+                return $b;
+            }
+            rules_simplify $b;
+            local rs12 = $b;
+            if err == "" and rules_simplify != 0 { rs12 = rules_simplify; }
+            if ("#" & err) != "#表达式过大" { err = ""; }
+            return rs12;
+        } elif $a == 13 {
+            return floor($b);
+        } elif $a == 14 {
+            df_last_integrand = $b;
+            local r14i = vm_integrate($b, $c);
+            df_last_antideriv = r14i;
+            if ("#" & err) == "#表达式过大" { return -1; }
+            if err != "" { err = ""; return 0; }
+            return r14i;
+        } elif $a == 15 {
+            local r15l = vm_laplace($b, iq_upd_val, df_cur_vname, $c);
+            if ("#" & err) != "#表达式过大" { err = ""; }
+            env_clear;
+            return r15l;
+        } elif $a == 16 {
+            return udi_diff_node($b, $c);
+        } elif $a == 17 {
+            return udi_subst_leaf($b);
+        }
+        return 0;
+    } elif $op == 18 {
+        if $a == 1 { return defint_txt_inf_sgn(args[$b]); }
+        elif $a == 2 { return defint_eval_bound(args[$b]); }
+        elif $a == 3 { df_cur_vname = $c; df_bnd_ok = false; return vm_alg_run(27, $b, iq_upd_val, $c); }
+        elif $a == 4 { local dr4 = defint_node($b, $c, args[3], args[4]); err = ""; if defint_ok { return dr4; } return 0; }
+        elif $a == 5 {
+            if $b == 1 { ap_int_node = $c; pr_expr $c; cas_result = pr_out; return 1; }
+            if $b == 2 {
+                local v5 = $c;
+                if abs(v5) < 100000000000000 and abs(v5 - round(v5)) <= 0.0000000001 * abs(v5) + 0.000000000005 { v5 = round(v5); }
+                local fl5 = new_float(v5);
+                if err == "" and fl5 != 0 { ap_int_node = fl5; pr_expr fl5; cas_result = pr_out; return 1; }
+                return 0;
+            }
+            err = "";
+            cas_result = "approx(integrate(" & api_render_arg(args[1]) & ", " & $c & ", " & api_render_arg(args[3]) & ", " & api_render_arg(args[4]) & "))";
+            return 1;
+        } elif $a == 6 {
+            if is_int_node($b) { return 1; }
+            return 0;
+        } elif $a == 7 {
+            if $c == 0 {
+                local t7 = int_text($b);
+                if length(t7) > 0 and t7[1] == "-" { t7 = substr(t7, 2, length(t7)); }
+                return int_str_node(t7);
+            }
+            if $c == 1 { bi_gcd_str int_text($b), int_text(iq_upd_val); return int_str_node(bi_gcd_str); }
+            bi_lcm_str int_text($b), int_text(iq_upd_val);
+            return int_str_node(bi_lcm_str);
+        } elif $a == 8 {
+            poly_reset; collect_vars_ast $b; poly_from_ast $b;
+            if err == "" and poly_from_ast != 0 and poly_ok {
+                poly_monic poly_from_ast;
+                if err == "" and poly_ok and poly_monic != 0 {
+                    poly_to_ast poly_monic;
+                    if err == "" and poly_to_ast != 0 {
+                        rules_simplify poly_to_ast;
+                        if err == "" and rules_simplify != 0 { return rules_simplify; }
+                    }
+                }
+            }
+            err = "";
+            return 0;
+        } elif $a == 9 {
+            ng_setup $b, $c;
+            return ng_nv;
+        } elif $a == 10 {
+            if $c == 0 { local gx10 = ng_gcd_exact_ast($b, iq_upd_val); if ("#" & err) != "#表达式过大" { err = ""; } if $b == 0 { return 0; } return gx10; }
+            if $c == 1 {
+                ng_monomial_lcm $b, iq_upd_val;
+                if ng_monomial_lcm != 0 { rules_simplify ng_monomial_lcm; if err != "" { return 0; } return rules_simplify; }
+                if not ng_ok { return -1; }
+                return 0;
+            }
+            if $c == 2 {
+                ng_div_roots $b, iq_upd_val;
+                if err == "" and ng_div_roots != 0 { rules_simplify ng_div_roots; if err == "" { return rules_simplify; } }
+                err = "";
+                return 0;
+            }
+            err = "";
+            ng_setup $b, iq_upd_val;
+            ng_run 2;
+            if not ng_ok { return -1; }
+            ng_build_ast;
+            rules_simplify ng_build_ast;
+            if err != "" { return 0; }
+            return rules_simplify;
+        } elif $a == 11 {
+            bp_begin $b, iq_upd_val;
+            if not bp_ok { return -1; }
+            bp_dgy = bp_ay;
+            if bp_by < bp_dgy { bp_dgy = bp_by; }
+            bp_gcd_q;
+            if not bp_ok { return -2; }
+            if $c == 0 {
+                bp_matrix_to_ast 2;
+                rules_simplify bp_matrix_to_ast;
+                if err != "" { return 0; }
+                return rules_simplify;
+            }
+            bp_q_mul;
+            bp_q_div 1;
+            if not bp_ok { return -3; }
+            bp_q_monic;
+            bp_q_to_ast;
+            rules_simplify bp_q_to_ast;
+            if err != "" { return 0; }
+            return rules_simplify;
+        } elif $a == 12 {
+            if $b == 1 { set_err "n 元 gcd 规模超限"; }
+            elif $b == 2 { set_err "gcd 只支持多项式"; }
+            elif $b == 3 { set_err "modular gcd 失败"; }
+            elif $b == 4 { set_err "n 元 lcm 规模超限"; }
+            elif $b == 5 { set_err "n 元 lcm 失败"; }
+            elif $b == 6 { set_err "lcm 只支持多项式"; }
+            else { set_err "lcm 除法失败"; }
+            return 0;
+        } elif $a == 13 {
+            if $c == 1 { tt_apply $b, iq_upd_val; if err != "" or tt_apply == 0 { return 0; } if iq_upd_val == 7 and tt_fast_even { return 0 - tt_apply; } return tt_apply; }
+            if $c == 2 { trig_simplify $b; if err == "" and trig_simplify != 0 { return trig_simplify; } return $b; }
+            if $c == 3 { expand_expr $b; if err == "" and expand_expr != 0 { return expand_expr; } return $b; }
+            if $c == 4 { if tt_has_sym_den($b) { return 1; } return 0; }
+            if $c == 5 { combine_fractions $b; if err == "" and combine_fractions != 0 { return combine_fractions; } return $b; }
+            rules_simplify $b;
+            if err != "" { return 0; }
+            if rules_simplify != 0 { return rules_simplify; }
+            return $b;
+        } elif $a == 14 {
+            if $b == 1 {
+                mk_var df_cur_vname; mk_neg mk_var;
+                subst_clear; subst_add df_cur_vname, mk_neg; subst_expr $c;
+                if err != "" { return 0; }
+                return subst_expr;
+            }
+            if $b == 2 { limit_inf_expr $c, df_cur_vname; if err != "" { err = ""; return 0; } return limit_inf_expr; }
+            if $b == 3 { vm_gruntz $c, df_cur_vname; return vm_gruntz; }
+            if $b == 4 { local sr14 = series_inf_limit($c, df_cur_vname); if sinf_ok { return sr14; } return 0; }
+            if $b == 5 { set_err "无穷极限暂不支持该形式"; return 0; }
+            limit_expr $c, df_cur_vname, df_an;
+            if err != "" or not limit_ok { if err == "" { set_err "极限无法求值"; } return 0; }
+            return limit_expr;
+        } elif $a == 15 {
+            local nl15 = find_char($c, "\n");
+            local ga2 = substr($c, 1, nl15 - 1);
+            local ga3 = substr($c, nl15 + 1, length($c));
+            local otxt = ""; local vtxt = "";
+            if $b == 2 {
+                local t2g = norm_ident(trim(ga2));
+                if t2g == "lex" or t2g == "grevlex" or t2g == "grlex" { otxt = t2g; } else { vtxt = ga2; }
+            } elif $b == 3 { vtxt = ga2; otxt = norm_ident(trim(ga3)); }
+            local ordg = 1;
+            if otxt != "" {
+                if otxt == "lex" { ordg = 1; } elif otxt == "grevlex" { ordg = 2; } elif otxt == "grlex" { ordg = 3; }
+                else { set_err "groebner 项序无效"; return 0; }
+            }
+            if trim(vtxt) != "" {
+                solve_parse_var_list vtxt;
+                if err != "" or solve_nvars < 1 { err = ""; set_err "groebner 变量列表无效"; return 0; }
+                if solve_nvars > 16 { set_err "groebner 规模超限"; return 0; }
+                gb_nvars = solve_nvars;
+                return ordg;
+            }
+            return 0 - ordg;
+        } elif $a == 16 {
+            if $b == 1 { local vi16 = 1; until vi16 > gb_nvars { add solve_vars[vi16] to gb_vars; vi16++; } return 1; }
+            if $b == 2 {
+                poly_reset;
+                local ei16 = 1; until ei16 > solve_neq { collect_vars_ast solve_eqs[ei16]; ei16++; }
+                if pv_count > 16 { set_err "groebner 规模超限"; return 0; }
+                if pv_count == 0 { add "x" to gb_vars; gb_nvars = 1; }
+                else { ei16 = 1; until ei16 > pv_count { add pv_name[ei16] to gb_vars; ei16++; } gb_nvars = pv_count; }
+                return 1;
+            }
+            ctb_begin K.List;
+            local k16 = 1; until k16 > solve_neq { ctb_add solve_eqs[k16]; k16++; }
+            ctb_end;
+            return gb_compute_from_nodes(ctb_out, 1, $c);
+        }
+        return 0;
+    } elif $op == 19 {
+        if $a == 1 { mk_undef; return mk_undef; }
+        elif $a == 2 { specfunc_raw $b, $c; return specfunc_raw; }
+        elif $a == 3 {
+            if $c == 1 {
+                if cx_is_const_real($b) { mk_num 1, 1; if as_cmp_nodes($b, mk_num) == -1 { return 1; } return 0; }
+                if as_cnt > 0 and as_cmp_one_sign($b) == -1 { return 1; }
+                return 0;
+            }
+            if sg_is_out_of_unit($b) { return 1; }
+            mk_num -1, 1; mk_add $b, mk_num; sign_of mk_add;
+            if sign_of == 1 or sign_of == 2 or sign_of == 0 { return 1; }
+            mk_num 1, 1; mk_add $b, mk_num; sign_of mk_add;
+            if sign_of == -1 or sign_of == 3 or sign_of == 0 { return 1; }
+            if cx_is_const_real($b) { mk_func K.Abs, $b; local au19 = mk_func; mk_num 1, 1; local cu19 = as_cmp_nodes(au19, mk_num); if cu19 == 1 or cu19 == 0 { return 1; } }
+            return 0;
+        } elif $a == 4 { tg_neg_arg $b; return tg_neg_arg; }
+        elif $a == 5 { set_err "阶乘参数过大"; return 0; }
+        elif $a == 6 { return specfunc_fact_int($b); }
+        elif $a == 7 { if cx_has_i($b) or cx_is_const_real($b) { return 1; } return 0; }
+        elif $a == 8 { local se19 = err; err = ""; local ez19 = vm_alg_run(14, $b, 0, 0); if err == "" and ez19 != 0 { err = se19; return ez19; } err = se19; return 0; }
+        elif $a == 9 { return psi_node($b, $c); }
+        elif $a == 10 { local se19p = err; err = ""; local ex19 = vm_alg_run(16, $b, $c, 0); if err == "" and ex19 != 0 { err = se19p; return ex19; } err = se19p; return 0; }
+        elif $a == 11 {
+            err = ""; eval_expr $b;
+            if err != "" { return -2; }
+            if not is_finite_num(eval_expr) { return -1; }
+            df_bnd_ok = true;
+            ig_lo0 = eval_expr;
+            return 1;
+        } elif $a == 12 {
+            psi_domain_undef = false;
+            local rv19 = specfunc_psi_float(ig_lo0, $b);
+            if psi_domain_undef { mk_undef; return mk_undef; }
+            if err != "" { return 0; }
+            return new_float(rv19);
+        } elif $a == 13 {
+            la_eval_cx $b;
+            if not la_cx_ok { return 0; }
+            specfunc_gamma_complex la_cx_r, la_cx_i;
+            if spc_pole { return -1; }
+            if not spc_gok { return 0; }
+            local rn19 = 0;
+            if spc_gr == 0 { mk_num 0, 1; rn19 = mk_num; } else { rn19 = new_float(spc_gr); }
+            if err != "" { err = ""; return 0; }
+            if spc_gi == 0 { return rn19; }
+            local in19 = new_float(spc_gi);
+            if err != "" { err = ""; return 0; }
+            return cx_build(rn19, in19);
+        } elif $a == 14 {
+            if $b == 0 or $c == 0 { return 0; }
+            local nv19 = -1;
+            if nd_kind[$c] == K.Num and nd_den[$c] == 1 and nd_num[$c] >= 0 { nv19 = nd_num[$c]; }
+            elif nd_kind[$c] == K.Float and nd_num[$c] >= 0 and nd_num[$c] == floor(nd_num[$c]) { nv19 = nd_num[$c]; }
+            if nv19 < 0 or nv19 > 170 { return 0; }
+            la_eval_cx $b;
+            if not la_cx_ok { return 0; }
+            spc_gok = false; spc_pole = false; spc_gr = 0; spc_gi = 0;
+            local sep19 = err;
+            local okp19 = vm_alg_run(75, la_cx_r, la_cx_i, nv19);
+            if ("#" & err) != "#表达式过大" { err = sep19; }
+            if spc_pole { mk_undef; return mk_undef; }
+            if okp19 == 0 or not spc_gok { return 0; }
+            local prn19 = 0;
+            if spc_gr == 0 { mk_num 0, 1; prn19 = mk_num; } else { prn19 = new_float(spc_gr); }
+            if err != "" { err = ""; return 0; }
+            if spc_gi == 0 { return prn19; }
+            local pin19 = new_float(spc_gi);
+            if err != "" { err = ""; return 0; }
+            return cx_build(prn19, pin19);
+        }
+        return 0;
+    } elif $op == 20 {
+        if $a == 1 {
+            if $c == -1 { mk_bool $b; return mk_bool; }
+            mk_cmp_node $b, $c, iq_upd_val;
+            return mk_cmp_node;
+        } elif $a == 2 {
+            if $c == 1 {
+                cmp_rat_extract $b;
+                if cmp_rok or nd_kind[$b] == K.BigFloat { return 1; }
+                err = ""; eval_expr $b;
+                if err == "" and is_finite_num(eval_expr) { return 1; }
+                if err == "数值结果不是有限数" {
+                    err = ""; ap_bf_eval $b;
+                    if err == "" and ap_bf_eval != 0 { return 1; }
+                }
+                err = "";
+                return 0;
+            }
+            if $c == 2 {
+                cmp_rat_extract $b;
+                local oka20 = cmp_rok; local an20 = cmp_rn; local ad20 = cmp_rd;
+                cmp_rat_extract iq_upd_val;
+                local okb20 = cmp_rok; local bn20 = cmp_rn; local bd20 = cmp_rd;
+                if oka20 and not okb20 and (nd_kind[iq_upd_val] == K.Float or nd_kind[iq_upd_val] == K.BigFloat) {
+                    cmp_float_to_rat iq_upd_val; okb20 = cmp_rok; bn20 = cmp_rn; bd20 = cmp_rd;
+                } elif okb20 and not oka20 and (nd_kind[$b] == K.Float or nd_kind[$b] == K.BigFloat) {
+                    cmp_float_to_rat $b; oka20 = cmp_rok; an20 = cmp_rn; ad20 = cmp_rd;
+                }
+                if oka20 and okb20 {
+                    bi_mul_str an20, bd20; local p1_20 = bi_mul_str;
+                    bi_mul_str bn20, ad20;
+                    return cmp_bi_signed(p1_20, bi_mul_str);
+                }
+                return 9;
+            }
+            if $c == 3 {
+                if rs_active == 0 {
+                    err = ""; rules_simplify $b;
+                    if err == "" and rules_simplify != 0 { return rules_simplify; }
+                    err = "";
+                }
+                return $b;
+            }
+            if $c == 4 { return cmp_bi_signed(nd_txt[$b], "0"); }
+            if $c == 5 { local cs20 = cx_real_sign($b); err = ""; return cs20; }
+            if $c == 6 {
+                ev_strict_underflow = true; eval_expr $b; ev_strict_underflow = false;
+                if err == "数值结果不是有限数" { err = ""; return 1; }
+                err = ""; return 0;
+            }
+            if $c == 7 { err = ""; ap_bf_eval $b; if err != "" { err = ""; return 0; } return ap_bf_eval; }
+            if $c == 8 {
+                if is_finite_num(nd_num[$b]) and is_finite_num(nd_num[iq_upd_val]) {
+                    return cmp_bi_signed(bf_txt_exp_str(nd_txt[$b]), bf_txt_exp_str(nd_txt[iq_upd_val]));
+                }
+                return 999;
+            }
+            mk_neg iq_upd_val;
+            local d20 = 0;
+            if err == "" and mk_neg != 0 { mk_add $b, mk_neg; d20 = mk_add; }
+            if err != "" { err = ""; return 0; }
+            return d20;
+        } elif $a == 3 {
+            if $c == 1 { local cx20 = cx_normalize($b); if err != "" { return 0; } return cx20; }
+            if $c == 2 {
+                local pe20 = new_node(K.PowE, $b, iq_upd_val, 0, 1, "");
+                if pe20 != 0 { nd_sig[pe20] = "Q(" & nd_sig[$b] & "," & nd_sig[iq_upd_val] & ")"; nd_deg[pe20] = 0; }
+                return pe20;
+            }
+            if $c == 3 {
+                local bm20 = nd_num[$b]; local be20 = nd_den[$b]; local bt20 = nd_txt[$b];
+                if length(bt20) > 1 and bt20[1] == "-" {
+                    local pt20 = substr(bt20, 2, length(bt20));
+                    local bid20 = new_node(K.BigFloat, 0, 0, 0 - bm20, be20, pt20);
+                    if bid20 != 0 { nd_sig[bid20] = "BF" & pt20; nd_deg[bid20] = 0; }
+                    return bid20;
+                }
+                mk_bigfloat (fmt_dec(0 - bm20) & "e" & big_exp_str(be20));
+                return mk_bigfloat;
+            }
+            if $c == 4 { bigfrac_text $b; return bigfrac_text; }
+            if $c == 5 { bi_root_str $b, iq_upd_val; return bi_root_str; }
+            if $c == 6 {
+                if $b == 1 { set_err "零向量没有单位向量"; }
+                elif $b == 2 { set_err "length 需要列表或向量"; }
+                elif $b == 3 { set_err "transpose 需要矩阵"; }
+                elif $b == 4 { set_err "det 需要方阵"; }
+                else { set_err "unitv 需要向量"; }
+                return 0;
+            }
+            if $c == 7 {
+                if $b == 1 { return as_int_parity(iq_upd_val); }
+                if as_expr_is_real(iq_upd_val) { return 1; }
+                return 0;
+            }
+            if $c == 8 { bf_parts $b, 1; return cmp_bi_signed(bf_es1, "0"); }
+            if $c == 9 { return find_char($b, "/"); }
+            mk_genfunc "sgn", $b;
+            return mk_genfunc;
+        }
+        return 0;
     }
-    return res;
+    return 0;
 }

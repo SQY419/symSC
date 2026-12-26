@@ -318,6 +318,13 @@ proc eval_expr root {
                         v = 2.718281828459045;
                     } elif k == K.EulerGamma {
                         v = 0.5772156649015329;
+                    } elif k == K.RootOf {
+                        if nd_num[n] > nd_den[n] {
+                            set_err "无法对复数直接求值";
+                        } else {
+                            v = ro_eval_real_float(n);
+                            if err == "" and not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
+                        }
                     } elif k == K.Add {
                         v = ev_val[nd_a[n]] + ev_val[nd_b[n]];
                         if not is_finite_num(v) { set_err "数值结果不是有限数"; v = 0; }
